@@ -72,6 +72,21 @@ public static class ExecutedStatements
             }
         }
 
+        /// <summary>
+        ///     How many commands were sent against the table, repeats included: the number of round trips the
+        ///     code made, where <see cref="Statements" /> collapses a statement sent twice.
+        /// </summary>
+        public int Sent
+        {
+            get
+            {
+                lock (_statements)
+                {
+                    return _statements.Count;
+                }
+            }
+        }
+
         internal void Record(string commandText)
         {
             if (!_pattern.IsMatch(commandText)) return;

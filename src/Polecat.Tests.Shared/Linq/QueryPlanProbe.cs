@@ -30,6 +30,16 @@ public static class QueryPlanProbe
         provider.BuildStatement(queryable.Expression, session.TenantId).Apply(builder);
         var batch = builder.Compile();
 
+        return await AccessesAsync(batch.BatchCommands[0].CommandText,
+            batch.BatchCommands[0].Parameters.Cast<SqlParameter>(), token);
+    }
+
+    /// <summary>
+    ///     The access operators of a statement Polecat builds outside LINQ, run with the parameters it would bind.
+    /// </summary>
+    public static async Task<IReadOnlyList<PlanAccess>> AccessesAsync(string commandText,
+        IEnumerable<SqlParameter> parameters, CancellationToken token)
+    {
         await using var conn = new SqlConnection(ConnectionSource.ConnectionString);
         await conn.OpenAsync(token);
 
@@ -40,8 +50,8 @@ public static class QueryPlanProbe
         }
 
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = batch.BatchCommands[0].CommandText;
-        foreach (SqlParameter parameter in batch.BatchCommands[0].Parameters)
+        cmd.CommandText = commandText;
+        foreach (var parameter in parameters)
         {
             cmd.Parameters.Add(((ICloneable)parameter).Clone());
         }
