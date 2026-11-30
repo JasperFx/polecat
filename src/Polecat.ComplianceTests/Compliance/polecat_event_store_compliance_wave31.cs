@@ -15,7 +15,8 @@ namespace Polecat.Tests.Compliance;
  *     an untagged event that was.
  *   - TagValueListingCompliance: IEventDatabase.FetchTagValuesAsync (jasperfx#1317), a tag type's values paged
  *     by value with a keyset along the tag table's primary key, each with its live event count and sequence span.
- *     A Guid tag pages by its canonical string; a numeric one as a number.
+ *     Every type pages in SQL Server's own order of the stored value (jasperfx#1323 decision 4: uniqueidentifier
+ *     order for a Guid), and the prefix is matched ordinally and case-insensitively against the string form.
  *   - DocumentIndexUsageCompliance: IDocumentStoreDiagnostics.DescribeIndexUsageAsync over sys.indexes,
  *     sys.dm_db_index_usage_stats and sys.dm_db_partition_stats. The fixture replays the suite's declared
  *     indexes as Index / UniqueIndex.

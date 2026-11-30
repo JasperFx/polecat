@@ -22,15 +22,16 @@ public partial class PolecatDatabase
     ///         archived events is not listed.
     ///     </para>
     ///     <para>
-    ///         <b>A <c>Guid</c> tag is ordered by its canonical string</b> (lowercase, hyphenated), the form
-    ///         <see cref="TagValueStringifier" /> gives and <c>EventQuery.TagValues</c> takes back, because SQL
-    ///         Server orders <c>uniqueidentifier</c> by a byte order no reader would recognise and a keyset has to
-    ///         page in the order it lists. That order is computed, so a Guid tag's page sorts the type's values
-    ///         rather than seeking. A numeric tag orders as a number.
+    ///         <b>Every tag type pages in SQL Server's own order of the stored value</b> (jasperfx#1323, decision
+    ///         4), the order the primary key keeps, so a page is one index range read for every type. For a
+    ///         <c>Guid</c> tag that is <c>uniqueidentifier</c> order, which compares the last bytes first and is not
+    ///         the order of the strings; a numeric tag orders as a number. <c>After</c> is converted to the
+    ///         column's type, and one that cannot be is a position nothing follows.
     ///     </para>
     ///     <para>
-    ///         <b><c>Prefix</c> is matched case-insensitively</b>, whatever the database's collation, so a pasted
-    ///         Guid in upper case still finds its value. <b>The tenant</b> narrows only under conjoined tenancy;
+    ///         <b><c>Prefix</c> is matched ordinally and case-insensitively</b> against the value's
+    ///         canonical string, whatever the database's collation, so a pasted Guid in upper case still finds its
+    ///         value. That part is a residual predicate, not a seek. <b>The tenant</b> narrows only under conjoined tenancy;
     ///         under single tenancy every event is the default tenant's and it narrows nothing. A null tenant
     ///         counts every tenant's events together under one row per value.
     ///     </para>
@@ -95,9 +96,6 @@ public partial class PolecatDatabase
         var isString = simple == typeof(string);
         var isGuid = simple == typeof(Guid);
 
-        // What the page is ordered and keyed by: the column itself, except for a Guid (see the remarks)
-        var key = isGuid ? "LOWER(CONVERT(char(36), t.value))" : "t.value";
-
         var conditions = new List<string> { "e.is_archived = 0" };
 
         if (_events.TenancyStyle == TenancyStyle.Conjoined && query.TenantId != null)
@@ -108,14 +106,16 @@ public partial class PolecatDatabase
 
         if (query.After != null)
         {
-            if (isString || isGuid)
+            if (isString)
             {
-                conditions.Add($"{key} > @after");
-                cmd.Parameters.Add(isString ? stringParameter("@after", query.After) : stringParameter("@after", query.After.ToLowerInvariant()));
+                conditions.Add("t.value > @after");
+                cmd.Parameters.Add(_events.UnicodeKeys
+                    ? new SqlParameter("@after", SqlDbType.NVarChar, 4000) { Value = query.After }
+                    : new SqlParameter("@after", SqlDbType.VarChar, 8000) { Value = query.After });
             }
             else
             {
-                // A numeric tag pages as a number. An After that is not one is a position nothing follows.
+                // In the column's own type and order. An After that does not convert is a position nothing follows.
                 conditions.Add($"t.value > TRY_CONVERT({EventTagTableType(registration)}, @after)");
                 cmd.Parameters.Add(new SqlParameter("@after", SqlDbType.NVarChar, 4000) { Value = query.After });
             }
@@ -123,8 +123,10 @@ public partial class PolecatDatabase
 
         if (!string.IsNullOrEmpty(query.Prefix))
         {
-            var text = isString ? "t.value" : isGuid ? key : "CONVERT(nvarchar(40), t.value)";
-            conditions.Add($"UPPER({text}) LIKE @prefix ESCAPE '\\'");
+            // The canonical string, upper-cased on both sides and compared under a binary collation: ordinal and
+            // case-insensitive, whatever the database's collation says about accents or case.
+            var text = isString ? "t.value" : isGuid ? "CONVERT(nvarchar(36), t.value)" : "CONVERT(nvarchar(40), t.value)";
+            conditions.Add($"UPPER({text}) COLLATE Latin1_General_100_BIN2 LIKE @prefix ESCAPE '\\'");
             cmd.Parameters.Add(new SqlParameter("@prefix", SqlDbType.NVarChar, 4000)
             {
                 Value = EscapeLike(query.Prefix.ToUpperInvariant()) + "%"
@@ -139,12 +141,8 @@ public partial class PolecatDatabase
                            INNER JOIN {_events.EventsTableName} e ON {_events.TagToEventJoin("t", "e")}
                            WHERE {string.Join(" AND ", conditions)}
                            GROUP BY t.value
-                           ORDER BY {(isGuid ? "LOWER(CONVERT(char(36), t.value))" : "t.value")};
+                           ORDER BY t.value;
                            """;
-
-        SqlParameter stringParameter(string name, string value) => _events.UnicodeKeys
-            ? new SqlParameter(name, SqlDbType.NVarChar, 4000) { Value = value }
-            : new SqlParameter(name, SqlDbType.VarChar, 8000) { Value = value };
     }
 
     private string EventTagTableType(ITagTypeRegistration registration)

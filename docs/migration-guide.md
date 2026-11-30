@@ -660,7 +660,7 @@ When a save loses a DCB boundary, the `DcbConcurrencyException` now carries `Con
 and its message names them:
 
 ```text
-DCB consistency violation: an event matching CourseId=7f3c... (student_enrolled, sequence 1042) was appended after sequence 1038
+DCB consistency violation: an event matching CourseId { Value = 7f3c... } (student_enrolled, sequence 1042) was appended after sequence 1038
 ```
 
 Two things change for code that catches it:

@@ -168,10 +168,12 @@ while (true)
 
 - The tag is named by its CLR type name or its table suffix, in any case. An unknown name throws
   `ArgumentException`.
-- Paging is a keyset on the value (`After` is exclusive), so a page of a string tag is a range read of the
-  tag table's primary key, never an offset. A `Guid` tag is ordered by its lowercase string form, and a
-  numeric tag as a number.
-- `Prefix` narrows to values starting with it, case-insensitively.
+- Paging is a keyset on the value (`After` is exclusive), so a page is a range read of the tag table's
+  primary key, never an offset. Values come in SQL Server's own order of the stored type: a numeric tag
+  orders as a number, and a `Guid` tag in `uniqueidentifier` order, which compares the last bytes first and
+  is **not** the order of the strings. Values are always returned in their canonical string form (a `Guid`
+  as lowercase `"d"`), and `NextAfter` is the last value of the page in that form.
+- `Prefix` narrows to values whose string form starts with it, ordinally and case-insensitively.
 - `TenantId` narrows to one tenant under conjoined tenancy; without it every tenant's events are counted
   together under one row per value.
 - Events in archived streams are not counted, and a value only archived events carry is not listed.
@@ -384,7 +386,7 @@ reader can tell what happened without reading the event store:
 The message carries the same facts, because a dead letter keeps only the exception's type and message:
 
 ```text
-DCB consistency violation: an event matching CourseId=7f3c... (student_enrolled, sequence 1042) was appended after sequence 1038
+DCB consistency violation: an event matching CourseId { Value = 7f3c... } (student_enrolled, sequence 1042) was appended after sequence 1038
 ```
 
 Polecat reads these only when a save has lost, inside the transaction that lost, so a save that succeeds
