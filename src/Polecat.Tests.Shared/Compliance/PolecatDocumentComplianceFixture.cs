@@ -216,6 +216,8 @@ public class PolecatDocumentComplianceFixture : DocumentStorageComplianceFixture
             DeclareSearchIndexes(options, config);
         }
 
+        DeclarePlainIndexes(options, config);
+
         // Wave 19 / #682 / jasperfx#898: the document types the suite asked to be sliced by tenant
         // within one database.
         //
@@ -602,16 +604,27 @@ public class PolecatDocumentComplianceFixture : DocumentStorageComplianceFixture
     ///         what the suite asked for.
     ///     </para>
     /// </remarks>
-    private static void DeclareSearchIndexes(StoreOptions options, DocumentComplianceConfig config)
+    /// <summary>
+    ///     jasperfx#1319 (#1162): plain computed indexes, for DocumentIndexUsageCompliance to find in what
+    ///     DescribeIndexUsageAsync reports. Index(expr, configure, include) -- three arguments, the last two null.
+    /// </summary>
+    /// <remarks>
+    ///     ⚠️ Its own step, replayed on every server. It first lived inside <see cref="DeclareSearchIndexes" />,
+    ///     which only runs where SQL Server has the VECTOR type, so on the SQL Server 2022 (edge) leg the declared
+    ///     indexes were never created and the suite found none.
+    /// </remarks>
+    private static void DeclarePlainIndexes(StoreOptions options, DocumentComplianceConfig config)
     {
-        // jasperfx#1319 (#1162): plain computed indexes, for DocumentIndexUsageCompliance to find in what
-        // DescribeIndexUsageAsync reports. Index(expr, configure, include) -- three arguments, the last two null.
         foreach (var declaration in config.Indexes)
         {
             var expression = ExpressionFor(declaration.DocumentType, declaration.MemberName);
             Invoke(options, declaration.DocumentType, declaration.IsUnique ? "UniqueIndex" : "Index",
                 [expression, null, null]);
         }
+    }
+
+    private static void DeclareSearchIndexes(StoreOptions options, DocumentComplianceConfig config)
+    {
 
         foreach (var declaration in config.VectorIndexes)
         {
