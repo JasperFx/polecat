@@ -4,6 +4,7 @@ using JasperFx.Descriptors;
 using JasperFx.Events;
 using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
+using JasperFx.MultiTenancy;
 using Microsoft.Data.SqlClient;
 using Polecat.Events.Daemon;
 using Polecat.Storage;
@@ -169,6 +170,41 @@ public class tenant_database_daemon_tests : IClassFixture<TenantDaemonDatabasesF
 
             ((PolecatProjectionDaemon)daemon).Database.Identifier.ShouldBe($"Polecat_{tenantId}");
         }
+    }
+
+    /// <summary>
+    ///     #1152. JasperFx's <c>projections rebuild -t {tenant}</c> turns the tenant into the identifier of the database
+    ///     that holds it, <c>Polecat_{tenant}</c>, and builds the daemon with that. Polecat read it only as a tenant id,
+    ///     found no tenant by that name, and the rebuild failed.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task a_daemon_can_be_built_for_a_database_by_its_identifier(bool masterTable)
+    {
+        using var store = await BuildStoreAsync(masterTable);
+
+        foreach (var tenantId in new[] { TenantA, TenantB })
+        {
+            var database = store.Options.Tenancy!.GetDatabase(tenantId);
+            database.Identifier.ShouldBe($"Polecat_{tenantId}");
+
+            using var byIdentifier = await store.BuildProjectionDaemonAsync(database.Identifier);
+            ((PolecatProjectionDaemon)byIdentifier).Database.ShouldBeSameAs(database);
+
+            // Still a tenant id first
+            using var byTenant = await store.BuildProjectionDaemonAsync(tenantId);
+            ((PolecatProjectionDaemon)byTenant).Database.ShouldBeSameAs(database);
+        }
+    }
+
+    [Fact]
+    public async Task a_value_that_is_neither_a_tenant_nor_a_database_identifier_is_refused()
+    {
+        using var store = StaticTenancy(NewSchema());
+
+        await Should.ThrowAsync<UnknownTenantIdException>(async () =>
+            await store.BuildProjectionDaemonAsync("Polecat_nobody"));
     }
 
     [Fact]
