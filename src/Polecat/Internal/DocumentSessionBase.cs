@@ -203,14 +203,44 @@ internal abstract class DocumentSessionBase : QuerySession, IDocumentSession
 
         if (losers.Count == 0) return;
 
+        // #1165: one violation per BOUNDARY, not per tag row. A boundary over a student OR a course whose
+        // student and course both moved is one boundary that lost, and it reports both tags.
+        var boundaries = new List<DcbTagVersionEntry>();
+        foreach (var loser in losers)
+        {
+            if (!boundaries.Any(x => ReferenceEquals(x.Query, loser.Query))) boundaries.Add(loser);
+        }
+
+        // #1165 (jasperfx#1316): where each boundary moved -- the first conflicting event, its type, and the
+        // tags that moved. Read only now that the save has lost, in the transaction that lost, so a save
+        // that succeeds pays nothing for it.
+        var exceptions = new List<Exception>(boundaries.Count);
+        await using (var details = new SqlBatch())
+        {
+            var detailsBuilder = new BatchBuilder(details);
+            for (var i = 0; i < boundaries.Count; i++)
+            {
+                if (i > 0) detailsBuilder.StartNewCommand();
+                Polecat.Events.Dcb.DcbConflictDetails.WriteSql(detailsBuilder, _eventGraph, boundaries[i].Query!,
+                    boundaries[i].TenantId, boundaries[i].LastSeenSequence);
+            }
+
+            detailsBuilder.Compile();
+
+            await using var reader = await ExecuteReaderAsync(details, token).ConfigureAwait(false);
+            for (var i = 0; i < boundaries.Count; i++)
+            {
+                if (i > 0) await reader.NextResultAsync(token).ConfigureAwait(false);
+                exceptions.Add(await Polecat.Events.Dcb.DcbConflictDetails
+                    .ReadAsync(reader, boundaries[i].Query!, boundaries[i].LastSeenSequence, token)
+                    .ConfigureAwait(false));
+            }
+        }
+
         // #394: a session with a single violated boundary — overwhelmingly the common case — throws the
         // DcbConcurrencyException directly, matching Marten, so the documented `catch
         // (DcbConcurrencyException)` retry pattern ports between the two stores. Only a session that
         // violates several at once still wraps them, since there is more than one failure to carry.
-        var exceptions = losers
-            .Select(x => (Exception)new DcbConcurrencyException(x.Query!, x.LastSeenSequence))
-            .ToList();
-
         if (exceptions.Count == 1) throw exceptions[0];
 
         throw new AggregateException(exceptions);

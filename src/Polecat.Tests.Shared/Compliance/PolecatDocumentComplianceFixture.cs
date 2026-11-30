@@ -459,6 +459,13 @@ public class PolecatDocumentComplianceFixture : DocumentStorageComplianceFixture
     /// </summary>
     public override bool SupportsDocumentQueryExplain => true;
 
+    /// <summary>
+    ///     jasperfx#1319 (#1162) — <c>DescribeIndexUsageAsync</c> reads <c>sys.indexes</c> with
+    ///     <c>sys.dm_db_index_usage_stats</c> and <c>sys.dm_db_partition_stats</c>, its window from
+    ///     <c>sys.dm_os_sys_info</c>, and lists the indexes without counts when the login may not read them.
+    /// </summary>
+    public override bool SupportsDocumentIndexUsage => true;
+
     // ── #813 / jasperfx#785: SoftDeleteCompliance + DocumentMetadataCompliance ────────────────────
 
     public override bool SupportsSoftDeleteOperators => true;
@@ -597,6 +604,15 @@ public class PolecatDocumentComplianceFixture : DocumentStorageComplianceFixture
     /// </remarks>
     private static void DeclareSearchIndexes(StoreOptions options, DocumentComplianceConfig config)
     {
+        // jasperfx#1319 (#1162): plain computed indexes, for DocumentIndexUsageCompliance to find in what
+        // DescribeIndexUsageAsync reports. Index(expr, configure, include) -- three arguments, the last two null.
+        foreach (var declaration in config.Indexes)
+        {
+            var expression = ExpressionFor(declaration.DocumentType, declaration.MemberName);
+            Invoke(options, declaration.DocumentType, declaration.IsUnique ? "UniqueIndex" : "Index",
+                [expression, null, null]);
+        }
+
         foreach (var declaration in config.VectorIndexes)
         {
             var expression = ExpressionFor(declaration.DocumentType, declaration.MemberName);

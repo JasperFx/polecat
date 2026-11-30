@@ -311,6 +311,13 @@ internal partial class QueryEventStore : IQueryEventStore, IReadOnlyEventStore
             .Take(pageSize)
             .ToListAsync(token).ConfigureAwait(false);
 
+        // #1166 (jasperfx#1318): every tag each event carries, not only the one that selected it, and only
+        // when asked, so a read that does not ask pays nothing.
+        if (query.IncludeTags)
+        {
+            await Daemon.EventTagHydrator.HydrateForReadAsync(_session, _events, events, token).ConfigureAwait(false);
+        }
+
         return new PagedEvents
         {
             Events = events,
