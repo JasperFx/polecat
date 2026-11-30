@@ -929,14 +929,19 @@
              jasperfx#1287 NaturalKeyEventMapping.RetiresKeyOnNull (polecat#1137). -->
         <!-- JasperFx 3.15.1 (from 3.14.0, 6.0.0-rc.2): the floor Weasel 10.0.0 depends on. Polecat bundles the
              3.15.1 source generator, so its users get the JFXEVT010-017 natural key analyzers (polecat#1146). -->
-        <PackageVersion Include="JasperFx" Version="3.15.1" />
-        <PackageVersion Include="JasperFx.Events" Version="3.15.1" />
+        <!-- JasperFx 3.18.1 (from 3.15.1, through 3.16.0/3.17.0/3.18.0; 3.15.2 was never published), polecat#1153:
+             REQUIRED, the final JasperFx for the .NET 11 GA. 3.16.0 adds AsyncOptions.StartsFromPriorVersionMark
+             (jasperfx#1293/#1295), which the store reads at construction to refuse SubscribeFromPriorVersionMark()
+             on a version-bumped aggregate projection (marten#6186). 3.17/3.18 are additive Event Model work plus two
+             thread-safety fixes. -->
+        <PackageVersion Include="JasperFx" Version="3.18.1" />
+        <PackageVersion Include="JasperFx.Events" Version="3.18.1" />
         <!--
              The shared cross-store event sourcing compliance suites. Source-only package: the
              suites compile inside Polecat.Tests.Shared (#1063) so JasperFx's aggregate source generator binds
              Polecat's own session types.
         -->
-        <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.15.1" />
+        <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.18.1" />
         <!-- Pin the sibling JasperFx packages for parity with Marten 9's matrix
              even though Polecat doesn't currently reference them directly —
              keeps the lockstep matrix coherent when transitive resolution
@@ -944,7 +949,7 @@
              JasperFx.RuntimeCompiler is deliberately NOT pinned: nothing in Polecat references it,
              directly or transitively (projection dispatch is source-generated, and Polecat.AotSmoke
              proves a consumer builds without it), so a pin only invited needless bumps. -->
-        <PackageVersion Include="JasperFx.SourceGenerator" Version="3.15.1" />
+        <PackageVersion Include="JasperFx.SourceGenerator" Version="3.18.1" />
         <!-- 7.1.2 (#1123): the floor Weasel.SqlServer 10.0.0-rc.1 depends on, and the first SqlClient whose
              transitive System.Security.Cryptography.Pkcs (9.0.21) carries the GHSA-846f-f764-76mx fix, so the
              direct Pkcs override is gone. -->
@@ -1587,7 +1592,7 @@
         <PackageVersion Include="Vogen" Version="7.0.0" />
 
         <!-- Source generators (matched to JasperFx.Events above) -->
-        <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.15.1" />
+        <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.18.1" />
 
         <!-- Build automation -->
         <PackageVersion Include="Nuke.Common" Version="9.0.4" />
