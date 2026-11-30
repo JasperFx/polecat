@@ -180,6 +180,16 @@ public class DocumentMappingExpression<T> : IDocumentTenancyDeclaration
                 $"'{typeof(T).Name}' needs a positive dimension count for its embedding.");
         }
 
+        // #1164: SQL Server's VECTOR(n) stops at 1998, and finding that out from the column's DDL is
+        // finding it out far from the line that chose the embedding model.
+        if (dimensions > Storage.VectorIndex.MaxDimensions)
+        {
+            throw new ArgumentOutOfRangeException(nameof(dimensions), dimensions,
+                $"'{typeof(T).Name}' declares a {dimensions}-dimension embedding, but SQL Server's VECTOR(n) "
+                + $"type holds at most {Storage.VectorIndex.MaxDimensions} dimensions (Msg 2717 at DDL time). "
+                + "Ask the embedding model for fewer dimensions, or store the embedding without a vector index.");
+        }
+
         var chains = DocumentIndex.ResolveMemberChains(expression);
         if (chains.Length != 1)
         {
@@ -211,15 +221,28 @@ public class DocumentMappingExpression<T> : IDocumentTenancyDeclaration
     }
 
     /// <summary>
-    ///     Declare one or more members full-text searchable, reachable from LINQ through
-    ///     <c>PlainTextSearch</c> and its siblings.
+    ///     Declare one full-text index over one or more members, or over the whole document when no member
+    ///     is named, reachable from LINQ through <c>PlainTextSearch</c> and its siblings and ranked by
+    ///     <c>FullTextSearchAsync</c>.
     /// </summary>
     /// <remarks>
     ///     <para>
-    ///         Mirrors Marten's <c>FullTextIndex(params Expression&lt;Func&lt;T, object?&gt;&gt;[])</c>,
-    ///         minus the <c>regConfig</c> overloads: a PostgreSQL text-search configuration has no
-    ///         counterpart against an index Polecat tokenizes itself, and an overload that accepted
-    ///         one and ignored it would be worse than its absence.
+    ///         Mirrors Marten's <c>FullTextIndex()</c> and <c>FullTextIndex(params Expression&lt;Func&lt;T,
+    ///         object?&gt;&gt;[])</c>, minus the <c>regConfig</c> overloads: a PostgreSQL text-search
+    ///         configuration has no counterpart against an index Polecat tokenizes itself, and an overload
+    ///         that accepted one and ignored it would be worse than its absence.
+    ///     </para>
+    ///     <para>
+    ///         <b>The members of one call are one index (#1163)</b>, as they are in Marten: a document-level
+    ///         search (<c>x.PlainTextSearch(...)</c>, <c>FullTextSearchAsync&lt;T&gt;(text)</c>, and the text
+    ///         leg of a hybrid search) matches a term in any of them and ranks them as one BM25 score. Each
+    ///         member also stays searchable on its own, through <c>x.Body.PlainTextSearch(...)</c>. Two calls
+    ///         declare two indexes.
+    ///     </para>
+    ///     <para>
+    ///         A member can be a string, or a collection or object whose strings are all indexed (a
+    ///         <c>string[] Tags</c>, say). With no member at all, every string value in the document is
+    ///         indexed — never its property names, numbers or booleans.
     ///     </para>
     ///     <para>
     ///         Declaring this on a type that already holds documents backfills them — see
@@ -231,9 +254,10 @@ public class DocumentMappingExpression<T> : IDocumentTenancyDeclaration
         => FullTextIndex(FullText.FullTextTokenizer.Literal, expressions);
 
     /// <summary>
-    ///     Declare full-text indexes with a chosen tokenizer (#642), e.g.
+    ///     Declare a full-text index with a chosen tokenizer (#642), e.g.
     ///     <c>FullTextIndex(FullTextTokenizer.Porter, x =&gt; x.Body)</c> so <c>configuring retries</c>
-    ///     matches <c>configure retry</c>. The same shape as Fisher's overload.
+    ///     matches <c>configure retry</c>. The same shape as Fisher's overload. With no member named, the
+    ///     index covers the whole document.
     /// </summary>
     /// <remarks>
     ///     <para>
@@ -251,40 +275,125 @@ public class DocumentMappingExpression<T> : IDocumentTenancyDeclaration
         params Expression<Func<T, object?>>[] expressions)
     {
         ArgumentNullException.ThrowIfNull(expressions);
+
         if (expressions.Length == 0)
         {
-            throw new ArgumentException(
-                "A full-text index covers at least one member. Name the members whose text should be "
-                + "searchable.", nameof(expressions));
+            // #1163: Marten's FullTextIndex() with no members indexes the whole document.
+            AddFullTextGroup(tokenizer, [new FullText.FullTextIndex(FullText.FullTextIndex.WholeDocumentPath, null, tokenizer)]);
+            return this;
         }
 
+        var members = new List<FullText.FullTextIndex>();
         foreach (var expression in expressions)
         {
-            var chains = DocumentIndex.ResolveMemberChains(expression);
-            foreach (var chain in chains)
+            members.AddRange(FullTextMembersOf(expression, tokenizer, 1.0));
+        }
+
+        AddFullTextGroup(tokenizer, members);
+        return this;
+    }
+
+    /// <summary>
+    ///     Declare one full-text index whose members carry weights, so a match in one counts for more than
+    ///     a match in another when the index is ranked as a whole (#1163):
+    ///     <code>
+    ///     opts.Schema.For&lt;Memory&gt;().WeightedFullTextIndex(idx =&gt; idx
+    ///         .Weighted(x =&gt; x.Title, 3)
+    ///         .Weighted(x =&gt; x.Body)
+    ///         .Weighted(x =&gt; x.Tags, 2));
+    ///     </code>
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Mirrors Marten's <c>WeightedFullTextIndex</c>, with a number where Marten has PostgreSQL's
+    ///         four <c>setweight</c> labels, because Polecat ranks with BM25 rather than <c>ts_rank</c>: a
+    ///         member's weight multiplies its term frequencies, which is the per-column weighting SQLite's
+    ///         FTS5 applies and Fisher ranks with.
+    ///     </para>
+    ///     <para>
+    ///         The weights are read when a search runs and stored nowhere else, so changing them needs no
+    ///         migration. <c>HybridSearchOptions.ColumnWeights</c> replaces them for a single hybrid search.
+    ///     </para>
+    /// </remarks>
+    public DocumentMappingExpression<T> WeightedFullTextIndex(
+        Action<WeightedFullTextIndexExpression<T>> configure,
+        FullText.FullTextTokenizer tokenizer = FullText.FullTextTokenizer.Literal)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+
+        var expression = new WeightedFullTextIndexExpression<T>();
+        configure(expression);
+
+        if (expression.Members.Count == 0)
+        {
+            throw new ArgumentException(
+                "A weighted full-text index needs at least one member. Name them with .Weighted(x => x.Member, weight).",
+                nameof(configure));
+        }
+
+        var members = new List<FullText.FullTextIndex>();
+        foreach (var (member, weight) in expression.Members)
+        {
+            members.AddRange(FullTextMembersOf(member, tokenizer, weight));
+        }
+
+        AddFullTextGroup(tokenizer, members);
+        return this;
+    }
+
+    private static IEnumerable<FullText.FullTextIndex> FullTextMembersOf(Expression<Func<T, object?>> expression,
+        FullText.FullTextTokenizer tokenizer, double weight)
+    {
+        foreach (var chain in DocumentIndex.ResolveMemberChains(expression))
+        {
+            var memberType = chain[^1].GetMemberType();
+
+            // #1163: a collection or an object is indexed through every string beneath it. A number, a
+            // date or a flag has no words to find, and indexing its JSON text would only make the
+            // tokenizer's punctuation rules decide what a search for "2026" means.
+            if (memberType == null || (memberType != typeof(string) && !HoldsText(memberType)))
             {
-                var memberType = chain[^1].GetMemberType();
-                if (memberType != typeof(string))
-                {
-                    throw new InvalidOperationException(
-                        $"'{typeof(T).Name}.{string.Join(".", chain.Select(x => x.Name))}' is a "
-                        + $"{memberType?.Name ?? "?"}, which has no text to index. Declare a full-text "
-                        + "index on a string member.");
-                }
+                throw new InvalidOperationException(
+                    $"'{typeof(T).Name}.{string.Join(".", chain.Select(x => x.Name))}' is a "
+                    + $"{memberType?.Name ?? "?"}, which has no text to index. Declare a full-text "
+                    + "index on a string member, or on a collection or object holding strings.");
+            }
 
-                var index = new FullText.FullTextIndex(DocumentIndex.MemberChainToJsonPath(chain), chain, tokenizer);
+            yield return new FullText.FullTextIndex(DocumentIndex.MemberChainToJsonPath(chain), chain, tokenizer,
+                weight, readsLeafText: memberType != typeof(string));
+        }
+    }
 
-                if (FullTextIndexes.Any(x => x.MemberName == index.MemberName))
-                {
-                    throw new InvalidOperationException(
-                        $"'{typeof(T).Name}.{index.MemberName}' already carries a full-text index.");
-                }
+    /// <summary>
+    ///     Whether a member serializes as an array or an object, which is what <c>pc_json_text</c> can read
+    ///     strings out of: anything but a scalar.
+    /// </summary>
+    private static bool HoldsText(Type type)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        return !(type.IsPrimitive || type.IsEnum || type == typeof(decimal) || type == typeof(DateTime)
+                 || type == typeof(DateTimeOffset) || type == typeof(DateOnly) || type == typeof(TimeOnly)
+                 || type == typeof(TimeSpan) || type == typeof(Guid) || type == typeof(Uri));
+    }
 
-                FullTextIndexes.Add(index);
+    private void AddFullTextGroup(FullText.FullTextTokenizer tokenizer, List<FullText.FullTextIndex> members)
+    {
+        foreach (var index in members)
+        {
+            if (FullTextIndexes.Any(x => x.MemberName == index.MemberName)
+                || members.Count(x => x.MemberName == index.MemberName) > 1)
+            {
+                throw new InvalidOperationException(
+                    $"'{typeof(T).Name}' already carries a full-text index on {index.Describe()}.");
             }
         }
 
-        return this;
+        var group = new FullText.FullTextIndexGroup(members, tokenizer);
+        foreach (var index in members)
+        {
+            index.Group = group;
+            FullTextIndexes.Add(index);
+        }
     }
 
     /// <summary>

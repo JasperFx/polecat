@@ -134,13 +134,57 @@ public class FullTextIndex
             .ToArray();
     }
 
+    /// <summary>The JSON path of a whole-document index (#1163): every string in the document.</summary>
+    internal const string WholeDocumentPath = "$";
+
     internal FullTextIndex(string jsonPath, MemberInfo[]? memberChain,
-        FullTextTokenizer tokenizer = FullTextTokenizer.Literal)
+        FullTextTokenizer tokenizer = FullTextTokenizer.Literal, double weight = 1.0, bool readsLeafText = false)
     {
+        if (!double.IsFinite(weight))
+        {
+            throw new ArgumentOutOfRangeException(nameof(weight), weight,
+                "A full-text weight multiplies a member's term frequencies, so it has to be a finite number.");
+        }
+
         JsonPath = jsonPath;
         MemberChain = memberChain;
         Tokenizer = tokenizer;
+        Weight = weight;
+        ReadsLeafText = readsLeafText || jsonPath == WholeDocumentPath;
+        Group = new FullTextIndexGroup([this], tokenizer);
     }
+
+    /// <summary>
+    ///     How much a match in this member counts toward a ranking over its whole index, relative to the
+    ///     index's other members (#1163). <c>1</c> unless declared through <c>WeightedFullTextIndex</c>.
+    /// </summary>
+    /// <remarks>
+    ///     A query-time multiplier on the member's term frequencies, and nothing else: it changes no
+    ///     schema and no stored token, so re-weighting an index needs no migration. A ranking that names
+    ///     only this member is unaffected by it, because a single weight scales every score alike.
+    /// </remarks>
+    public double Weight { get; }
+
+    /// <summary>
+    ///     The members declared together in one <c>FullTextIndex(...)</c> call, which a document-level
+    ///     search ranks as one (#1163). Every member belongs to exactly one.
+    /// </summary>
+    internal FullTextIndexGroup Group { get; set; }
+
+    /// <summary>Whether this indexes the whole document rather than one member (#1163).</summary>
+    public bool IsWholeDocument => JsonPath == WholeDocumentPath && MemberChain is null;
+
+    /// <summary>
+    ///     Whether the text is every string BENEATH the path — the whole document, or a member holding a
+    ///     collection or an object — rather than the single string AT it (#1163).
+    /// </summary>
+    /// <remarks>
+    ///     ⚠️ <b>The single-string form is unchanged on purpose.</b> The trigger's text is compared against
+    ///     <c>sys.sql_modules</c>, so a string member rendered any differently would report every existing
+    ///     full-text trigger as changed. Only the forms that could not be declared before #1163 read
+    ///     through <see cref="FullTextJsonText" />.
+    /// </remarks>
+    internal bool ReadsLeafText { get; }
 
     /// <summary>How this index breaks text into terms (#642). <see cref="FullTextTokenizer.Literal" /> by default.</summary>
     public FullTextTokenizer Tokenizer { get; }
@@ -221,6 +265,9 @@ public class FullTextIndex
         ? string.Join(".", MemberChain.Select(x => x.Name))
         : JsonPath;
 
+    /// <summary>The member as a person reads it in a message: <c>Body</c>, or <c>the whole document</c>.</summary>
+    internal string Describe() => IsWholeDocument ? "the whole document" : MemberName;
+
     /// <summary>
     ///     Re-render the path under the store's serializer naming policy — the same #510 pass
     ///     <see cref="VectorIndex.ApplyNamingPolicy" /> makes, and for the same reason. An index built
@@ -257,11 +304,27 @@ public class FullTextIndex
     ///         CPU to a pass over a million tokens (6368ms against 6809ms).
     ///     </para>
     /// </remarks>
-    internal static string PositionExpression(DocumentMapping mapping)
+    internal string PositionExpression(DocumentMapping mapping)
     {
         var document = mapping.TenancyStyle == TenancyStyle.Conjoined ? "i.tenant_id, i.id" : "i.id";
-        return $"ROW_NUMBER() OVER (PARTITION BY {document} ORDER BY s.ordinal)";
+
+        // #1163: across the strings in path order, then within each. A phrase can therefore run from
+        // the end of one string into the start of the next, the way it can across Marten's concatenated
+        // members.
+        var order = ReadsLeafText ? "t.sort, s.ordinal" : "s.ordinal";
+        return $"ROW_NUMBER() OVER (PARTITION BY {document} ORDER BY {order})";
     }
+
+    /// <summary>
+    ///     What a statement tokenizing this index has to end with: nothing, or <c>OPTION (MAXRECURSION
+    ///     0)</c> for one reading <see cref="FullTextJsonText" />, whose recursion would otherwise stop at
+    ///     100 levels of nesting and fail the write.
+    /// </summary>
+    /// <remarks>
+    ///     An inline function cannot carry the hint itself, so the statement that calls it does.
+    /// </remarks>
+    internal static string StatementOptions(IEnumerable<FullTextIndex> indexes)
+        => indexes.Any(x => x.ReadsLeafText) ? " OPTION (MAXRECURSION 0)" : string.Empty;
 
     /// <summary>
     ///     The conjoined-tenancy column, or the default tenant literal for a single-tenant table.
@@ -320,7 +383,7 @@ public class FullTextIndex
     ///         stored. See <see cref="FullTextBackfill" />.
     ///     </para>
     /// </remarks>
-    internal string TokenizeClause(string alias, bool nativeJson)
+    internal string TokenizeClause(string alias, bool nativeJson, string schema)
     {
         // The replacement is rendered from C# rather than computed in SQL. TRANSLATE demands its
         // second and third arguments be the same LENGTH, and deriving that in T-SQL is a trap from
@@ -329,9 +392,24 @@ public class FullTextIndex
         // the failure is Msg 9828 at write time, inside the trigger, where it is least expected.
         var separators = $"{SqlEscaping.Literal(Punctuation)}+{SqlText.WhitespaceExpression}";
         var spaces = $"REPLICATE(N' ', {Punctuation.Length + SqlText.Whitespace.Length})";
-        var text = SqlText.BinaryCollated(SqlText.UnlimitedJsonString($"{alias}.data", JsonPath, nativeJson));
+        // #1163: a whole document, a collection or an object is the strings beneath the path, one row
+        // each, read through the schema's pc_json_text; a string member is the one string at it, read
+        // exactly as it always was.
+        var source = string.Empty;
+        string value;
+        if (ReadsLeafText)
+        {
+            source = $"CROSS APPLY {FullTextJsonText.Call(schema, $"{alias}.data", JsonPath)} t\n";
+            value = "t.value";
+        }
+        else
+        {
+            value = SqlText.UnlimitedJsonString($"{alias}.data", JsonPath, nativeJson);
+        }
 
-        return $"""
+        var text = SqlText.BinaryCollated(value);
+
+        return source + $"""
                 CROSS APPLY STRING_SPLIT(
                     LOWER({SqlText.DatabaseCollated($"TRANSLATE({text}, {separators}, {spaces})")}), N' ', 1) s
                 WHERE LEN(s.value) > 0

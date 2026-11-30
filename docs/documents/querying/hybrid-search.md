@@ -111,25 +111,56 @@ the database returns, cut at `CandidateDepth`.
 
 ## Which member is searched
 
-Polecat's full-text operators address a **member**, following Marten. The portable overload above
-takes the *vector* member and uses the type's full-text index when there is exactly one — the common
-case. When a type declares several text members, say which:
+The portable overload above takes the *vector* member, and its text leg is the type's full-text
+index: every member declared in its one `FullTextIndex(...)` call, or the whole document, ranked as
+one BM25 score. So a type with a title and a body takes part without a denormalised "search text"
+member:
 
 ```csharp
-opts.Schema.For<TwoTexts>()
-    .FullTextIndex(x => x.Title, x => x.Body)
+opts.Schema.For<Memory>()
+    .FullTextIndex(x => x.Title, x => x.Body, x => x.Tags)
     .VectorIndex(x => x.Embedding, dimensions: 768);
 
+var results = await session.HybridSearchAsync<Memory>(
+    x => x.Embedding, "quarterly revenue", queryVector, limit: 10);
+```
+
+When a type declares **several** full-text indexes (two `FullTextIndex(...)` calls), the portable
+overload refuses rather than guessing, and names them. Say which member the text leg searches:
+
+```csharp
 var results = await session.HybridSearchWithScoresAsync<TwoTexts>(
     x => x.Body, x => x.Embedding, "quarterly revenue", queryVector, limit: 10);
 ```
 
-The portable overload refuses rather than guessing, and names the declared members so the fix is
-obvious.
-
 The explicit two-member overload exists only as `HybridSearchWithScoresAsync`. There is no
 `HybridSearchAsync` that names both members, so select `m => m.Document` when you want only the
 documents.
+
+::: tip Changed in Polecat 6.0
+Before 6.0 a single `FullTextIndex(x => x.Title, x => x.Body)` declared two separately searched
+members, and the portable overload refused it. See the [migration guide](/migration-guide).
+:::
+
+## Column weights
+
+`HybridSearchOptions.ColumnWeights` weighs the text leg's members for one search, one weight per
+member in the order the index declared them. It replaces the index's declared weights (see
+[Weights](/documents/querying/full-text-search#weights)) for that search only:
+
+```csharp
+// Title counts five times as much as Body; Tags counts double.
+var results = await session.HybridSearchAsync<Memory>(
+    x => x.Embedding, "quarterly revenue", queryVector, limit: 10,
+    options: new HybridSearchOptions(ColumnWeights: [5.0, 1.0, 2.0]));
+```
+
+It means the same thing on Polecat as on Fisher: a weight multiplies the member's term frequencies in
+the BM25 ranking. The shared options record refuses a count that does not match the index, an empty
+array, and a weight that is NaN or infinite. Polecat also refuses weights with
+`TextStyle: HybridTextStyle.WebStyle`, because that leg is a match rather than a ranking, so there is
+no score for a weight to change. Marten refuses `ColumnWeights` altogether and weights columns at index
+time instead.
 
 ## Filtering
 

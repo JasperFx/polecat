@@ -35,14 +35,33 @@ internal class FullTextSearchMethods: IMethodCallParser
         }
 
         var stripped = StripConvert(expression.Arguments[0]);
+        var mapping = factory.Mapping;
+        var searchTerm = WhereClauseParser.ExtractValue(expression.Arguments[1]) as string ?? string.Empty;
+
+        // #1163: applied to the document itself, the search covers the type's one full-text index --
+        // every member declared with it, or the whole document.
+        if (stripped is ParameterExpression)
+        {
+            FullTextIndexGroup group;
+            try
+            {
+                group = FullTextSearchExtensions.ResolveGroup(mapping, mapping.DocumentType);
+            }
+            catch (InvalidOperationException e)
+            {
+                throw new BadLinqExpressionException(e.Message);
+            }
+
+            return new FullTextFilter(mapping, group.Members, QueryFor(expression.Method.Name, searchTerm, group.Members[0]));
+        }
+
         if (stripped is not MemberExpression member)
         {
             throw new BadLinqExpressionException(
-                $"{expression.Method.Name}() has to be applied to a member of the document, "
+                $"{expression.Method.Name}() has to be applied to the document or to a member of it, "
                 + $"got: {stripped}.");
         }
 
-        var mapping = factory.Mapping;
         var memberName = MemberNameOf(member);
 
         var index = mapping.FullTextIndexes.FirstOrDefault(x => x.MemberName == memberName)
@@ -53,20 +72,18 @@ internal class FullTextSearchMethods: IMethodCallParser
                               + $"Schema.For<{mapping.DocumentType.Name}>().FullTextIndex(x => x.{memberName})."
                             : $"'{mapping.DocumentType.Name}.{memberName}' is not a declared full-text "
                               + "member. Declared: "
-                              + string.Join(", ", mapping.FullTextIndexes.Select(x => x.MemberName)) + ".");
+                              + string.Join(", ", mapping.FullTextIndexes.Select(x => x.Describe())) + ".");
 
-        var searchTerm = WhereClauseParser.ExtractValue(expression.Arguments[1]) as string ?? string.Empty;
-
-        var query = expression.Method.Name switch
-        {
-            "PhraseSearch" => FullTextQuery.Phrase(searchTerm, index),
-            "PrefixSearch" => FullTextQuery.Prefix(searchTerm, index),
-            "WebStyleSearch" => FullTextQuery.WebStyle(searchTerm, index),
-            _ => FullTextQuery.Plain(searchTerm, index)
-        };
-
-        return new FullTextFilter(mapping, index, query);
+        return new FullTextFilter(mapping, [index], QueryFor(expression.Method.Name, searchTerm, index));
     }
+
+    private static FullTextQuery QueryFor(string method, string searchTerm, FullTextIndex index) => method switch
+    {
+        "PhraseSearch" => FullTextQuery.Phrase(searchTerm, index),
+        "PrefixSearch" => FullTextQuery.Prefix(searchTerm, index),
+        "WebStyleSearch" => FullTextQuery.WebStyle(searchTerm, index),
+        _ => FullTextQuery.Plain(searchTerm, index)
+    };
 
     private static string MemberNameOf(MemberExpression expression)
     {
@@ -96,13 +113,17 @@ internal class FullTextSearchMethods: IMethodCallParser
 internal class FullTextFilter: ISqlFragment
 {
     private readonly DocumentMapping _mapping;
-    private readonly FullTextIndex _index;
+    private readonly IReadOnlyList<FullTextIndex> _members;
     private readonly FullTextQuery _query;
 
-    public FullTextFilter(DocumentMapping mapping, FullTextIndex index, FullTextQuery query)
+    /// <param name="members">
+    ///     The members whose token rows can satisfy a clause: one for a member-level search, every member
+    ///     of the index for a document-level one (#1163).
+    /// </param>
+    public FullTextFilter(DocumentMapping mapping, IReadOnlyList<FullTextIndex> members, FullTextQuery query)
     {
         _mapping = mapping;
-        _index = index;
+        _members = members;
         _query = query;
     }
 
@@ -185,8 +206,24 @@ internal class FullTextFilter: ISqlFragment
         // #363: varchar, like the column, which is only a residual here but costs a conversion per row
         // otherwise. The term below is nvarchar, like its column: see FullTextTokenTable for why the
         // term must never be bound as varchar.
-        builder.Append(" AND f0.member = ");
-        builder.AppendParameter(_index.TokenKey, SqlDbType.VarChar);
+        if (_members.Count == 1)
+        {
+            builder.Append(" AND f0.member = ");
+            builder.AppendParameter(_members[0].TokenKey, SqlDbType.VarChar);
+        }
+        else
+        {
+            // #1163: any member of the index. A phrase's self-joins pin each later term to f0's member,
+            // so a phrase is still adjacent words within one member.
+            builder.Append(" AND f0.member IN (");
+            for (var m = 0; m < _members.Count; m++)
+            {
+                if (m > 0) builder.Append(", ");
+                builder.AppendParameter(_members[m].TokenKey, SqlDbType.VarChar);
+            }
+
+            builder.Append(")");
+        }
 
         if (clause.Phrase)
         {

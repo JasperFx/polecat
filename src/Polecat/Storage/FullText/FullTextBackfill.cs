@@ -146,17 +146,21 @@ internal static class FullTextBackfill
         var docTable = SqlEscaping.QualifiedName(mapping.DatabaseSchemaName, mapping.TableName);
         var keys = mapping.TenancyStyle == TenancyStyle.Conjoined ? "i.tenant_id, i.id" : "i.id";
 
-        var text = established
-            ? $"JSON_VALUE(i.data, '{index.JsonPath}')"
-            : SqlText.UnlimitedJsonString("i.data", index.JsonPath, DocumentIndex.UsesNativeJson(mapping));
+        // #1163: a whole-document, collection or object member has text when any string beneath it does.
+        var hasText = index.ReadsLeafText
+            ? $"EXISTS (SELECT 1 FROM {FullTextJsonText.Call(mapping.DatabaseSchemaName, "i.data", index.JsonPath)} t WHERE t.value <> '')"
+            : (established
+                ? $"JSON_VALUE(i.data, '{index.JsonPath}')"
+                : SqlText.UnlimitedJsonString("i.data", index.JsonPath, DocumentIndex.UsesNativeJson(mapping)))
+              + " <> ''";
 
         return $"""
                 DROP TABLE IF EXISTS {Pending};
                 SELECT {keys} INTO {Pending} FROM {docTable} i
-                WHERE {text} <> ''
+                WHERE {hasText}
                   AND NOT EXISTS (SELECT 1 FROM {ftTable} ft
                                   WHERE ft.doc_id = i.id AND ft.tenant_id = {FullTextIndex.TenantColumn(mapping)}
-                                    AND ft.member = {SqlEscaping.Literal(index.TokenKey)});
+                                    AND ft.member = {SqlEscaping.Literal(index.TokenKey)}){FullTextIndex.StatementOptions([index])};
                 SELECT @@ROWCOUNT;
                 """;
     }
@@ -213,13 +217,13 @@ internal static class FullTextBackfill
                 SELECT @held = MAX(i.version) FROM {docTable} i WITH (UPDLOCK, ROWLOCK)
                 INNER JOIN @keys k ON {join};
                 INSERT INTO {ftTable} (doc_id, tenant_id, member, term, pos)
-                SELECT i.id, {FullTextIndex.TenantColumn(mapping)}, {key}, {index.TermExpression(mapping)}, {FullTextIndex.PositionExpression(mapping)}
+                SELECT i.id, {FullTextIndex.TenantColumn(mapping)}, {key}, {index.TermExpression(mapping)}, {index.PositionExpression(mapping)}
                 FROM {docTable} i
                 INNER JOIN @keys k ON {join}
-                {index.TokenizeClause("i", DocumentIndex.UsesNativeJson(mapping))}
+                {index.TokenizeClause("i", DocumentIndex.UsesNativeJson(mapping), mapping.DatabaseSchemaName)}
                 AND NOT EXISTS (SELECT 1 FROM {ftTable} ft
                                 WHERE ft.doc_id = i.id AND ft.tenant_id = {FullTextIndex.TenantColumn(mapping)}
-                                  AND ft.member = {key});
+                                  AND ft.member = {key}){FullTextIndex.StatementOptions([index])};
                 SELECT COUNT(*) FROM @keys;
                 """;
     }

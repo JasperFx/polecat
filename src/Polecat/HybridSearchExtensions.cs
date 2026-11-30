@@ -3,6 +3,7 @@ using System.Linq.Expressions;
 using JasperFx.Events.Vectors;
 using Polecat.Internal;
 using Polecat.Linq;
+using Polecat.Storage.FullText;
 
 namespace Polecat;
 
@@ -26,12 +27,12 @@ namespace Polecat;
 ///         search.
 ///     </para>
 ///     <para>
-///         <b>The shape matches Fisher's so application code ports unchanged</b>, with one deliberate
-///         difference. Fisher's text leg searches the document; Polecat's full-text operators address
-///         a MEMBER, mirroring Marten. So the portable overload takes the vector member and uses the
-///         type's full-text index when it has exactly one — which is the common case and the one that
-///         ports — and refuses clearly when the type declares several, pointing at the explicit
-///         overload that names both members.
+///         <b>The shape matches Fisher's so application code ports unchanged</b>, and since #1163 so
+///         does the meaning. The portable overload's text leg is the type's one full-text index — every
+///         member declared in its <c>FullTextIndex(...)</c> call, or the whole document — ranked as one
+///         BM25 score, with <see cref="HybridSearchOptions.ColumnWeights" /> honoured one weight per
+///         member in declaration order. A type with several full-text indexes is refused by that overload
+///         and searched through the one that names the text member.
 ///     </para>
 ///     <para>
 ///         <b>Both legs read through their own tested paths.</b> The text leg is
@@ -95,25 +96,21 @@ public static class HybridSearchExtensions
 
         var mapping = ((QuerySession)session).Providers.GetProvider(typeof(T)).Mapping;
 
-        if (mapping.FullTextIndexes.Count == 0)
+        // #1163: the text leg is the type's one full-text index, every member of it ranked together --
+        // which is what Marten's whole-index text leg and Fisher's whole-table one are.
+        FullTextIndexGroup group;
+        try
+        {
+            group = FullTextSearchExtensions.ResolveGroup(mapping, typeof(T));
+        }
+        catch (InvalidOperationException e)
         {
             throw new InvalidOperationException(
-                $"'{typeof(T).Name}' declares no full-text index, so a hybrid search has no text leg. "
-                + $"Declare one with Schema.For<{typeof(T).Name}>().FullTextIndex(x => x.SomeText).");
+                "A hybrid search's text leg needs exactly one full-text index. " + e.Message
+                + (mapping.FullTextGroups.Count > 1 ? " Or use the overload that names the text member." : ""));
         }
 
-        if (mapping.FullTextIndexes.Count > 1)
-        {
-            throw new InvalidOperationException(
-                $"'{typeof(T).Name}' declares {mapping.FullTextIndexes.Count} full-text members "
-                + $"({string.Join(", ", mapping.FullTextIndexes.Select(x => x.MemberName))}), so this "
-                + "overload cannot tell which one the text leg should search. Use the overload that "
-                + "names both members explicitly.");
-        }
-
-        var textMember = mapping.FullTextIndexes[0].MemberName;
-
-        return SearchAsync(session, textMember, member, text, query, limit, options, filter, token);
+        return SearchAsync(session, group.Members, null, member, text, query, limit, options, filter, token);
     }
 
     /// <summary>
@@ -135,14 +132,16 @@ public static class HybridSearchExtensions
         CancellationToken token = default) where T : notnull
     {
         ArgumentNullException.ThrowIfNull(textMember);
-        return SearchAsync(session, NameOf(textMember), vectorMember, text, query, limit, options, filter, token);
+        var index = FullTextSearchExtensions.ResolveMember(session, textMember);
+        return SearchAsync(session, [index], NameOf(textMember), vectorMember, text, query, limit, options, filter, token);
     }
 
     [RequiresUnreferencedCode("Hybrid search's WebStyle text leg executes a Polecat LINQ query, which closes handler and selector generics over the document type at runtime. Use raw SQL (session.QueryAsync<T>) under Native AOT. See polecat#733.")]
     [RequiresDynamicCode("Hybrid search's WebStyle text leg executes a Polecat LINQ query, which closes handler and selector generics over the document type at runtime. Use raw SQL (session.QueryAsync<T>) under Native AOT. See polecat#733.")]
     private static async Task<IReadOnlyList<HybridMatch<T>>> SearchAsync<T>(
         IQuerySession session,
-        string textMemberName,
+        IReadOnlyList<FullTextIndex> textMembers,
+        string? textMemberName,
         Expression<Func<T, object?>> vectorMember,
         string text,
         ReadOnlyMemory<float> query,
@@ -161,18 +160,28 @@ public static class HybridSearchExtensions
         // copy means a store cannot quietly stop making one.
         var depth = options.ResolveCandidateDepth(limit);
 
-        // ⚠️ REFUSED rather than ignored (#640, jasperfx#854). Polecat's full-text ranking addresses a
-        // single member, so there is no second column to weigh and nothing here could honour a weight.
-        // Ignoring it is the one option that is actually dangerous: a caller who weighted their title
-        // column and silently got an unweighted ranking has no way to find out, because the search
-        // still returns plausible documents in a plausible order. That is the same failure shape as
-        // the Distance default the shared record was created to fix.
-        options.AssertColumnWeightsAreNotSupported(
-            "Polecat",
-            "Its full-text ranking addresses a single member, so there is no second column to weigh. "
-            + "Fisher is the store that honours per-column weights.");
+        // #1163: HONOURED, where #640 refused them. One weight per member of the text leg, in the order
+        // the members were declared -- the shared record checks the count, emptiness and finiteness, so a
+        // weight per column means what it means on Fisher. They replace the declared weights for this
+        // search only. A leg of one member takes one weight. A positive one scales every score alike and
+        // leaves the order as it was, and a negative one reverses it, which is what it means on Fisher too.
+        var weights = options.ResolveColumnWeights(textMembers.Count);
+        IReadOnlyList<(FullTextIndex Member, double Weight)> columns = weights is null
+            ? textMembers.Select(x => (x, textMembers.Count == 1 ? 1.0 : x.Weight)).ToList()
+            : textMembers.Select((x, i) => (x, weights[i])).ToList();
 
-        var textLeg = await TextLegAsync(session, textMemberName, text, options.TextStyle, depth, filter, token)
+        if (weights is not null && options.TextStyle == HybridTextStyle.WebStyle)
+        {
+            // Refused rather than ignored, for #640's reason: a WebStyle leg is a match, not a ranking --
+            // see TextLegAsync -- so there is no score for a weight to move, and a caller who passed one
+            // would get an unweighted order with no way to tell.
+            throw new NotSupportedException(
+                "HybridSearchOptions.ColumnWeights weighs the full-text ranking, and Polecat's WebStyle text "
+                + "leg is not ranked: it takes the matching documents in source order. Use "
+                + "HybridTextStyle.PlainText to weigh columns.");
+        }
+
+        var textLeg = await TextLegAsync(session, columns, textMemberName, text, options.TextStyle, depth, filter, token)
             .ConfigureAwait(false);
         var vectorLeg = await session
             .VectorSearchAsync(vectorMember, query, depth, options.Distance, filter, token)
@@ -193,27 +202,40 @@ public static class HybridSearchExtensions
     [RequiresUnreferencedCode("Executes a Polecat LINQ query, which closes handler and selector generics over the document type at runtime. Use raw SQL (session.QueryAsync<T>) under Native AOT. See polecat#733.")]
     [RequiresDynamicCode("Executes a Polecat LINQ query, which closes handler and selector generics over the document type at runtime. Use raw SQL (session.QueryAsync<T>) under Native AOT. See polecat#733.")]
     private static async Task<IReadOnlyList<T>> TextLegAsync<T>(
-        IQuerySession session, string textMemberName, string text, HybridTextStyle style, int depth,
+        IQuerySession session, IReadOnlyList<(FullTextIndex Member, double Weight)> columns,
+        string? textMemberName, string text, HybridTextStyle style, int depth,
         Expression<Func<T, bool>>? filter, CancellationToken token) where T : notnull
     {
         if (style == HybridTextStyle.WebStyle)
         {
-            // x => x.<member>.WebStyleSearch(text), built rather than written, because the member is
-            // only known by name here. The parser sees the same MethodCallExpression it would from a
-            // hand-written Where, so the leg reads through exactly the tested path.
+            // x => x.<member>.WebStyleSearch(text), or x => x.WebStyleSearch(text) over the whole index
+            // (#1163), built rather than written because the member is only known by name here. The
+            // parser sees the same MethodCallExpression it would from a hand-written Where, so the leg
+            // reads through exactly the tested path.
             var parameter = Expression.Parameter(typeof(T), "x");
-            Expression access = parameter;
-            foreach (var part in textMemberName.Split('.'))
+            MethodCallExpression call;
+            if (textMemberName is null)
             {
-                access = Expression.PropertyOrField(access, part);
+                var method = typeof(LinqExtensions).GetMethods()
+                    .Single(x => x.Name == nameof(LinqExtensions.WebStyleSearch) && x.IsGenericMethodDefinition)
+                    .MakeGenericMethod(typeof(T));
+                call = Expression.Call(method, parameter, Expression.Constant(text));
             }
+            else
+            {
+                Expression access = parameter;
+                foreach (var part in textMemberName.Split('.'))
+                {
+                    access = Expression.PropertyOrField(access, part);
+                }
 
-            var call = Expression.Call(
-                typeof(LinqExtensions),
-                nameof(LinqExtensions.WebStyleSearch),
-                null,
-                access,
-                Expression.Constant(text));
+                call = Expression.Call(
+                    typeof(LinqExtensions),
+                    nameof(LinqExtensions.WebStyleSearch),
+                    null,
+                    access,
+                    Expression.Constant(text));
+            }
 
             var predicate = Expression.Lambda<Func<T, bool>>(call, parameter);
 
@@ -223,12 +245,10 @@ public static class HybridSearchExtensions
             return await queryable.Take(depth).ToListAsync(token).ConfigureAwait(false);
         }
 
-        var member = MemberExpressionFor<T>(textMemberName);
-        // Named arguments from here on: FullTextSearchAsync grew a FullTextSearchOptions between
-        // `limit` and `filter` (gh-630), matching HybridSearchAsync's own shape. The text leg scores
-        // with the BM25 defaults — see the remarks on FullTextSearchOptions for why a hybrid search
-        // cannot carry its own.
-        return await session.FullTextSearchAsync(member, text, limit: depth, filter: filter, token: token)
+        // BM25 over the leg's members with the weights already resolved -- the declared ones, or the
+        // caller's ColumnWeights (#1163). The defaults for k1 and b: see the remarks on
+        // FullTextSearchOptions for why a hybrid search cannot carry its own.
+        return await FullTextSearchExtensions.RankAsync(session, columns, text, depth, filter, token)
             .ConfigureAwait(false);
     }
 

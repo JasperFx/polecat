@@ -108,6 +108,45 @@ public class vector_search_tests: OneOffConfigurationsContext
             .Message.ShouldContain("already carries a vector index");
     }
 
+    [Fact]
+    public void a_dimension_count_above_sql_servers_vector_maximum_is_refused_at_declaration()
+    {
+        // #1164: VECTOR(1999) is Msg 2717 on SQL Server 2025, so a 3072-dimension model used to be
+        // accepted here and refused by the computed column's DDL, far from the line that chose it.
+        VectorIndex.MaxDimensions.ShouldBe(1998);
+
+        var refused = Should.Throw<ArgumentOutOfRangeException>(() =>
+            new DocumentMappingExpression<Passage>().VectorIndex(x => x.Embedding, 3072));
+        refused.Message.ShouldContain("3072-dimension");
+        refused.Message.ShouldContain("at most 1998");
+
+        // The maximum itself is fine.
+        new DocumentMappingExpression<Passage>().VectorIndex(x => x.Embedding, VectorIndex.MaxDimensions)
+            .VectorIndexes.Single().Dimensions.ShouldBe(1998);
+    }
+
+    [Fact]
+    public async Task the_maximum_is_what_the_engine_accepts()
+    {
+        // Pins the constant to the engine rather than to the documentation: 1998 builds, 1999 does not.
+        requiresVectorSupport();
+
+        await using var conn = new Microsoft.Data.SqlClient.SqlConnection(ConnectionSource.ConnectionString);
+        await conn.OpenAsync(TestContext.Current.CancellationToken);
+
+        await using (var ok = conn.CreateCommand())
+        {
+            ok.CommandText = $"DECLARE @v VECTOR({VectorIndex.MaxDimensions}); SELECT 1;";
+            (await ok.ExecuteScalarAsync(TestContext.Current.CancellationToken)).ShouldBe(1);
+        }
+
+        await using var tooBig = conn.CreateCommand();
+        tooBig.CommandText = $"DECLARE @v VECTOR({VectorIndex.MaxDimensions + 1}); SELECT 1;";
+        var ex = await Should.ThrowAsync<Microsoft.Data.SqlClient.SqlException>(() =>
+            tooBig.ExecuteScalarAsync(TestContext.Current.CancellationToken));
+        ex.Number.ShouldBe(2717);
+    }
+
     // ---- searching -------------------------------------------------------------------------------
 
     [Fact]

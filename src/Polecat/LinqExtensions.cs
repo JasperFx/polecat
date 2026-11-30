@@ -95,6 +95,42 @@ public static class LinqExtensions
             "WebStyleSearch() is a LINQ marker and only has meaning inside a Where() against a "
             + "Polecat document query.");
 
+    /// <summary>
+    ///     Full-text search over the document's full-text index as a whole (#1163): every term of
+    ///     <paramref name="searchTerm" /> has to appear somewhere in the index's members — or anywhere in
+    ///     the document, for an index declared with <c>FullTextIndex()</c>.
+    /// </summary>
+    /// <remarks>
+    ///     Marten's document-level <c>x.PlainTextSearch(...)</c>. The type has to declare exactly one
+    ///     full-text index, which this searches; with several, name a member instead. Only callable
+    ///     inside a LINQ <c>Where</c>.
+    /// </remarks>
+    public static bool PlainTextSearch<T>(this T document, string searchTerm) where T : class
+        => throw new NotSupportedException(
+            "PlainTextSearch() is a LINQ marker and only has meaning inside a Where() against a "
+            + "Polecat document query.");
+
+    /// <summary>
+    ///     <see cref="PhraseSearch(string, string)" /> over the document's full-text index as a whole
+    ///     (#1163). The terms have to be adjacent within one member.
+    /// </summary>
+    public static bool PhraseSearch<T>(this T document, string searchTerm) where T : class
+        => throw new NotSupportedException(
+            "PhraseSearch() is a LINQ marker and only has meaning inside a Where() against a "
+            + "Polecat document query.");
+
+    /// <summary><see cref="PrefixSearch(string, string)" /> over the document's full-text index as a whole (#1163).</summary>
+    public static bool PrefixSearch<T>(this T document, string searchTerm) where T : class
+        => throw new NotSupportedException(
+            "PrefixSearch() is a LINQ marker and only has meaning inside a Where() against a "
+            + "Polecat document query.");
+
+    /// <summary><see cref="WebStyleSearch(string, string)" /> over the document's full-text index as a whole (#1163).</summary>
+    public static bool WebStyleSearch<T>(this T document, string searchTerm) where T : class
+        => throw new NotSupportedException(
+            "WebStyleSearch() is a LINQ marker and only has meaning inside a Where() against a "
+            + "Polecat document query.");
+
     public static bool IsOneOf<T>(this T value, params T[] matches) => matches.Contains(value);
 
     /// <summary>

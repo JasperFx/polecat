@@ -51,9 +51,9 @@ internal class FullTextTrigger: Trigger
         // One SELECT per declared member, fused into a single INSERT.
         var legs = string.Join("\n    UNION ALL\n", indexes.Select(x =>
             $"""
-                 SELECT i.id, {tenant}, {SqlEscaping.Literal(x.TokenKey)}, {x.TermExpression(mapping)}, {FullTextIndex.PositionExpression(mapping)}
+                 SELECT i.id, {tenant}, {SqlEscaping.Literal(x.TokenKey)}, {x.TermExpression(mapping)}, {x.PositionExpression(mapping)}
                  FROM inserted i
-                 {x.TokenizeClause("i", nativeJson)}
+                 {x.TokenizeClause("i", nativeJson, mapping.DatabaseSchemaName)}
              """));
 
         return $"""
@@ -61,7 +61,7 @@ internal class FullTextTrigger: Trigger
                     SET NOCOUNT ON;
                     DELETE ft FROM {ftTable} ft INNER JOIN deleted d ON ft.doc_id = d.id{deletedTenant};
                     INSERT INTO {ftTable} (doc_id, tenant_id, member, term, pos)
-                {legs}
+                {legs}{FullTextIndex.StatementOptions(indexes)}
                 END
                 """;
     }

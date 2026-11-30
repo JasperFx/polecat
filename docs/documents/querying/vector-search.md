@@ -25,6 +25,18 @@ The API shape is Marten.PgVector's, and the types are the store-neutral ones fro
 `VectorMatch<T>` for a scored result. Application code written against one Critter Stack store reads
 the same against the others.
 
+## The dimension limit
+
+SQL Server's `VECTOR(n)` type holds **at most 1998 dimensions** of the 32-bit floats Polecat stores
+(`VectorIndex.MaxDimensions`). `VECTOR(1999)` is refused by the engine with Msg 2717, and Polecat
+refuses a larger `dimensions` where you declare it, naming the limit, rather than when the column is
+first created.
+
+Check this before choosing an embedding model. Common 768-, 1024- and 1536-dimension models fit;
+3072-dimension models do not. Many embedding APIs take a `dimensions` argument that shortens the
+output, and that is the way to use one of those models here. Marten's pgvector has a similar limit
+for its HNSW index (2000 dimensions).
+
 ## End to end
 
 **Polecat never calls a model.** It stores the vector you hand it and orders by distance to the
@@ -234,6 +246,7 @@ see [Hybrid Search](/documents/querying/hybrid-search).
 | A query vector whose length is not the declared `dimensions` | SQL Server would reject every row, one at a time |
 | Declaring a member that cannot hold a vector, such as a `string` | Caught when the store is configured, not when the first search returns nothing |
 | Declaring the same member twice, or a dimension count under one | Same |
+| A dimension count above 1998 (`VectorIndex.MaxDimensions`) | SQL Server's `VECTOR(n)` stops there; see [the dimension limit](#the-dimension-limit) |
 | A `filter` the LINQ provider cannot translate | With the LINQ provider's own message — one parser, so one set of rules |
 
 ## Combining with keyword search

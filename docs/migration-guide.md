@@ -53,6 +53,9 @@ Fisher 2 and Wolverine 7.
   over a document's own collections, `ToAsyncEnumerable()` streaming, a `ToLower()` comparison that seeks a
   lower-cased index, and C# union-typed members on `net11.0`. A wave of fixes makes paging, ordering and joins answer
   what LINQ to Objects answers.
+- **Full-text search at parity with Marten:** one index over several members or the whole document, ranked as one
+  BM25 score, with per-member weights and `HybridSearchOptions.ColumnWeights` honoured. See
+  [one call is one index](#upgrading-to-6-0-one-fulltextindex-call-is-one-index).
 - **Serialization:** `ISerializer` has UTF-8 byte overloads, and `Polecat.AspNetCore` streams responses straight to
   the response body.
 
@@ -1042,6 +1045,51 @@ opts.Schema.For<Order>().Index(x => x.CustomerEmail, x =>
 
 A `Casing = IndexCasing.Lower` (or `Upper`) index already gets a name of its own (`..._lower`), so it can
 sit beside the plain index over the same member.
+
+## Upgrading to 6.0: one `FullTextIndex(...)` call is one index {#upgrading-to-6-0-one-fulltextindex-call-is-one-index}
+
+`FullTextIndex(x => x.Title, x => x.Body)` now declares **one** index over both members, as it does in
+Marten, where 5.x declared two members that were searched separately
+([#1163](https://github.com/JasperFx/polecat/issues/1163)). Nothing about an existing database changes: the
+token rows, the token table and the trigger stay exactly as they were, and each member is still searchable
+on its own through `x.Title.PlainTextSearch(...)` and `FullTextSearchAsync(x => x.Title, ...)`.
+
+What changes is what a search that names **no** member does:
+
+- **`HybridSearchAsync(x => x.Embedding, text, vector)`**, the portable overload, used to refuse a type whose
+  index had more than one member. It now ranks the text leg over all of them as one BM25 score. Two separate
+  calls, `FullTextIndex(x => x.Title).FullTextIndex(x => x.Body)`, are two indexes, and the portable overload
+  refuses those, naming both, as it did before.
+- **`HybridSearchOptions.ColumnWeights` is honoured**, one weight per member in declaration order, where 5.x
+  threw `NotSupportedException`. A weight count that doesn't match the index is refused, and so are weights
+  with `TextStyle: HybridTextStyle.WebStyle`, whose leg isn't ranked.
+
+New, and additive:
+
+- `x.PlainTextSearch(...)`, `PhraseSearch`, `PrefixSearch` and `WebStyleSearch` applied to the document
+  itself, and `FullTextSearchAsync<T>(text)` / `FullTextSearchWithScoresAsync<T>(text)`, search and rank the
+  type's one index.
+- `WeightedFullTextIndex(idx => idx.Weighted(x => x.Title, 3).Weighted(x => x.Body))` declares per-member
+  weights. They are read at query time, so changing them needs no migration.
+- `FullTextIndex()` with no member indexes every string value in the document, where 5.x refused it.
+- A collection or object member, such as `string[] Tags`, indexes every string beneath it. 5.x refused any
+  member that wasn't a `string`.
+
+The last two read the JSON through a new schema function, `pc_json_text`, which is created on first use and
+appears in `db-patch` and `ToDatabaseScript()`. Under `AutoCreate.None`, apply the schema before declaring
+one. See [Full Text Search](/documents/querying/full-text-search#one-index-over-several-members-or-the-whole-document).
+
+## Upgrading to 6.0: a vector index refuses more than 1998 dimensions
+
+`VectorIndex(x => x.Embedding, dimensions)` now throws `ArgumentOutOfRangeException` when `dimensions` is
+above 1998 ([#1164](https://github.com/JasperFx/polecat/issues/1164)). That is the maximum SQL Server's
+`VECTOR(n)` type accepts for 32-bit floats (`VectorIndex.MaxDimensions`); `VECTOR(1999)` fails with
+Msg 2717. 5.x accepted the declaration and failed later, when the computed column was created, so no
+working store is affected: a store with a larger dimension never had a vector column.
+
+If your embedding model produces more, such as a 3072-dimension model, ask it for fewer (many embedding APIs
+take a `dimensions` argument) or store the embedding without a vector index. See
+[the dimension limit](/documents/querying/vector-search#the-dimension-limit).
 
 ## Upgrading to 6.0: LINQ answers that change
 
