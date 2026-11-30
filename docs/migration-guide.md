@@ -122,9 +122,10 @@ These JasperFx 3.12 and 3.13 changes reach Polecat applications
   an aggregate inside a composite projection, and a mapped key whose source isn't registered, owns no key or owns a key
   of another type. An explicit `NaturalKeyFor()` mapping clears the source method refusals.
 - **The source generator bundled in the Polecat package reports more at build time.** `JFXEVT010` to `JFXEVT017` are
-  errors and cover the natural key rules above. `JFXEVT008` (an aggregate type a generated evolver can't name),
-  `JFXEVT009` (a conventional handler such as `Apply` or `Create` that isn't public, so it is never called) and
-  `JFXEVT018` (a natural key no event sets) are warnings, which fail a build that treats warnings as errors.
+  errors and cover the natural key rules above. `JFXEVT008` (an aggregate type a generated evolver can't name) and
+  `JFXEVT009` (a conventional handler such as `Apply` or `Create` that isn't public, so it is never called) are
+  warnings, which fail a build that treats warnings as errors. `JFXEVT018` (a natural key no event sets in this
+  project) is a warning that is off unless you enable it.
 - **A composite projection rebuild that fails throws** ([jasperfx#1277](https://github.com/JasperFx/jasperfx/issues/1277)).
   It used to return normally with the shard paused or stopped, so the rebuild looked finished when it wasn't. It now
   throws the shard's failure, as a single-stream rebuild always has. A full rebuild never parks, so `Projections.RebuildErrors`
