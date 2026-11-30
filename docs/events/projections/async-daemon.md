@@ -571,6 +571,19 @@ The members of a [composite projection](composite.md) don't keep a version of th
 one takes the composite's `Version`, so bump the composite to rebuild all of its members into
 new tables.
 
+::: warning
+`Options.SubscribeFromPriorVersionMark(backfillName)` starts a new version where the prior version left off and leaves
+the events before that mark to a backfill of the same name. Polecat doesn't run projection backfills yet
+([#1055](https://github.com/JasperFx/polecat/issues/1055)), and a new version of a single stream or multi stream
+projection writes to a new, empty table, so started from the mark it would never apply the earlier events and every
+document would be built without its history. Polecat therefore refuses `SubscribeFromPriorVersionMark()` on an async
+single stream or multi stream projection whose `Version` is above 1, or on a composite projection at such a version
+whose aggregate members are above version 1: the store throws an `InvalidProjectionException` when it is built
+([#1153](https://github.com/JasperFx/polecat/issues/1153), as Marten 10 does). Version 1, inline projections and
+event projections, which work on the documents the prior version wrote, are left alone. Leave the option off and let
+the new version catch up over the whole event history.
+:::
+
 ### Gating Side Effects Behind the Prior Version
 
 The catch with a blue/green rebuild is [side effects](side-effects.md). If your projection
