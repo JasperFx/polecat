@@ -7,7 +7,7 @@ Fisher 2 and Wolverine 7.
 
 - **Targets `net10.0` and `net11.0`.** `net9.0` is dropped. The `net11.0` build is compiled with runtime-async and
   uses the .NET 11 GA packages.
-- **Dependencies:** JasperFx 3.15.1, Weasel 10.0.0, `Microsoft.Data.SqlClient` 7.1.2, and EF Core 10 or 11 by framework
+- **Dependencies:** JasperFx 3.18.1, Weasel 10.0.0, `Microsoft.Data.SqlClient` 7.1.2, and EF Core 10 or 11 by framework
   for `Polecat.EntityFrameworkCore`.
 - **Defaults follow Marten 10**: extended progression tracking, inline projection side effects (with a startup
   warning for each inline projection that has them), parking, late-event recovery, the event append counter and
@@ -69,7 +69,7 @@ The foundation pins move in lockstep, so a consuming project has to move with th
 
 | Package | 5.50.0 | 6.0 |
 |---|---|---|
-| `JasperFx`, `JasperFx.Events` | 2.102 | 3.15.1 |
+| `JasperFx`, `JasperFx.Events` | 2.102 | 3.18.1 |
 | `Weasel.SqlServer`, `Weasel.Storage`, `Weasel.EntityFrameworkCore` | 9.50.0 | 10.0.0 |
 | `Microsoft.Data.SqlClient` | 7.0.0 | 7.1.2 |
 | `Microsoft.Extensions.*` (net11.0) | n/a | 11.0.0 |
@@ -122,9 +122,9 @@ These JasperFx 3.12 and 3.13 changes reach Polecat applications
   an aggregate inside a composite projection, and a mapped key whose source isn't registered, owns no key or owns a key
   of another type. An explicit `NaturalKeyFor()` mapping clears the source method refusals.
 - **The source generator bundled in the Polecat package reports more at build time.** `JFXEVT010` to `JFXEVT017` are
-  errors and cover the natural key rules above. `JFXEVT008` (an aggregate type a generated evolver can't name) and
-  `JFXEVT009` (a conventional handler such as `Apply` or `Create` that isn't public, so it is never called) are
-  warnings, which fail a build that treats warnings as errors.
+  errors and cover the natural key rules above. `JFXEVT008` (an aggregate type a generated evolver can't name),
+  `JFXEVT009` (a conventional handler such as `Apply` or `Create` that isn't public, so it is never called) and
+  `JFXEVT018` (a natural key no event sets) are warnings, which fail a build that treats warnings as errors.
 - **A composite projection rebuild that fails throws** ([jasperfx#1277](https://github.com/JasperFx/jasperfx/issues/1277)).
   It used to return normally with the shard paused or stopped, so the rebuild looked finished when it wasn't. It now
   throws the shard's failure, as a single-stream rebuild always has. A full rebuild never parks, so `Projections.RebuildErrors`
