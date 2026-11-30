@@ -665,12 +665,12 @@ release.
 
 - `pc_rebuild_plan`: one row per shard (and tenant) being rebuilt, keyed by `(shard_name, tenant_id)`.
 - `pc_rebuild_queue`: the streams still to rebuild, keyed by `(shard_name, tenant_id, ordinal)`.
-- `pc_event_progression` gains `mode` (`varchar(20)`, default `'none'`) and `rebuild_threshold` (`bigint`,
-  default `0`), as Marten's `mt_event_progression` has.
+- `pc_event_progression` gains `mode` (`varchar(20)`, nullable, default `'none'`) and `rebuild_threshold`
+  (`bigint`, nullable, default `0`), the same shape as Marten's `mt_event_progression` and Fisher's.
 
 They're created whatever the configuration, `RestoreV5Defaults()` included, and are empty on a store that
-never rebuilds by identity. The usual schema migration adds them to an existing database: the new columns
-are `NOT NULL` with a default, so the progression rows you already have read `'none'` and `0`. Under
+never rebuilds by identity. The usual schema migration adds them to an existing database, and adds the two
+columns `WITH VALUES`, so the progression rows you already have read `'none'` and `0` rather than NULL. Under
 `AutoCreate.None`, apply the schema change (`ApplyAllConfiguredChangesToDatabaseAsync()` or the script from
 `db-patch`) before starting 6.0. The shape matches Marten 10's `mt_rebuild_plan` / `mt_rebuild_queue` and
 Fisher 2's.

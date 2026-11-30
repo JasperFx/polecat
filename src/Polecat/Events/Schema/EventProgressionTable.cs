@@ -50,9 +50,10 @@ internal class EventProgressionTable : Polecat.Storage.KeyedTable
         // #1167 (jasperfx#1321): the shard's mode (continuous, rebuilding, ...) and the ceiling a rebuild runs to,
         // so rebuild state survives a restart and a monitor can read it. Marten's mt_event_progression has had both
         // since #5309 (rebuild_threshold widened to bigint by marten#6211). Nothing writes them until jasperfx#1321's
-        // rebuild by identity is built. NOT NULL with a default, so adding them to an existing table gives its rows
-        // 'none' and 0 rather than NULL.
-        AddColumn("mode", "varchar(20)").NotNull().DefaultValueByString("none");
-        AddColumn("rebuild_threshold", "bigint").NotNull().DefaultValue(0);
+        // rebuild by identity is built. Nullable with a default, the shape Marten and Fisher have, and added WITH
+        // VALUES (FilledOnAddColumn), so the rows an existing table already holds read 'none' and 0 as theirs do,
+        // rather than NULL.
+        AddColumn(new Polecat.Storage.FilledOnAddColumn("mode", "varchar(20)")).AllowNulls().DefaultValueByString("none");
+        AddColumn(new Polecat.Storage.FilledOnAddColumn("rebuild_threshold", "bigint")).AllowNulls().DefaultValue(0);
     }
 }

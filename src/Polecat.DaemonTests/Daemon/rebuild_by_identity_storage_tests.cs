@@ -37,6 +37,10 @@ public class rebuild_by_identity_storage_tests : OneOffConfigurationsContext
         progression.ShouldContain("rebuild_threshold");
         (await TypeOfAsync(EventProgressionTable.TableName, "rebuild_threshold")).ShouldBe("bigint");
 
+        // Nullable with a default, the shape Marten's and Fisher's progression tables have
+        (await ScalarAsync<bool>($"SELECT is_nullable FROM sys.columns WHERE object_id = OBJECT_ID(N'[{Schema}].[{EventProgressionTable.TableName}]') AND name = N'mode'")).ShouldBeTrue();
+        (await ScalarAsync<bool>($"SELECT is_nullable FROM sys.columns WHERE object_id = OBJECT_ID(N'[{Schema}].[{EventProgressionTable.TableName}]') AND name = N'rebuild_threshold'")).ShouldBeTrue();
+
         // Empty on a store that never rebuilds by identity
         (await ScalarAsync<int>($"SELECT COUNT(*) FROM [{Schema}].[{RebuildPlanTable.TableName}]")).ShouldBe(0);
         (await ScalarAsync<int>($"SELECT COUNT(*) FROM [{Schema}].[{RebuildQueueTable.TableName}]")).ShouldBe(0);
@@ -61,7 +65,8 @@ public class rebuild_by_identity_storage_tests : OneOffConfigurationsContext
     /// <summary>
     ///     A database built by Polecat 5.x or 6.0.0-rc.3: no rebuild tables, and a progression table without the two
     ///     columns that already holds rows. Applying the schema adds both, and the rows it already had read
-    ///     <c>'none'</c> and <c>0</c> rather than NULL.
+    ///     <c>'none'</c> and <c>0</c> rather than NULL: the columns are nullable, as Marten's and Fisher's are, so
+    ///     only the <c>WITH VALUES</c> on their <c>ADD</c> fills those rows.
     /// </summary>
     [Fact]
     public async Task an_existing_database_is_migrated_and_its_progression_rows_read_none_and_zero()
