@@ -39,6 +39,8 @@ Fisher 2 and Wolverine 7.
   `ConflictingTags`), events read back can carry all their tags (`EventQuery.IncludeTags`,
   `QueryByTagsAsync(query, includeTags: true)`), and `IEventDatabase.FetchTagValuesAsync` lists a tag's values,
   paged. See [DCB](/events/dcb#where-the-boundary-moved).
+- **`IEventStore.RebuildSingleStreamAsync`** by document type or projection name, so store-agnostic code can rebuild
+  one stream's document. See [rebuilding a single stream](/events/projections/async-daemon#rebuilding-a-single-stream).
 - **Index usage:** `IDocumentStoreDiagnostics.DescribeIndexUsageAsync` reports each index's reads, writes, size
   and last use from SQL Server's own counters. See [index usage](/diagnostics#index-usage).
 - **Natural keys at parity with Marten 10:** mapped keys (`[MappedNaturalKey<T>]`) that make an `Async` read model

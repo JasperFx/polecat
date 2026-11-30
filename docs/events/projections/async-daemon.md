@@ -719,6 +719,25 @@ When the document is written by an **asynchronous** single-stream projection, Po
 
 Inline and live projections always take the third path, since there is no shard to race.
 
+### Without the document type at compile time
+
+Code written against the `JasperFx.Events` abstractions, such as a monitoring console, can reach the same
+rebuild through `IEventStore`, by document type or by projection name (the name without a version suffix):
+
+```cs
+var events = (IEventStore)store;
+if (events.SupportsSingleStreamRebuild)
+{
+    await events.RebuildSingleStreamAsync(typeof(Trip), tripId, tenantId: null);
+    await events.RebuildSingleStreamAsync("Trip", tripId, tenantId: "tenant-a");
+}
+```
+
+It takes the same three paths as `RebuildSingleStreamAsync<T>`. A type no projection produces, or an unknown
+name, throws `ArgumentException`; a projection that isn't a single-stream aggregation throws
+`InvalidOperationException`; an identity that isn't the store's stream identity type throws
+`ArgumentOutOfRangeException`. A null tenant is the default tenant.
+
 ### Rebuilding one identity through the daemon {#rebuilding-one-identity}
 
 You can also rebuild one identity through a running daemon directly, with `RebuildIdentityAsync`. It works for:

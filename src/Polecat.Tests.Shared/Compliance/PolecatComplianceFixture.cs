@@ -806,6 +806,12 @@ public class PolecatComplianceFixture : EventStoreComplianceFixture<IDocumentSes
     public override bool SupportsTagValueListing => true;
 
     /// <summary>
+    ///     jasperfx#1322 (#1169) — <c>IEventStore.RebuildSingleStreamAsync</c> by document type or projection name,
+    ///     refusing up front what the contract refuses, then forwarding to <c>Advanced.RebuildSingleStreamAsync&lt;T&gt;</c>.
+    /// </summary>
+    public override bool SupportsSingleStreamRebuild => true;
+
+    /// <summary>
     ///     jasperfx#1282 (#1130) — <c>RegisteredAggregateTypes()</c> answers from
     ///     <c>ProjectionGraph.AllAggregateTypes()</c>, and <c>PolecatDatabase.FetchAggregateStreamStatsAsync</c>
     ///     groups <c>pc_streams</c> by its <c>type</c> column in one round trip, never reading <c>pc_events</c>.
