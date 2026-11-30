@@ -780,6 +780,14 @@ public class PolecatComplianceFixture : EventStoreComplianceFixture<IDocumentSes
     public override bool SupportsPendingEventAges => true;
 
     /// <summary>
+    ///     jasperfx#1312 (#1158) — <c>PolecatDatabase.CountEventsInRangesAsync</c> counts every range in one
+    ///     command: a <c>CROSS APPLY</c> of <c>COUNT_BIG(*)</c> over the ranges as one <c>OPENJSON</c> parameter, a
+    ///     forced range seek on the clustered key, skipping archived events, and filtering by tenant under
+    ///     conjoined tenancy (by the tenant's partition under per-tenant sequencing).
+    /// </summary>
+    public override bool SupportsEventRangeCounts => true;
+
+    /// <summary>
     ///     jasperfx#1282 (#1130) — <c>RegisteredAggregateTypes()</c> answers from
     ///     <c>ProjectionGraph.AllAggregateTypes()</c>, and <c>PolecatDatabase.FetchAggregateStreamStatsAsync</c>
     ///     groups <c>pc_streams</c> by its <c>type</c> column in one round trip, never reading <c>pc_events</c>.
