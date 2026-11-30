@@ -12,13 +12,14 @@ namespace Polecat;
 ///     <para>
 ///         <b>SQL Server's own counters, read as they stand.</b> <c>sys.dm_db_index_usage_stats</c> counts
 ///         seeks, scans, lookups and updates per index since the instance last started, which is the window
-///         <see cref="DocumentIndexUsage.WindowStart" /> reports (<c>sys.dm_os_sys_info.sqlserver_start_time</c>).
+///         <see cref="DocumentIndexUsage.WindowStart" /> reports (<c>tempdb</c>'s <c>create_date</c>, which is
+///         the instance's start and needs no permission to read).
 ///         An index nothing has touched since then has no row there, and reports zero rather than null: the
 ///         engine is counting, and nothing happened. Sizes come from <c>sys.dm_db_partition_stats</c>, summed
 ///         over partitions.
 ///     </para>
 ///     <para>
-///         <b>A login without <c>VIEW DATABASE STATE</c> still gets the index list.</b> The counters and sizes
+///         <b>A login without <c>VIEW DATABASE PERFORMANCE STATE</c> still gets the index list.</b> The counters and sizes
 ///         are null and <see cref="DocumentIndexUsage.Note" /> says why, rather than the call failing: what
 ///         the indexes ARE is catalog metadata any reader of the table may see.
 ///     </para>
@@ -55,16 +56,19 @@ public partial class DocumentStore
                 return await ReadIndexUsageAsync(conn, mapping, name, withStatistics: false, ct).ConfigureAwait(false)
                     with
                     {
-                        Note = "This login cannot read SQL Server's index statistics (VIEW DATABASE STATE or VIEW "
-                               + "SERVER STATE was denied), so the indexes are listed without sizes or usage counts."
+                        Note = "This login cannot read SQL Server's index statistics (VIEW DATABASE PERFORMANCE "
+                               + "STATE, or VIEW SERVER PERFORMANCE STATE, was denied), so the indexes are listed "
+                               + "without sizes or usage counts."
                     };
             }
         }, (this, mapping, documentTypeName), token).ConfigureAwait(false);
     }
 
-    // 297/300: "The user does not have permission to perform this action" / "VIEW ... STATE permission was
-    // denied", which is how a dynamic management view refuses a login.
-    private static bool IsPermissionDenied(SqlException e) => e.Number is 297 or 300;
+    // How the dynamic management views refuse a login, measured on SQL Server 2025: 297 "The user does not have
+    // permission to perform this action" and 300 "VIEW SERVER PERFORMANCE STATE permission was denied" from
+    // sys.dm_db_index_usage_stats, 262 "VIEW DATABASE PERFORMANCE STATE permission denied" from
+    // sys.dm_db_partition_stats.
+    private static bool IsPermissionDenied(SqlException e) => e.Number is 262 or 297 or 300;
 
     private static async Task<DocumentIndexUsage> ReadIndexUsageAsync(SqlConnection conn,
         Storage.DocumentMapping mapping, string documentTypeName, bool withStatistics, CancellationToken token)
@@ -121,15 +125,17 @@ public partial class DocumentStore
     ///     that may not read the dynamic management views still runs the statement.
     /// </summary>
     /// <remarks>
-    ///     The engine's clocks (<c>sqlserver_start_time</c>, <c>last_user_*</c>) are the server's local time
+    ///     The engine's clocks (<c>create_date</c>, <c>last_user_*</c>) are the server's local time
     ///     with no offset, so they are given the server's current offset.
     /// </remarks>
     internal static string IndexUsageSql(bool withStatistics)
     {
         const string offset = "DATEPART(TZOFFSET, SYSDATETIMEOFFSET())";
 
+        // tempdb is recreated every time the instance starts, so its create_date is the start, readable by any
+        // login; sys.dm_os_sys_info.sqlserver_start_time says the same but needs a server-level permission.
         var window = withStatistics
-            ? $"(SELECT TODATETIMEOFFSET(sqlserver_start_time, {offset}) FROM sys.dm_os_sys_info)"
+            ? $"(SELECT TODATETIMEOFFSET(create_date, {offset}) FROM sys.databases WHERE name = N'tempdb')"
             : "CAST(NULL AS datetimeoffset)";
 
         var statistics = withStatistics
