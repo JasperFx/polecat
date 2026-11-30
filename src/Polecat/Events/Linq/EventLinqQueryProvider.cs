@@ -122,6 +122,21 @@ internal class EventLinqQueryProvider : IPolecatAsyncQueryProvider,
     [RequiresUnreferencedCode("Event-store LINQ execution reflects over the event type (Activator.CreateInstance on handler types, MethodInfo.Invoke on HandleAsync). AOT consumers must preserve event + handler members through DAM or source generation.")]
     public async Task<TResult> ExecuteAsync<TResult>(Expression expression, CancellationToken token)
     {
+        var parser = Parse(expression);
+
+        await using var batch = new SqlBatch();
+        var builder = new BatchBuilder(batch);
+        parser.Statement.Apply(builder);
+        builder.Compile();
+
+        await using var reader = (await _session.ExecuteReaderAsync(batch, token).ConfigureAwait(false));
+
+        return await HandleResultAsync<TResult>(reader, parser, token).ConfigureAwait(false);
+    }
+
+    /// <summary>The parsed query, with the statement <see cref="ExecuteAsync{TResult}" /> runs.</summary>
+    internal LinqQueryParser Parse(Expression expression)
+    {
         // HasTag() is only meaningful over IEvent queries, where the FROM table is pc_events.
         var parser = new LinqQueryParser(_memberFactory, _eventsTable,
             // gh-558: the events table has no is_deleted column, so a soft-delete operator over an
@@ -156,7 +171,7 @@ internal class EventLinqQueryProvider : IPolecatAsyncQueryProvider,
             else
             {
                 parser.Statement.Wheres.Add(
-                    new ComparisonFilter("tenant_id", "=", _tenantId ?? _session.TenantId));
+                    new TenantFilter(_tenantId ?? _session.TenantId, _events.UnicodeKeys));
             }
         }
 
@@ -195,15 +210,7 @@ internal class EventLinqQueryProvider : IPolecatAsyncQueryProvider,
             }
         }
 
-        // Build and execute SQL
-        await using var batch = new SqlBatch();
-        var builder = new BatchBuilder(batch);
-        parser.Statement.Apply(builder);
-        builder.Compile();
-
-        await using var reader = (await _session.ExecuteReaderAsync(batch, token).ConfigureAwait(false));
-
-        return await HandleResultAsync<TResult>(reader, parser, token).ConfigureAwait(false);
+        return parser;
     }
 
     [RequiresDynamicCode("Routes to handler invocations that close generic handler types over the event/event-data type via Type.MakeGenericType.")]

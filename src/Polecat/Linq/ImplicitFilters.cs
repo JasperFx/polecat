@@ -83,7 +83,7 @@ internal static class ImplicitFilters
             }
             else
             {
-                yield return new ComparisonFilter(Column("tenant_id"), "=", tenantId);
+                yield return new TenantFilter(tenantId, Column("tenant_id"), mapping.UnicodeKeys);
             }
         }
 
