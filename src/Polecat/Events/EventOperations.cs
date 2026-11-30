@@ -1201,6 +1201,23 @@ internal partial class EventOperations : QueryEventStore, IEventOperations, IEve
         return results;
     }
 
+    /// <summary>
+    ///     #1166 (jasperfx#1318): the events a tag query matches, each carrying every tag it holds rather
+    ///     than none, when <paramref name="includeTags" /> is true.
+    /// </summary>
+    public async Task<IReadOnlyList<IEvent>> QueryByTagsAsync(EventTagQuery query, bool includeTags,
+        CancellationToken cancellation = default)
+    {
+        var events = await QueryByTagsAsync(query, cancellation).ConfigureAwait(false);
+        if (includeTags)
+        {
+            await Daemon.EventTagHydrator.HydrateForReadAsync(_sessionBase, _events, events, cancellation)
+                .ConfigureAwait(false);
+        }
+
+        return events;
+    }
+
     public async Task<T?> AggregateByTagsAsync<T>(EventTagQuery query,
         CancellationToken cancellation = default) where T : class
     {

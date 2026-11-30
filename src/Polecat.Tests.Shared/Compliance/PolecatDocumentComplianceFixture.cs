@@ -216,6 +216,8 @@ public class PolecatDocumentComplianceFixture : DocumentStorageComplianceFixture
             DeclareSearchIndexes(options, config);
         }
 
+        DeclarePlainIndexes(options, config);
+
         // Wave 19 / #682 / jasperfx#898: the document types the suite asked to be sliced by tenant
         // within one database.
         //
@@ -459,6 +461,13 @@ public class PolecatDocumentComplianceFixture : DocumentStorageComplianceFixture
     /// </summary>
     public override bool SupportsDocumentQueryExplain => true;
 
+    /// <summary>
+    ///     jasperfx#1319 (#1162) — <c>DescribeIndexUsageAsync</c> reads <c>sys.indexes</c> with
+    ///     <c>sys.dm_db_index_usage_stats</c> and <c>sys.dm_db_partition_stats</c>, its window from
+    ///     <c>sys.dm_os_sys_info</c>, and lists the indexes without counts when the login may not read them.
+    /// </summary>
+    public override bool SupportsDocumentIndexUsage => true;
+
     // ── #813 / jasperfx#785: SoftDeleteCompliance + DocumentMetadataCompliance ────────────────────
 
     public override bool SupportsSoftDeleteOperators => true;
@@ -595,8 +604,28 @@ public class PolecatDocumentComplianceFixture : DocumentStorageComplianceFixture
     ///         what the suite asked for.
     ///     </para>
     /// </remarks>
+    /// <summary>
+    ///     jasperfx#1319 (#1162): plain computed indexes, for DocumentIndexUsageCompliance to find in what
+    ///     DescribeIndexUsageAsync reports. Index(expr, configure, include) -- three arguments, the last two null.
+    /// </summary>
+    /// <remarks>
+    ///     ⚠️ Its own step, replayed on every server. It first lived inside <see cref="DeclareSearchIndexes" />,
+    ///     which only runs where SQL Server has the VECTOR type, so on the SQL Server 2022 (edge) leg the declared
+    ///     indexes were never created and the suite found none.
+    /// </remarks>
+    private static void DeclarePlainIndexes(StoreOptions options, DocumentComplianceConfig config)
+    {
+        foreach (var declaration in config.Indexes)
+        {
+            var expression = ExpressionFor(declaration.DocumentType, declaration.MemberName);
+            Invoke(options, declaration.DocumentType, declaration.IsUnique ? "UniqueIndex" : "Index",
+                [expression, null, null]);
+        }
+    }
+
     private static void DeclareSearchIndexes(StoreOptions options, DocumentComplianceConfig config)
     {
+
         foreach (var declaration in config.VectorIndexes)
         {
             var expression = ExpressionFor(declaration.DocumentType, declaration.MemberName);

@@ -96,12 +96,14 @@ public class generated_schema_script_executes
         // behaviour rather than a wrinkle of this test -- schema_diagnostics_tests does the same.
         store.Options.Providers.GetProvider<ScriptedCustomer>();
         store.Options.Providers.GetProvider<ScriptedOrder>();
+        store.Options.Providers.GetProvider<ScriptedNote>();
 
         var script = store.Advanced.ToDatabaseScript();
 
         AssertIsRunnableScript(script);
         script.ShouldContain("pc_doc_scriptedcustomer");
         script.ShouldContain("pc_doc_scriptedorder");
+        script.ShouldContain("pc_json_text");
 
         await ExecuteAsSqlcmdWouldAsync(script, TestContext.Current.CancellationToken);
         await AssertSchemaWasBuiltAsync();
@@ -311,6 +313,10 @@ public class generated_schema_script_executes
             .ForeignKey<ScriptedCustomer>(x => x.CustomerId)
             .FullTextIndex(Polecat.Storage.FullText.FullTextTokenizer.Porter, x => x.Status);
 
+        // #1163: a whole-document index brings the schema's pc_json_text FUNCTION, which the trigger
+        // cross-applies, so it has to come before the trigger and survive the second pass too.
+        opts.Schema.For<ScriptedNote>().FullTextIndex();
+
         // #890: a tag type brings pc_dcb_tag_version and its sequence, which has no OR ALTER and needs a
         // guard of its own to survive the second pass.
         opts.Events.AddEventType<StudentEnrolled>();
@@ -365,6 +371,12 @@ public class generated_schema_script_executes
         public Guid Id { get; set; }
         public string Code { get; set; } = string.Empty;
         public string Name { get; set; } = string.Empty;
+    }
+
+    public class ScriptedNote
+    {
+        public Guid Id { get; set; }
+        public string[] Tags { get; set; } = [];
     }
 
     public class ScriptedOrder

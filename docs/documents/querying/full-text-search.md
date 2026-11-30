@@ -1,6 +1,7 @@
 # Full Text Search
 
-Polecat searches text over an index you declare on a member:
+Polecat searches text over an index you declare on one or more members, or on the
+[whole document](#the-whole-document):
 
 ```csharp
 opts.Schema.For<Article>().FullTextIndex(x => x.Body);
@@ -236,17 +237,100 @@ same independent reference: SQLite's own Porter stemmer over 23,549 dictionary w
 version run inside SQL Server.
 :::
 
-## Several members
+## One index over several members, or the whole document
 
-`FullTextIndex` takes more than one member, and each is searched independently:
+The members named in **one** `FullTextIndex(...)` call are **one index**, as they are in Marten:
 
 ```csharp
-opts.Schema.For<Article>().FullTextIndex(x => x.Title, x => x.Body);
-
-var hits = await session.Query<Article>()
-    .Where(x => x.Title.PlainTextSearch("fox") || x.Body.PlainTextSearch("fox"))
-    .ToListAsync();
+opts.Schema.For<Memory>().FullTextIndex(x => x.Title, x => x.Body, x => x.Tags);
 ```
+
+Search the index as a whole by applying the operator to the document itself, or rank it with the
+overloads that name no member:
+
+```csharp
+// A term may be in any member; every term is still required.
+var hits = await session.Query<Memory>()
+    .Where(x => x.PlainTextSearch("retry policy"))
+    .ToListAsync();
+
+// One BM25 score per document over all three members.
+var best = await session.FullTextSearchWithScoresAsync<Memory>("retry policy", limit: 10);
+```
+
+`PhraseSearch`, `PrefixSearch` and `WebStyleSearch` work on the document the same way. A phrase has
+to be adjacent within one member; it does not run from the end of `Title` into the start of `Body`.
+
+Each member is still searchable, and rankable, on its own: `x.Title.PlainTextSearch("retry")` and
+`FullTextSearchAsync<Memory>(x => x.Title, "retry")` search only the title. Two separate calls,
+`FullTextIndex(x => x.Title).FullTextIndex(x => x.Body)`, declare two indexes. A search that names no
+member is then refused, because it cannot tell which one you mean; name a member instead.
+
+### How the members are ranked together
+
+The index is ranked as one field. A term's frequency is the sum of its occurrences in each member, a
+document's length is its token count over all of them, and a term's document frequency counts each
+document once, whichever member holds the term. A document that mentions `fox` in its title and its
+body therefore outranks one that mentions it only once.
+
+### Weights
+
+To make a match in one member count for more than a match in another, declare the index with weights:
+
+```csharp
+opts.Schema.For<Memory>().WeightedFullTextIndex(idx => idx
+    .Weighted(x => x.Title, 3)
+    .Weighted(x => x.Body)          // 1
+    .Weighted(x => x.Tags, 2));
+```
+
+A weight multiplies the member's term frequencies. It is the per-column weighting SQLite's FTS5
+`bm25()` applies, so a weighted index ranks the same way on Polecat as on
+[Fisher](https://fisher.jasperfx.net). Marten's `WeightedFullTextIndex` takes PostgreSQL's four
+`setweight` labels instead of numbers, because it ranks with `ts_rank`.
+
+Weights are read when a search runs. They are not stored in the schema, so changing them needs no
+migration. A weight of `0` keeps a member matching without letting it count toward the rank. A search
+that names one member ranks that member alone, so its weight has no effect there.
+[Hybrid search](/documents/querying/hybrid-search#column-weights) can replace the weights for a single
+search with `HybridSearchOptions.ColumnWeights`.
+
+### The whole document
+
+With no member named, the index covers every string value in the document, at any depth:
+
+```csharp
+opts.Schema.For<Memory>().FullTextIndex();
+opts.Schema.For<Memory>().FullTextIndex(FullTextTokenizer.Porter);   // stemmed
+```
+
+Only string **values** are indexed. Property names, numbers, booleans and nulls are not, so a search
+for `title` does not match every document that has a `Title` property. That is the line PostgreSQL's
+`to_tsvector(jsonb)` draws for Marten's whole-document index too. The strings are taken in the order
+of their paths, so a phrase can run from the end of one string into the start of the next.
+
+### Collections and objects
+
+A member can also be a collection or an object. Every string beneath it is indexed:
+
+```csharp
+public class Memory
+{
+    public Guid Id { get; set; }
+    public string Title { get; set; } = "";
+    public string[] Tags { get; set; } = [];
+    public Source? Source { get; set; }
+}
+
+opts.Schema.For<Memory>().FullTextIndex(x => x.Title, x => x.Tags, x => x.Source);
+```
+
+A member that holds no text, such as a number, a date or a `Guid`, is refused when the store is
+configured.
+
+The whole-document, collection and object forms read the JSON through a schema function,
+`pc_json_text`, which is created beside the token table and appears in generated scripts. Declaring
+one on a type that already holds documents backfills them, as any new index does.
 
 ## Long text and long tokens
 

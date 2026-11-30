@@ -251,25 +251,27 @@ public class hybrid_search_tests: OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task more_than_one_text_member_points_at_the_explicit_overload()
+    public async Task more_than_one_full_text_index_points_at_the_explicit_overload()
     {
         requiresVectorSupport();
         ConfigureStore(opts =>
         {
+            // Two CALLS are two indexes (#1163), which the portable overload cannot choose between.
             opts.Schema.For<TwoTexts>()
-                .FullTextIndex(x => x.Title, x => x.Body)
+                .FullTextIndex(x => x.Title)
+                .FullTextIndex(x => x.Body)
                 .VectorIndex(x => x.Embedding, 3);
         });
 
         await using var session = theStore.QuerySession();
 
-        // The portable overload cannot infer which member the text leg means, and guessing would be
-        // the wrong kind of convenience.
+        // Guessing would be the wrong kind of convenience.
         var ex = await Should.ThrowAsync<InvalidOperationException>(() =>
             session.HybridSearchAsync<TwoTexts>(x => x.Embedding, "fox", new float[] { 0, 0, 1 },
                 token: TestContext.Current.CancellationToken));
 
-        ex.Message.ShouldContain("names both members explicitly");
+        ex.Message.ShouldContain("2 full-text indexes");
+        ex.Message.ShouldContain("names the text member");
 
         // And the explicit overload works where the portable one refuses.
         var explicitly = await session.HybridSearchWithScoresAsync<TwoTexts>(
@@ -280,33 +282,110 @@ public class hybrid_search_tests: OneOffConfigurationsContext
     }
 
     /// <summary>
-    ///     ⚠️ #640 / jasperfx#854: <c>ColumnWeights</c> is REFUSED here rather than ignored.
+    ///     #1163: the members of ONE <c>FullTextIndex(...)</c> call are one index, and the portable
+    ///     overload's text leg ranks across all of them. Before #1163 this declaration was refused here,
+    ///     so a type with a title and a body needed a denormalised "search text" member to take part.
     /// </summary>
-    /// <remarks>
-    ///     Polecat's full-text ranking addresses a single member, so there is no second column to
-    ///     weigh and nothing could honour a weight. Ignoring it is the dangerous option: a caller who
-    ///     weighted their title column and silently got an unweighted ranking has no way to find out,
-    ///     because the search still returns plausible documents in a plausible order. That is the same
-    ///     failure shape as the <c>Distance</c> default the shared options record was created to fix.
-    /// </remarks>
     [Fact]
-    public async Task column_weights_are_refused_by_name_rather_than_ignored()
+    public async Task one_index_over_several_members_is_the_portable_text_leg()
+    {
+        requiresVectorSupport();
+        ConfigureStore(opts =>
+        {
+            opts.Schema.For<TwoTexts>()
+                .FullTextIndex(x => x.Title, x => x.Body)
+                .VectorIndex(x => x.Embedding, 3);
+        });
+
+        var inTitle = Guid.NewGuid();
+        var inBody = Guid.NewGuid();
+        await using (var write = theStore.LightweightSession())
+        {
+            // No embeddings, so only the text leg can find them.
+            write.Store(new TwoTexts { Id = inTitle, Title = "fox", Body = "nothing here" });
+            write.Store(new TwoTexts { Id = inBody, Title = "nothing here", Body = "fox" });
+            await write.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await using var session = theStore.QuerySession();
+        var fused = await session.HybridSearchAsync<TwoTexts>(x => x.Embedding, "fox", new float[] { 0, 0, 1 },
+            token: TestContext.Current.CancellationToken);
+
+        fused.Select(x => x.Id).ShouldBe([inTitle, inBody], ignoreOrder: true);
+    }
+
+    /// <summary>
+    ///     #1163: <c>ColumnWeights</c> is HONOURED, one weight per member in declaration order, replacing
+    ///     the declared weights for the one search. #640 refused it, because Polecat ranked one member at a
+    ///     time and there was no second column to weigh.
+    /// </summary>
+    [Fact]
+    public async Task column_weights_decide_which_member_counts_for_more()
+    {
+        requiresVectorSupport();
+        ConfigureStore(opts =>
+        {
+            opts.Schema.For<TwoTexts>()
+                .FullTextIndex(x => x.Title, x => x.Body)
+                .VectorIndex(x => x.Embedding, 3);
+        });
+
+        var inTitle = Guid.NewGuid();
+        var inBody = Guid.NewGuid();
+        await using (var write = theStore.LightweightSession())
+        {
+            // The same length everywhere, so only the weights can separate them. No embeddings, so the
+            // vector leg finds neither and the fused order is the text leg's.
+            write.Store(new TwoTexts { Id = inTitle, Title = "fox", Body = "dog" });
+            write.Store(new TwoTexts { Id = inBody, Title = "dog", Body = "fox" });
+            await write.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await using var session = theStore.QuerySession();
+        var token = TestContext.Current.CancellationToken;
+
+        var titleHeavy = await session.HybridSearchAsync<TwoTexts>(x => x.Embedding, "fox", new float[] { 0, 0, 1 },
+            options: new HybridSearchOptions(ColumnWeights: [5.0, 1.0]), token: token);
+        titleHeavy.Select(x => x.Id).ShouldBe([inTitle, inBody]);
+
+        var bodyHeavy = await session.HybridSearchAsync<TwoTexts>(x => x.Embedding, "fox", new float[] { 0, 0, 1 },
+            options: new HybridSearchOptions(ColumnWeights: [1.0, 5.0]), token: token);
+        bodyHeavy.Select(x => x.Id).ShouldBe([inBody, inTitle]);
+    }
+
+    [Fact]
+    public async Task column_weights_that_do_not_match_the_index_are_refused()
     {
         var store = await aStoreWithPassagesAsync();
         await using var session = store.QuerySession();
-        var token = TestContext.Current.CancellationToken;
 
-        var ex = await Should.ThrowAsync<NotSupportedException>(async () =>
-            await session.HybridSearchAsync<Passage>(
+        // Passage's index has one member. Padding or truncating would rank by weights nobody asked for.
+        var ex = await Should.ThrowAsync<ArgumentException>(() =>
+            session.HybridSearchAsync<Passage>(
                 x => x.Embedding, "fox", new float[] { 0, 0, 1 },
-                options: new HybridSearchOptions(ColumnWeights: [3.0, 1.0]), token: token));
+                options: new HybridSearchOptions(ColumnWeights: [3.0, 1.0]),
+                token: TestContext.Current.CancellationToken));
 
-        ex.Message.ShouldContain("Polecat");
-        ex.Message.ShouldContain("ColumnWeights");
-        ex.Message.ShouldContain("Fisher");
+        ex.Message.ShouldContain("2 weights");
     }
 
-    /// <summary>The default is untouched — only a NON-NULL value is refused.</summary>
+    [Fact]
+    public async Task column_weights_on_an_unranked_web_style_leg_are_refused_rather_than_ignored()
+    {
+        var store = await aStoreWithPassagesAsync();
+        await using var session = store.QuerySession();
+
+        var ex = await Should.ThrowAsync<NotSupportedException>(() =>
+            session.HybridSearchAsync<Passage>(
+                x => x.Embedding, "fox", new float[] { 0, 0, 1 },
+                options: new HybridSearchOptions(TextStyle: HybridTextStyle.WebStyle, ColumnWeights: [2.0]),
+                token: TestContext.Current.CancellationToken));
+
+        ex.Message.ShouldContain("ColumnWeights");
+        ex.Message.ShouldContain("WebStyle");
+    }
+
+    /// <summary>No column weights is the declared weights, which is every member alike unless declared otherwise.</summary>
     [Fact]
     public async Task the_default_of_no_column_weights_is_unaffected()
     {

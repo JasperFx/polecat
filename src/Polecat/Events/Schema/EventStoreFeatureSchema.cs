@@ -54,6 +54,12 @@ internal class EventStoreFeatureSchema : FeatureSchemaBase
         yield return _events.BuildEventsTable();
         yield return _events.BuildEventProgressionTable();
 
+        // #1167 (jasperfx#1321, marten#6212): the plan and queue of a rebuild by identity. Storage only until that
+        // rebuild is built; always created, as Marten and Fisher create theirs, and empty on a store that never
+        // rebuilds by identity
+        yield return new RebuildPlanTable(_events);
+        yield return new RebuildQueueTable(_events);
+
         // #813 (jasperfx#809): projection start floors, on by default since Polecat 6
         // (Events.EnableProjectionFloors) and left out under RestoreV5Defaults()
         if (_events.EnableProjectionFloors)

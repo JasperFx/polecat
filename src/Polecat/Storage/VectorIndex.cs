@@ -34,6 +34,26 @@ namespace Polecat.Storage;
 /// </remarks>
 public class VectorIndex
 {
+    /// <summary>
+    ///     The most dimensions SQL Server's <c>VECTOR(n)</c> type accepts for the 32-bit floats this column
+    ///     stores: 1998 (#1164).
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Measured against the engine rather than taken from the documentation: <c>VECTOR(1999)</c>
+    ///         fails with Msg 2717, <i>"The size (1999) given to the type 'vector' exceeds the maximum
+    ///         allowed (1998)"</i>, on SQL Server 2025.
+    ///     </para>
+    ///     <para>
+    ///         ⚠️ <b>Refused where the dimension is declared, not where it fails.</b> Without the check, a
+    ///         3072-dimension embedding model is accepted by <c>VectorIndex(...)</c> and reported by the
+    ///         DDL of the computed column, at first use or at migration, far from the line that chose the
+    ///         model. Reduce the model's output (many embedding APIs take a <c>dimensions</c> argument) or
+    ///         store the embedding without a vector index.
+    ///     </para>
+    /// </remarks>
+    public const int MaxDimensions = 1998;
+
     internal VectorIndex(string jsonPath, MemberInfo[]? memberChain, int dimensions, DistanceFunction distance)
     {
         JsonPath = jsonPath;

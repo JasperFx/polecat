@@ -80,6 +80,77 @@ internal static class EventTagHydrator
         }
     }
 
+    /// <summary>
+    ///     #1166 (jasperfx#1318): give every event a read returned ALL of its tags, for
+    ///     <c>EventQuery.IncludeTags</c> and <c>QueryByTagsAsync(query, includeTags: true)</c>.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         <b>One round trip per page, keyed on the page's own sequences</b>, with a statement per
+    ///         registered tag type in it. The daemon's overload above reads a sequence RANGE, which is right for
+    ///         a daemon page that is dense; a filtered read is not, and a range over a sparse page would read
+    ///         every tag between its first and last event. Run through the session, so it is inside the
+    ///         resilience pipeline and, in a writing session, the session's transaction.
+    ///     </para>
+    ///     <para>
+    ///         Every event comes back with a tag list, empty when it carries none: <c>Tags == null</c> means
+    ///         "not asked for", and only a read that did not ask leaves it that way. A tag row is matched to its
+    ///         event by tenant as well as sequence under conjoined tenancy, as above.
+    ///     </para>
+    /// </remarks>
+    public static async Task HydrateForReadAsync(QuerySession session, EventGraph events,
+        IReadOnlyList<IEvent> loaded, CancellationToken token)
+    {
+        if (loaded.Count == 0) return;
+
+        var collected = new Dictionary<(string Tenant, long Sequence), List<EventTag>>(loaded.Count);
+        var conjoined = events.TenancyStyle == TenancyStyle.Conjoined;
+        foreach (var @event in loaded)
+        {
+            collected[(conjoined ? @event.TenantId : string.Empty, @event.Sequence)] = [];
+        }
+
+        var registrations = events.TagTypes.ToArray();
+        if (registrations.Length > 0)
+        {
+            // The sequences travel as one JSON array, so a page of any size is one parameter per statement.
+            var sequences = "[" + string.Join(",", loaded.Select(x => x.Sequence).Distinct()
+                .Select(x => x.ToString(System.Globalization.CultureInfo.InvariantCulture))) + "]";
+
+            await using var batch = new SqlBatch();
+            foreach (var registration in registrations)
+            {
+                var command = new SqlBatchCommand(
+                    $"SELECT value, seq_id{(conjoined ? ", tenant_id" : "")} FROM {tableFor(events, registration)} "
+                    + "WHERE seq_id IN (SELECT CAST([value] AS bigint) FROM OPENJSON(@seqs)) ORDER BY seq_id;");
+                command.Parameters.Add(new SqlParameter("@seqs", SqlDbType.NVarChar, -1) { Value = sequences });
+                batch.BatchCommands.Add(command);
+            }
+
+            await using var reader = await session.ExecuteReaderAsync(batch, token).ConfigureAwait(false);
+            for (var i = 0; i < registrations.Length; i++)
+            {
+                if (i > 0) await reader.NextResultAsync(token).ConfigureAwait(false);
+
+                var registration = registrations[i];
+                var wrap = wrapperFor(registration);
+                while (await reader.ReadAsync(token).ConfigureAwait(false))
+                {
+                    var key = (conjoined ? reader.GetString(2) : string.Empty, reader.GetInt64(1));
+                    if (!collected.TryGetValue(key, out var tags)) continue;
+
+                    var tag = new EventTag(registration.TagType, wrap(reader.GetValue(0)));
+                    if (!tags.Contains(tag)) tags.Add(tag);
+                }
+            }
+        }
+
+        foreach (var @event in loaded)
+        {
+            @event.ReplaceTags(collected[(conjoined ? @event.TenantId : string.Empty, @event.Sequence)]);
+        }
+    }
+
     private static string tableFor(EventGraph events, ITagTypeRegistration registration)
         => Polecat.Internal.SqlEscaping.QualifiedName(events.DatabaseSchemaName, EventGraph.TagTableNameFor(registration));
 

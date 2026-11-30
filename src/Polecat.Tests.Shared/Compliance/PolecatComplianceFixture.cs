@@ -788,6 +788,30 @@ public class PolecatComplianceFixture : EventStoreComplianceFixture<IDocumentSes
     public override bool SupportsEventRangeCounts => true;
 
     /// <summary>
+    ///     jasperfx#1316 (#1165) — a lost DCB boundary reads, in the transaction that lost and only then, the first
+    ///     conflicting event's sequence and type and every queried tag a conflicting event carries.
+    /// </summary>
+    public override bool SupportsDcbConflictDetails => true;
+
+    /// <summary>
+    ///     jasperfx#1318 (#1166) — <c>EventQuery.IncludeTags</c> and <c>QueryByTagsAsync(query, includeTags: true)</c>
+    ///     hydrate every tag of each page's events in one extra round trip, keyed on the page's sequences.
+    /// </summary>
+    public override bool SupportsReadingEventTags => true;
+
+    /// <summary>
+    ///     jasperfx#1317 — <c>PolecatDatabase.FetchTagValuesAsync</c> pages a tag type's values along its tag table's
+    ///     primary key, counting live events per value.
+    /// </summary>
+    public override bool SupportsTagValueListing => true;
+
+    /// <summary>
+    ///     jasperfx#1322 (#1169) — <c>IEventStore.RebuildSingleStreamAsync</c> by document type or projection name,
+    ///     refusing up front what the contract refuses, then forwarding to <c>Advanced.RebuildSingleStreamAsync&lt;T&gt;</c>.
+    /// </summary>
+    public override bool SupportsSingleStreamRebuild => true;
+
+    /// <summary>
     ///     jasperfx#1282 (#1130) — <c>RegisteredAggregateTypes()</c> answers from
     ///     <c>ProjectionGraph.AllAggregateTypes()</c>, and <c>PolecatDatabase.FetchAggregateStreamStatsAsync</c>
     ///     groups <c>pc_streams</c> by its <c>type</c> column in one round trip, never reading <c>pc_events</c>.

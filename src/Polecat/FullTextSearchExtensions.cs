@@ -122,12 +122,116 @@ public static class FullTextSearchExtensions
         CancellationToken token = default) where T : notnull
     {
         var built = await BuildAsync(session, member, text, limit, options, filter, token).ConfigureAwait(false);
+        return await ScoredAsync<T>(session, built, token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    ///     The <paramref name="limit" /> documents matching <paramref name="text" /> best across the
+    ///     type's full-text index — every member declared in its one <c>FullTextIndex(...)</c> call, or
+    ///     the whole document — ranked as one BM25 score with the members' declared weights (#1163).
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Marten's document-level search, ranked: a term found in any member counts, and a member
+    ///         declared with a larger weight through <c>WeightedFullTextIndex</c> counts for more. Name a
+    ///         member instead (<c>FullTextSearchAsync(x =&gt; x.Body, text)</c>) to rank that member alone.
+    ///     </para>
+    ///     <para>
+    ///         Refused when the type declares no full-text index, or more than one, which a search that
+    ///         names no member cannot choose between.
+    ///     </para>
+    /// </remarks>
+    /// <inheritdoc cref="FullTextSearchAsync{T}(IQuerySession, Expression{Func{T, object}}, string, int, Expression{Func{T, bool}}, CancellationToken)" />
+    public static Task<IReadOnlyList<T>> FullTextSearchAsync<T>(
+        this IQuerySession session,
+        string text,
+        int limit = 10,
+        Expression<Func<T, bool>>? filter = null,
+        CancellationToken token = default) where T : notnull
+        => FullTextSearchAsync(session, text, FullTextSearchOptions.Default, limit, filter, token);
+
+    /// <summary>The document-level search with explicit BM25 parameters.</summary>
+    /// <inheritdoc cref="FullTextSearchAsync{T}(IQuerySession, string, int, Expression{Func{T, bool}}, CancellationToken)" />
+    public static async Task<IReadOnlyList<T>> FullTextSearchAsync<T>(
+        this IQuerySession session,
+        string text,
+        FullTextSearchOptions options,
+        int limit = 10,
+        Expression<Func<T, bool>>? filter = null,
+        CancellationToken token = default) where T : notnull
+    {
+        var built = await BuildForIndexAsync(session, text, limit, options, filter, token).ConfigureAwait(false);
+        if (built is null) return [];
+
+        return await ((QuerySession)session).QueryByBatchAsync<T>(built, token).ConfigureAwait(false);
+    }
+
+    /// <summary>The document-level search, each document paired with its BM25 score.</summary>
+    /// <inheritdoc cref="FullTextSearchAsync{T}(IQuerySession, string, int, Expression{Func{T, bool}}, CancellationToken)" />
+    public static Task<IReadOnlyList<FullTextMatch<T>>> FullTextSearchWithScoresAsync<T>(
+        this IQuerySession session,
+        string text,
+        int limit = 10,
+        Expression<Func<T, bool>>? filter = null,
+        CancellationToken token = default) where T : notnull
+        => FullTextSearchWithScoresAsync(session, text, FullTextSearchOptions.Default, limit, filter, token);
+
+    /// <summary>The scored document-level search with explicit BM25 parameters.</summary>
+    /// <inheritdoc cref="FullTextSearchAsync{T}(IQuerySession, string, int, Expression{Func{T, bool}}, CancellationToken)" />
+    public static async Task<IReadOnlyList<FullTextMatch<T>>> FullTextSearchWithScoresAsync<T>(
+        this IQuerySession session,
+        string text,
+        FullTextSearchOptions options,
+        int limit = 10,
+        Expression<Func<T, bool>>? filter = null,
+        CancellationToken token = default) where T : notnull
+    {
+        var built = await BuildForIndexAsync(session, text, limit, options, filter, token).ConfigureAwait(false);
+        return await ScoredAsync<T>(session, built, token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    ///     A ranking over explicit members and weights, for the hybrid search's text leg, where the
+    ///     weights may be the caller's <c>HybridSearchOptions.ColumnWeights</c> rather than the declared ones.
+    /// </summary>
+    internal static async Task<IReadOnlyList<T>> RankAsync<T>(
+        IQuerySession session,
+        IReadOnlyList<(FullTextIndex Member, double Weight)> columns,
+        string text,
+        int limit,
+        Expression<Func<T, bool>>? filter,
+        CancellationToken token) where T : notnull
+    {
+        var built = await BuildAsync(session, columns, text, limit, FullTextSearchOptions.Default, filter, token)
+            .ConfigureAwait(false);
+        if (built is null) return [];
+
+        return await ((QuerySession)session).QueryByBatchAsync<T>(built, token).ConfigureAwait(false);
+    }
+
+    private static async Task<IReadOnlyList<FullTextMatch<T>>> ScoredAsync<T>(IQuerySession session,
+        SqlBatch? built, CancellationToken token) where T : notnull
+    {
         if (built is null) return [];
 
         var rows = await ((QuerySession)session).QueryByBatchAsync<T, double>(built, token)
             .ConfigureAwait(false);
 
         return rows.Select(row => new FullTextMatch<T>(row.Item1, row.Item2)).ToList();
+    }
+
+    private static Task<SqlBatch?> BuildForIndexAsync<T>(
+        IQuerySession session,
+        string text,
+        int limit,
+        FullTextSearchOptions? options,
+        Expression<Func<T, bool>>? filter,
+        CancellationToken token) where T : notnull
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        var mapping = ((QuerySession)session).Providers.GetProvider(typeof(T)).Mapping;
+        var group = ResolveGroup(mapping, typeof(T));
+        return BuildAsync(session, group.DeclaredWeights(), text, limit, options, filter, token);
     }
 
     private static async Task<SqlBatch?> BuildAsync<T>(
@@ -140,6 +244,75 @@ public static class FullTextSearchExtensions
         CancellationToken token) where T : notnull
     {
         ArgumentNullException.ThrowIfNull(member);
+        var index = ResolveMember(session, member);
+
+        // A ranking over one member is that member alone, whatever its weight in its index: one weight
+        // scales every score alike, so it could only move a relevance floor, never the order.
+        return await BuildAsync(session, [(index, 1.0)], text, limit, options, filter, token)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>The declared member <paramref name="member" /> names, or a refusal naming the declared ones.</summary>
+    internal static FullTextIndex ResolveMember<T>(IQuerySession session, Expression<Func<T, object?>> member)
+        where T : notnull
+    {
+        var mapping = ((QuerySession)session).Providers.GetProvider(typeof(T)).Mapping;
+        var chain = ChainOf(member);
+        var name = string.Join(".", chain.Select(x => x.Name));
+
+        return mapping.FullTextIndexes.FirstOrDefault(x => x.MemberName == name)
+               ?? throw new InvalidOperationException(
+                   mapping.FullTextIndexes.Count == 0
+                       ? $"'{typeof(T).Name}' declares no full-text index, so there is nothing to "
+                         + $"search. Declare one with "
+                         + $"Schema.For<{typeof(T).Name}>().FullTextIndex(x => x.{name})."
+                       : $"'{typeof(T).Name}.{name}' is not a declared full-text member. Declared: "
+                         + string.Join(", ", mapping.FullTextIndexes.Select(x => x.Describe())) + ".");
+    }
+
+    /// <summary>
+    ///     The type's one full-text index, for a search that names no member (#1163), or a refusal: none
+    ///     declared, or several, which a document-level search cannot choose between. Marten refuses the
+    ///     same ambiguity.
+    /// </summary>
+    internal static FullTextIndexGroup ResolveGroup(DocumentMapping mapping, Type documentType)
+    {
+        var groups = mapping.FullTextGroups;
+        if (groups.Count == 0)
+        {
+            throw new InvalidOperationException(
+                $"'{documentType.Name}' declares no full-text index, so there is nothing to search. Declare "
+                + $"one with Schema.For<{documentType.Name}>().FullTextIndex(x => x.Title, x => x.Body), or "
+                + "FullTextIndex() for the whole document.");
+        }
+
+        if (groups.Count > 1)
+        {
+            throw new InvalidOperationException(
+                $"'{documentType.Name}' declares {groups.Count} full-text indexes "
+                + $"({string.Join("; ", groups.Select(x => x.Describe()))}), so a search that names no member "
+                + "cannot tell which one to use. Declare the members in one FullTextIndex(...) call to rank "
+                + "them together, or search a member by name.");
+        }
+
+        return groups[0];
+    }
+
+    /// <summary>
+    ///     BM25 over a set of members ranked as one field (#1163): a term's frequency is the weighted sum
+    ///     of its occurrences in each, a document's length is its token count over all of them, and a
+    ///     term's document frequency counts a document once. With one member of weight 1 this is exactly
+    ///     the single-member ranking gh-611 shipped.
+    /// </summary>
+    internal static async Task<SqlBatch?> BuildAsync<T>(
+        IQuerySession session,
+        IReadOnlyList<(FullTextIndex Member, double Weight)> columns,
+        string text,
+        int limit,
+        FullTextSearchOptions? options,
+        Expression<Func<T, bool>>? filter,
+        CancellationToken token) where T : notnull
+    {
         ArgumentNullException.ThrowIfNull(text);
         if (limit < 1) throw new ArgumentOutOfRangeException(nameof(limit), limit, "limit must be at least 1");
 
@@ -153,19 +326,10 @@ public static class FullTextSearchExtensions
         await ((QuerySession)session).EnsureDocumentTableAsync(typeof(T), token).ConfigureAwait(false);
 
         var mapping = ((QuerySession)session).Providers.GetProvider(typeof(T)).Mapping;
-        var chain = ChainOf(member);
-        var name = string.Join(".", chain.Select(x => x.Name));
+        var index = columns[0].Member;
 
-        var index = mapping.FullTextIndexes.FirstOrDefault(x => x.MemberName == name)
-                    ?? throw new InvalidOperationException(
-                        mapping.FullTextIndexes.Count == 0
-                            ? $"'{typeof(T).Name}' declares no full-text index, so there is nothing to "
-                              + $"search. Declare one with "
-                              + $"Schema.For<{typeof(T).Name}>().FullTextIndex(x => x.{name})."
-                            : $"'{typeof(T).Name}.{name}' is not a declared full-text member. Declared: "
-                              + string.Join(", ", mapping.FullTextIndexes.Select(x => x.MemberName)) + ".");
-
-        // #642: through the index, so a Porter index is searched with stemmed terms.
+        // #642: through the index, so a Porter index is searched with stemmed terms. Every member of a
+        // group shares its tokenizer, so the first member's rule is the group's.
         var terms = index.TokenizeQuery(text);
 
         // No terms is not an error and not everything — it is no match, the same answer the LINQ
@@ -200,40 +364,60 @@ public static class FullTextSearchExtensions
         var termList = string.Join(", ", terms.Select(_ => "?"));
         var tenantFilter = conjoined ? " AND tenant_id = ?" : string.Empty;
 
+        // #1163: one member is `member = ?`, exactly as before; several are `member IN (?, ...)`.
+        var memberScope = columns.Count == 1
+            ? "member = ?"
+            : $"member IN ({string.Join(", ", columns.Select(_ => "?"))})";
+
+        // The weighted term frequency. COUNT(*) for one member of weight 1, which is what it always was;
+        // otherwise each token row counts its member's weight.
+        var unweighted = columns.Count == 1 && columns[0].Weight == 1.0;
+        var termFrequency = unweighted
+            ? "COUNT(*)"
+            : $"SUM(CASE member {string.Join(" ", columns.Select(_ => "WHEN ? THEN ?"))} END)";
+
+        void AddMembers()
+        {
+            foreach (var column in columns) parameters.Add(column.Member.TokenKey);
+        }
+
         void AddMemberScope()
         {
-            parameters.Add(index.TokenKey);
+            AddMembers();
             parameters.AddRange(terms);
             if (conjoined) parameters.Add(session.TenantId);
         }
 
-        // lens: member, [tenant]
-        parameters.Add(index.TokenKey);
+        // lens: members, [tenant]
+        AddMembers();
         if (conjoined) parameters.Add(session.TenantId);
 
+        // A weight can make a term frequency zero or negative (jasperfx#854 allows any finite weight), and
+        // then BM25's denominator can be zero. NULLIF turns that one term's contribution into NULL, which
+        // SUM skips, rather than failing the search with a divide by zero.
         var sql =
             $"""
              WITH lens AS (
                  SELECT doc_id, COUNT(*) AS dl FROM {ftTable}
-                 WHERE member = ?{tenantFilter}
+                 WHERE {memberScope}{tenantFilter}
                  GROUP BY doc_id
              ),
              stats AS (SELECT COUNT(*) AS n, AVG(CAST(dl AS float)) AS avgdl FROM lens),
              tf AS (
-                 SELECT doc_id, term, COUNT(*) AS tf FROM {ftTable}
-                 WHERE member = ? AND term IN ({termList}){tenantFilter}
+                 SELECT doc_id, term, {termFrequency} AS tf FROM {ftTable}
+                 WHERE {memberScope} AND term IN ({termList}){tenantFilter}
                  GROUP BY doc_id, term
              ),
              df AS (
                  SELECT term, COUNT(DISTINCT doc_id) AS df FROM {ftTable}
-                 WHERE member = ? AND term IN ({termList}){tenantFilter}
+                 WHERE {memberScope} AND term IN ({termList}){tenantFilter}
                  GROUP BY term
              ),
              scored AS (
                  SELECT tf.doc_id,
                         SUM(LOG(1.0 + ((s.n - df.df + 0.5) / (df.df + 0.5)))
                             * ((tf.tf * (? + 1.0))
-                               / (tf.tf + ? * (1.0 - ? + ? * (l.dl / s.avgdl))))) AS score
+                               / {(unweighted ? "(" : "NULLIF(")}tf.tf + ? * (1.0 - ? + ? * (l.dl / s.avgdl)){(unweighted ? ")" : ", 0)")})) AS score
                  FROM tf
                  INNER JOIN df ON df.term = tf.term
                  INNER JOIN lens l ON l.doc_id = tf.doc_id
@@ -244,6 +428,16 @@ public static class FullTextSearchExtensions
              FROM scored INNER JOIN {docTable} d ON d.id = scored.doc_id
              {DocFilters(docFilters, filter is not null)}
              """;
+
+        // tf: the CASE's member/weight pairs come first, in the SELECT list, then the WHERE.
+        if (!unweighted)
+        {
+            foreach (var column in columns)
+            {
+                parameters.Add(column.Member.TokenKey);
+                parameters.Add(column.Weight);
+            }
+        }
 
         AddMemberScope();  // tf
         AddMemberScope();  // df

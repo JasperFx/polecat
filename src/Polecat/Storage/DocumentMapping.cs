@@ -389,6 +389,13 @@ internal class DocumentMapping
     public List<FullText.FullTextIndex> FullTextIndexes { get; } = new();
 
     /// <summary>
+    ///     The full-text indexes as declared — one per <c>FullTextIndex(...)</c> call, each holding the
+    ///     members of that call — in declaration order (#1163).
+    /// </summary>
+    internal IReadOnlyList<FullText.FullTextIndexGroup> FullTextGroups =>
+        FullTextIndexes.Select(x => x.Group).Distinct().ToList();
+
+    /// <summary>
     ///     #243: document metadata configuration (opt-in columns + member mappings), populated from
     ///     metadata attributes and the <c>Schema.For&lt;T&gt;().Metadata(...)</c> DSL.
     /// </summary>

@@ -7,7 +7,7 @@ Fisher 2 and Wolverine 7.
 
 - **Targets `net10.0` and `net11.0`.** `net9.0` is dropped. The `net11.0` build is compiled with runtime-async and
   uses the .NET 11 GA packages.
-- **Dependencies:** JasperFx 3.19.0, Weasel 10.0.0, `Microsoft.Data.SqlClient` 7.1.2, and EF Core 10 or 11 by framework
+- **Dependencies:** JasperFx 3.20.0, Weasel 10.0.0, `Microsoft.Data.SqlClient` 7.1.2, and EF Core 10 or 11 by framework
   for `Polecat.EntityFrameworkCore`.
 - **Defaults follow Marten 10**: extended progression tracking, inline projection side effects (with a startup
   warning for each inline projection that has them), parking, late-event recovery, the event append counter and
@@ -34,7 +34,15 @@ Fisher 2 and Wolverine 7.
 - **Composite projections can keep the members that didn't change** across a version bump, so a change to one
   member no longer rebuilds the others. See
   [keeping members that didn't change](/events/projections/composite#keeping-members-that-didn-t-change).
-- **DCB:** a check no longer bumps the tags it read, and a conflict honours the event types the query selects.
+- **DCB:** a check no longer bumps the tags it read, and a conflict honours the event types the query selects. A
+  `DcbConcurrencyException` names where the boundary moved (`ConflictingSequence`, `ConflictingEventType`,
+  `ConflictingTags`), events read back can carry all their tags (`EventQuery.IncludeTags`,
+  `QueryByTagsAsync(query, includeTags: true)`), and `IEventDatabase.FetchTagValuesAsync` lists a tag's values,
+  paged. See [DCB](/events/dcb#where-the-boundary-moved).
+- **`IEventStore.RebuildSingleStreamAsync`** by document type or projection name, so store-agnostic code can rebuild
+  one stream's document. See [rebuilding a single stream](/events/projections/async-daemon#rebuilding-a-single-stream).
+- **Index usage:** `IDocumentStoreDiagnostics.DescribeIndexUsageAsync` reports each index's reads, writes, size
+  and last use from SQL Server's own counters. See [index usage](/diagnostics#index-usage).
 - **Natural keys at parity with Marten 10:** mapped keys (`[MappedNaturalKey<T>]`) that make an `Async` read model
   fetchable by key, nullable keys, one round trip per fetch, fetches by key in a batched query, `FetchForWriting` by
   key with an expected version, and `FetchManyForWriting` by key. A few behaviours change on the way: see
@@ -53,6 +61,9 @@ Fisher 2 and Wolverine 7.
   over a document's own collections, `ToAsyncEnumerable()` streaming, a `ToLower()` comparison that seeks a
   lower-cased index, and C# union-typed members on `net11.0`. A wave of fixes makes paging, ordering and joins answer
   what LINQ to Objects answers.
+- **Full-text search at parity with Marten:** one index over several members or the whole document, ranked as one
+  BM25 score, with per-member weights and `HybridSearchOptions.ColumnWeights` honoured. See
+  [one call is one index](#upgrading-to-6-0-one-fulltextindex-call-is-one-index).
 - **Serialization:** `ISerializer` has UTF-8 byte overloads, and `Polecat.AspNetCore` streams responses straight to
   the response body.
 
@@ -69,7 +80,7 @@ The foundation pins move in lockstep, so a consuming project has to move with th
 
 | Package | 5.50.0 | 6.0 |
 |---|---|---|
-| `JasperFx`, `JasperFx.Events` | 2.102 | 3.19.0 |
+| `JasperFx`, `JasperFx.Events` | 2.102 | 3.20.0 |
 | `Weasel.SqlServer`, `Weasel.Storage`, `Weasel.EntityFrameworkCore` | 9.50.0 | 10.0.0 |
 | `Microsoft.Data.SqlClient` | 7.0.0 | 7.1.2 |
 | `Microsoft.Extensions.*` (net11.0) | n/a | 11.0.0 |
@@ -644,6 +655,49 @@ There is no schema change. The per-event-type versions are rows in the existing 
 whose key wouldn't is refused with a message saying so. The table grows by about one row per (tag value,
 event type) pair ever appended; see the [DCB docs](/events/dcb#conflict-scope-event-types-count).
 
+## Upgrading to 6.0: storage for rebuilding a projection by identity
+
+Polecat 6.0 adds two tables and two columns to the event store's schema
+([#1167](https://github.com/JasperFx/polecat/issues/1167)). They are the storage for a rebuild that works one
+stream at a time and can resume after a crash (jasperfx#1321). They ship with the major so that the schema
+change doesn't arrive in a minor. **Nothing writes them yet**; the rebuild that uses them comes in a later
+release.
+
+- `pc_rebuild_plan`: one row per shard (and tenant) being rebuilt, keyed by `(shard_name, tenant_id)`.
+- `pc_rebuild_queue`: the streams still to rebuild, keyed by `(shard_name, tenant_id, ordinal)`.
+- `pc_event_progression` gains `mode` (`varchar(20)`, nullable, default `'none'`) and `rebuild_threshold`
+  (`bigint`, nullable, default `0`), the same shape as Marten's `mt_event_progression` and Fisher's.
+
+They're created whatever the configuration, `RestoreV5Defaults()` included, and are empty on a store that
+never rebuilds by identity. The usual schema migration adds them to an existing database, and adds the two
+columns `WITH VALUES`, so the progression rows you already have read `'none'` and `0` rather than NULL. Under
+`AutoCreate.None`, apply the schema change (`ApplyAllConfiguredChangesToDatabaseAsync()` or the script from
+`db-patch`) before starting 6.0. The shape matches Marten 10's `mt_rebuild_plan` / `mt_rebuild_queue` and
+Fisher 2's.
+
+## Upgrading to 6.0: a lost DCB boundary is one exception that says where it moved
+
+When a save loses a DCB boundary, the `DcbConcurrencyException` now carries `ConflictingSequence`,
+`ConflictingEventType` and `ConflictingTags` (JasperFx 3.20, [#1165](https://github.com/JasperFx/polecat/issues/1165)),
+and its message names them:
+
+```text
+DCB consistency violation: an event matching CourseId { Value = 7f3c... } (student_enrolled, sequence 1042) was appended after sequence 1038
+```
+
+Two things change for code that catches it:
+
+- **A boundary that lost on several of its tags throws one exception.** Polecat used to throw one
+  `DcbConcurrencyException` per tag row that moved, so a boundary over a student OR a course whose student
+  and course had both moved threw an `AggregateException` of two exceptions for one boundary. It now throws
+  a single `DcbConcurrencyException` naming both tags in `ConflictingTags`. An `AggregateException` still
+  means several *boundaries* lost in one save.
+- **The message text changed** from "new events matching the tag query were appended after sequence N" to
+  the form above. Code that matched on the old text should use the properties instead.
+
+The details are read only on the failure path, inside the transaction that lost, so a successful save costs
+nothing more. See [where the boundary moved](/events/dcb#where-the-boundary-moved).
+
 ## Upgrading to 6.0: Aspire and the `SqlConnection` in DI
 
 New in 6.0, and nothing breaks: a connection string set on `StoreOptions` works exactly as before
@@ -1042,6 +1096,51 @@ opts.Schema.For<Order>().Index(x => x.CustomerEmail, x =>
 
 A `Casing = IndexCasing.Lower` (or `Upper`) index already gets a name of its own (`..._lower`), so it can
 sit beside the plain index over the same member.
+
+## Upgrading to 6.0: one `FullTextIndex(...)` call is one index {#upgrading-to-6-0-one-fulltextindex-call-is-one-index}
+
+`FullTextIndex(x => x.Title, x => x.Body)` now declares **one** index over both members, as it does in
+Marten, where 5.x declared two members that were searched separately
+([#1163](https://github.com/JasperFx/polecat/issues/1163)). Nothing about an existing database changes: the
+token rows, the token table and the trigger stay exactly as they were, and each member is still searchable
+on its own through `x.Title.PlainTextSearch(...)` and `FullTextSearchAsync(x => x.Title, ...)`.
+
+What changes is what a search that names **no** member does:
+
+- **`HybridSearchAsync(x => x.Embedding, text, vector)`**, the portable overload, used to refuse a type whose
+  index had more than one member. It now ranks the text leg over all of them as one BM25 score. Two separate
+  calls, `FullTextIndex(x => x.Title).FullTextIndex(x => x.Body)`, are two indexes, and the portable overload
+  refuses those, naming both, as it did before.
+- **`HybridSearchOptions.ColumnWeights` is honoured**, one weight per member in declaration order, where 5.x
+  threw `NotSupportedException`. A weight count that doesn't match the index is refused, and so are weights
+  with `TextStyle: HybridTextStyle.WebStyle`, whose leg isn't ranked.
+
+New, and additive:
+
+- `x.PlainTextSearch(...)`, `PhraseSearch`, `PrefixSearch` and `WebStyleSearch` applied to the document
+  itself, and `FullTextSearchAsync<T>(text)` / `FullTextSearchWithScoresAsync<T>(text)`, search and rank the
+  type's one index.
+- `WeightedFullTextIndex(idx => idx.Weighted(x => x.Title, 3).Weighted(x => x.Body))` declares per-member
+  weights. They are read at query time, so changing them needs no migration.
+- `FullTextIndex()` with no member indexes every string value in the document, where 5.x refused it.
+- A collection or object member, such as `string[] Tags`, indexes every string beneath it. 5.x refused any
+  member that wasn't a `string`.
+
+The last two read the JSON through a new schema function, `pc_json_text`, which is created on first use and
+appears in `db-patch` and `ToDatabaseScript()`. Under `AutoCreate.None`, apply the schema before declaring
+one. See [Full Text Search](/documents/querying/full-text-search#one-index-over-several-members-or-the-whole-document).
+
+## Upgrading to 6.0: a vector index refuses more than 1998 dimensions
+
+`VectorIndex(x => x.Embedding, dimensions)` now throws `ArgumentOutOfRangeException` when `dimensions` is
+above 1998 ([#1164](https://github.com/JasperFx/polecat/issues/1164)). That is the maximum SQL Server's
+`VECTOR(n)` type accepts for 32-bit floats (`VectorIndex.MaxDimensions`); `VECTOR(1999)` fails with
+Msg 2717. 5.x accepted the declaration and failed later, when the computed column was created, so no
+working store is affected: a store with a larger dimension never had a vector column.
+
+If your embedding model produces more, such as a 3072-dimension model, ask it for fewer (many embedding APIs
+take a `dimensions` argument) or store the embedding without a vector index. See
+[the dimension limit](/documents/querying/vector-search#the-dimension-limit).
 
 ## Upgrading to 6.0: LINQ answers that change
 

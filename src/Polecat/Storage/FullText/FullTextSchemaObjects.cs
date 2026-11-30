@@ -30,6 +30,12 @@ internal static class FullTextSchemaObjects
             objects.AddRange(PorterStemFunction.For(mapping.DatabaseSchemaName));
         }
 
+        // #1163: the trigger cross-applies it for a whole-document, collection or object member.
+        if (mapping.FullTextIndexes.Any(x => x.ReadsLeafText))
+        {
+            objects.Add(FullTextJsonText.For(mapping.DatabaseSchemaName));
+        }
+
         objects.Add(new FullTextTokenTable(mapping));
         objects.Add(new FullTextTrigger(mapping, mapping.FullTextIndexes));
         return objects.ToArray();
