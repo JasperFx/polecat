@@ -2,8 +2,10 @@ using System.Data;
 using JasperFx.Events;
 using Microsoft.Data.SqlClient;
 using Polecat.Events.Linq;
+using Polecat.Internal;
 using Polecat.Linq;
 using Polecat.Linq.SqlGeneration;
+using Polecat.Patching;
 using Polecat.Tests.Harness;
 using Polecat.Tests.Linq;
 using Shouldly;
@@ -83,6 +85,42 @@ public class implicit_tenant_filter_binding_tests : OneOffConfigurationsContext
         var statement = ((StreamStateLinqQueryProvider)queryable.Provider).Parse(queryable.Expression).Statement;
 
         TenantParameter(statement).SqlDbType.ShouldBe(SqlDbType.VarChar);
+    }
+
+    [Fact]
+    public async Task a_patch_by_id_binds_the_tenant_as_varchar()
+    {
+        await using var session = theStore.LightweightSession(Tenant);
+        session.Patch<StringDoc>("doc-1").Set(x => x.Name, "patched");
+
+        TenantParameters(session).ShouldHaveSingleItem().SqlDbType.ShouldBe(SqlDbType.VarChar);
+    }
+
+    [Fact]
+    public async Task a_patch_by_filter_binds_the_tenant_as_varchar()
+    {
+        await using var session = theStore.LightweightSession(Tenant);
+        session.Patch<StringDoc>(x => x.Name == "1").Set(x => x.Name, "patched");
+
+        TenantParameters(session).ShouldHaveSingleItem().SqlDbType.ShouldBe(SqlDbType.VarChar);
+    }
+
+    [Fact]
+    public async Task a_patch_by_filter_with_several_actions_binds_the_tenant_as_varchar()
+    {
+        await using var session = theStore.LightweightSession(Tenant);
+        session.Patch<StringDoc>(x => x.Name == "1").Set(x => x.Name, "patched").Set(x => x.Name, "again");
+
+        var parameters = TenantParameters(session);
+        parameters.ShouldNotBeEmpty();
+        parameters.ShouldAllBe(x => x.SqlDbType == SqlDbType.VarChar);
+    }
+
+    private static SqlParameter[] TenantParameters(IDocumentSession session)
+    {
+        var patch = ((DocumentSessionBase)session).WorkTracker.Operations.OfType<PatchOperation>().ShouldHaveSingleItem();
+
+        return Render(patch.ConfigureCommand).Parameters.Where(x => Equals(x.Value, Tenant)).ToArray();
     }
 
     private static SqlParameter TenantParameter(Statement statement)
