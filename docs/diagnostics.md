@@ -173,6 +173,32 @@ await store.Advanced.CleanAllEventDataAsync();
 These cleanup methods permanently delete data. They are intended for testing and development, not production use.
 :::
 
+## Index Usage
+
+`IDocumentStoreDiagnostics.DescribeIndexUsageAsync` reports, for each index on a document type's table,
+its definition, whether it is unique or the primary key, its size, how many times it has been read, when
+it was last read, and how many writes have maintained it:
+
+```cs
+var diagnostics = (IDocumentStoreDiagnostics)store;
+var usage = await diagnostics.DescribeIndexUsageAsync(typeof(Order).FullName!);
+
+foreach (var index in usage!.Indexes)
+{
+    Console.WriteLine($"{index.Name}: {index.Scans} reads, {index.WritesSinceWindowStart} writes, {index.SizeBytes} bytes");
+}
+```
+
+The numbers are SQL Server's own: `sys.dm_db_index_usage_stats` for reads (seeks, scans and lookups) and
+writes, and `sys.dm_db_partition_stats` for size. They count from the last time the instance started,
+which `WindowStart` reports, so an index with many writes and no reads over a long window is one worth
+reconsidering. An index nothing has touched since then reports zero.
+
+A login that may not read those views (`VIEW DATABASE PERFORMANCE STATE`) still gets the list of indexes,
+with the numbers null and `Note` saying why. A type whose table hasn't been created yet reports no indexes
+and a note saying so, and a type Polecat doesn't know returns null. A sub-class reports its root's table.
+This reads only; it never creates the table.
+
 ## Projection Daemon Monitoring
 
 ### Extended Progression Tracking

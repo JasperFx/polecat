@@ -126,6 +126,56 @@ var events = await session2.Events.QueryByTagsAsync(query, TestContext.Current.C
 
 Events are always returned ordered by sequence number (global append order).
 
+### Reading Every Tag Back
+
+An event read from the store doesn't carry its tags unless you ask: `IEvent.Tags` is null. Ask, and every
+event carries **all** of its tags, not only the one that selected it:
+
+```cs
+var events = await session.Events.QueryByTagsAsync(query, includeTags: true);
+
+var page = await ((IEventStore)store).OpenReadOnlyEventStore().QueryEventsAsync(new EventQuery
+{
+    TagValues = { ["CourseId"] = courseId.Value.ToString() },
+    IncludeTags = true
+});
+```
+
+An event with no tags then has an empty list rather than null, so `Tags == null` always means "not asked
+for". The tags of a page are read in one extra query keyed on the page's sequences, and under conjoined
+tenancy each tag is matched to its event by tenant. A read that doesn't ask makes no extra query.
+
+### Listing a Tag's Values
+
+`IEventDatabase.FetchTagValuesAsync` lists the values one tag type has, each with the number of live events
+carrying it and the first and last of their sequences, paged by value:
+
+```cs
+var database = (await ((IEventStore)store).AllDatabases()).Single();
+
+var page = await database.FetchTagValuesAsync(new TagValueQuery("CourseId") { PageSize = 100 });
+while (true)
+{
+    foreach (var value in page.Values)
+    {
+        Console.WriteLine($"{value.Value}: {value.EventCount} events, {value.FirstSequence}..{value.LastSequence}");
+    }
+
+    if (page.NextAfter == null) break;
+    page = await database.FetchTagValuesAsync(new TagValueQuery("CourseId") { After = page.NextAfter });
+}
+```
+
+- The tag is named by its CLR type name or its table suffix, in any case. An unknown name throws
+  `ArgumentException`.
+- Paging is a keyset on the value (`After` is exclusive), so a page of a string tag is a range read of the
+  tag table's primary key, never an offset. A `Guid` tag is ordered by its lowercase string form, and a
+  numeric tag as a number.
+- `Prefix` narrows to values starting with it, case-insensitively.
+- `TenantId` narrows to one tenant under conjoined tenancy; without it every tenant's events are counted
+  together under one row per value.
+- Events in archived streams are not counted, and a value only archived events carry is not listed.
+
 ### Tag Predicates in LINQ (`HasTag`)
 
 Tag predicates can also compose directly into a LINQ `Where()` over an event query, alongside ordinary event predicates (timestamp, event type, stream). Use the `IEvent.HasTag<TTag>(value)` marker method:
@@ -317,8 +367,30 @@ A session can establish more than one consistency boundary. If **several** of th
 same `SaveChangesAsync()`, Polecat throws an `AggregateException` carrying one
 `DcbConcurrencyException` per violated boundary rather than a single exception. A session with one
 boundary -- the common case, and what the sample above shows -- always throws the
-`DcbConcurrencyException` directly.
+`DcbConcurrencyException` directly, however many of its tags moved.
 :::
+
+### Where the boundary moved
+
+A `DcbConcurrencyException` also says where the boundary moved, so a retry policy or a dead-letter
+reader can tell what happened without reading the event store:
+
+| Member | |
+| :--- | :--- |
+| `ConflictingSequence` | The first event appended after `LastSeenSequence` that the boundary's query matches |
+| `ConflictingEventType` | That event's type name |
+| `ConflictingTags` | The tags **from the query** that any conflicting event carries. For a boundary over a student OR a course, it tells you whether the course moved, the student, or both |
+
+The message carries the same facts, because a dead letter keeps only the exception's type and message:
+
+```text
+DCB consistency violation: an event matching CourseId=7f3c... (student_enrolled, sequence 1042) was appended after sequence 1038
+```
+
+Polecat reads these only when a save has lost, inside the transaction that lost, so a save that succeeds
+pays nothing for them. A boundary whose query has more than 200 conditions reports `ConflictingSequence`
+and `ConflictingEventType` and leaves `ConflictingTags` empty. Before Polecat 6.0 the members were null,
+and a boundary that lost on two of its tags threw an `AggregateException` of two exceptions.
 
 ## Checking Event Existence
 

@@ -7,7 +7,7 @@ Fisher 2 and Wolverine 7.
 
 - **Targets `net10.0` and `net11.0`.** `net9.0` is dropped. The `net11.0` build is compiled with runtime-async and
   uses the .NET 11 GA packages.
-- **Dependencies:** JasperFx 3.19.0, Weasel 10.0.0, `Microsoft.Data.SqlClient` 7.1.2, and EF Core 10 or 11 by framework
+- **Dependencies:** JasperFx 3.20.0, Weasel 10.0.0, `Microsoft.Data.SqlClient` 7.1.2, and EF Core 10 or 11 by framework
   for `Polecat.EntityFrameworkCore`.
 - **Defaults follow Marten 10**: extended progression tracking, inline projection side effects (with a startup
   warning for each inline projection that has them), parking, late-event recovery, the event append counter and
@@ -34,7 +34,13 @@ Fisher 2 and Wolverine 7.
 - **Composite projections can keep the members that didn't change** across a version bump, so a change to one
   member no longer rebuilds the others. See
   [keeping members that didn't change](/events/projections/composite#keeping-members-that-didn-t-change).
-- **DCB:** a check no longer bumps the tags it read, and a conflict honours the event types the query selects.
+- **DCB:** a check no longer bumps the tags it read, and a conflict honours the event types the query selects. A
+  `DcbConcurrencyException` names where the boundary moved (`ConflictingSequence`, `ConflictingEventType`,
+  `ConflictingTags`), events read back can carry all their tags (`EventQuery.IncludeTags`,
+  `QueryByTagsAsync(query, includeTags: true)`), and `IEventDatabase.FetchTagValuesAsync` lists a tag's values,
+  paged. See [DCB](/events/dcb#where-the-boundary-moved).
+- **Index usage:** `IDocumentStoreDiagnostics.DescribeIndexUsageAsync` reports each index's reads, writes, size
+  and last use from SQL Server's own counters. See [index usage](/diagnostics#index-usage).
 - **Natural keys at parity with Marten 10:** mapped keys (`[MappedNaturalKey<T>]`) that make an `Async` read model
   fetchable by key, nullable keys, one round trip per fetch, fetches by key in a batched query, `FetchForWriting` by
   key with an expected version, and `FetchManyForWriting` by key. A few behaviours change on the way: see
@@ -72,7 +78,7 @@ The foundation pins move in lockstep, so a consuming project has to move with th
 
 | Package | 5.50.0 | 6.0 |
 |---|---|---|
-| `JasperFx`, `JasperFx.Events` | 2.102 | 3.19.0 |
+| `JasperFx`, `JasperFx.Events` | 2.102 | 3.20.0 |
 | `Weasel.SqlServer`, `Weasel.Storage`, `Weasel.EntityFrameworkCore` | 9.50.0 | 10.0.0 |
 | `Microsoft.Data.SqlClient` | 7.0.0 | 7.1.2 |
 | `Microsoft.Extensions.*` (net11.0) | n/a | 11.0.0 |
@@ -646,6 +652,29 @@ There is no schema change. The per-event-type versions are rows in the existing 
 `{tag suffix}:{event type name}`. That key has to fit the 250-character `tag_table` column, and an append
 whose key wouldn't is refused with a message saying so. The table grows by about one row per (tag value,
 event type) pair ever appended; see the [DCB docs](/events/dcb#conflict-scope-event-types-count).
+
+## Upgrading to 6.0: a lost DCB boundary is one exception that says where it moved
+
+When a save loses a DCB boundary, the `DcbConcurrencyException` now carries `ConflictingSequence`,
+`ConflictingEventType` and `ConflictingTags` (JasperFx 3.20, [#1165](https://github.com/JasperFx/polecat/issues/1165)),
+and its message names them:
+
+```text
+DCB consistency violation: an event matching CourseId=7f3c... (student_enrolled, sequence 1042) was appended after sequence 1038
+```
+
+Two things change for code that catches it:
+
+- **A boundary that lost on several of its tags throws one exception.** Polecat used to throw one
+  `DcbConcurrencyException` per tag row that moved, so a boundary over a student OR a course whose student
+  and course had both moved threw an `AggregateException` of two exceptions for one boundary. It now throws
+  a single `DcbConcurrencyException` naming both tags in `ConflictingTags`. An `AggregateException` still
+  means several *boundaries* lost in one save.
+- **The message text changed** from "new events matching the tag query were appended after sequence N" to
+  the form above. Code that matched on the old text should use the properties instead.
+
+The details are read only on the failure path, inside the transaction that lost, so a successful save costs
+nothing more. See [where the boundary moved](/events/dcb#where-the-boundary-moved).
 
 ## Upgrading to 6.0: Aspire and the `SqlConnection` in DI
 
