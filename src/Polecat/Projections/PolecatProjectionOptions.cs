@@ -283,6 +283,69 @@ public class PolecatProjectionOptions
     }
 
     /// <summary>
+    ///     #1153 (marten#6186): <c>SubscribeFromPriorVersionMark()</c> starts a new projection version where the prior
+    ///     version left off, on the understanding that a backfill of the same name applies the events up to that mark.
+    ///     Polecat runs no projection backfills (polecat#1055, <c>BackfillCompliance</c> is excused), and a new
+    ///     <c>Version</c> of a single-stream or multi-stream projection writes to a new, empty table (#1089), so every
+    ///     document it built would be missing its history. Refuse that at startup rather than build those documents
+    ///     silently. Event projections, version 1 and inline projections are left alone.
+    /// </summary>
+    internal void AssertNoPriorVersionMarkOnVersionedAggregates()
+    {
+        var messages = new List<string>();
+
+        foreach (var aggregate in All.OfType<IAggregateProjection>())
+        {
+            if (aggregate.Lifecycle != ProjectionLifecycle.Async || aggregate.Version <= 1) continue;
+            if (!aggregate.Options.StartsFromPriorVersionMark) continue;
+
+            messages.Add(priorVersionMarkMessage(
+                $"Aggregate projection for {aggregate.AggregateType.FullNameInCode()}", aggregate.Version));
+        }
+
+        foreach (var composite in All.OfType<CompositeProjection<IDocumentSession, IQuerySession>>())
+        {
+            if (composite.Version <= 1 || !composite.Options.StartsFromPriorVersionMark) continue;
+
+            // A member normally carries the composite's version, so every aggregate member writes to a new table. With
+            // KeepUnchangedMembers (#1147) a member keeps its own version, and one still at version 1 keeps its table
+            // and its progress, so only the members above version 1 can be the new, empty ones.
+            var aggregates = aggregatesIn(composite)
+                .Where(x => x.Version > 1)
+                .Select(x => x.AggregateType.FullNameInCode())
+                .Distinct()
+                .ToArray();
+            if (aggregates.Length == 0) continue;
+
+            messages.Add(priorVersionMarkMessage(
+                $"Composite projection '{composite.Name}', which projects {string.Join(", ", aggregates)},",
+                composite.Version));
+        }
+
+        if (messages.Count > 0)
+        {
+            throw new InvalidProjectionException(messages.ToArray());
+        }
+    }
+
+    private static string priorVersionMarkMessage(string subject, uint version) =>
+        $"{subject} is at Version {version} and calls Options.SubscribeFromPriorVersionMark(). A new version of an aggregate projection writes its documents to a new, empty table, and Polecat does not run projection backfills (https://github.com/JasperFx/polecat/issues/1055), so the events before the prior version's mark would never be applied and every document would be built without its history. Remove SubscribeFromPriorVersionMark() to let the new version catch up over the whole event history, or rebuild it.";
+
+    private static IEnumerable<IAggregateProjection> aggregatesIn(
+        CompositeProjection<IDocumentSession, IQuerySession> composite)
+    {
+        foreach (var member in composite.AllProjections())
+        {
+            if (member is IAggregateProjection aggregate) yield return aggregate;
+
+            if (member is CompositeProjection<IDocumentSession, IQuerySession> nested)
+            {
+                foreach (var inner in aggregatesIn(nested)) yield return inner;
+            }
+        }
+    }
+
+    /// <summary>
     /// Find a registered natural key definition for the given aggregate type, if any.
     /// </summary>
     public NaturalKeyDefinition? FindNaturalKeyDefinition(Type aggregateType)

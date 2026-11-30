@@ -113,6 +113,9 @@ public partial class DocumentStore : IDocumentStore
         // #1131 (marten#6150): a natural key of the stream identity's own type can't be fetched by
         options.Projections.AssertNaturalKeysAreNotStreamIdentities();
 
+        // #1153 (marten#6186): a version-bumped aggregate started from the prior version's mark would have no history
+        options.Projections.AssertNoPriorVersionMarkOnVersionedAggregates();
+
         // #1134 (marten#6144): name each Inline projection whose RaiseSideEffects() now runs inside every save
         options.EventGraph.WarnAboutInlineSideEffects(options.DotNetLogger
                                                       ?? options.LogFactory?.CreateLogger(typeof(DocumentStore))
