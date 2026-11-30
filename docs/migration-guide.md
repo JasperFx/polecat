@@ -106,15 +106,25 @@ tag type with its old table suffix before upgrading ([details](https://shared-li
 Polecat's event type names never depended on the culture. Separately, `Evolve()` methods may now use bare
 `case Foo:` labels, and the source generator bundled in the Polecat package picks them up.
 
-## Upgrading to 6.0: JasperFx 3.12 checks natural keys at startup, and a failed composite rebuild throws
+## Upgrading to 6.0: JasperFx 3.12 and 3.13 check natural keys at startup, and a failed composite rebuild throws
 
-Two JasperFx 3.12 changes reach Polecat applications
-([details](https://shared-libs.jasperfx.net/migration-guide#key-changes-in-3-12-0)):
+These JasperFx 3.12 and 3.13 changes reach Polecat applications
+([3.12.0](https://shared-libs.jasperfx.net/migration-guide#key-changes-in-3-12-0),
+[3.13.0](https://shared-libs.jasperfx.net/migration-guide#key-changes-in-3-13-0)):
 
 - **A natural key has to be an `int`, `long` or `string`**, or a strong-typed id wrapping one of those
   ([jasperfx#1272](https://github.com/JasperFx/jasperfx/issues/1272)). Any other type, a `Guid` for example, now
   throws `InvalidProjectionException` when the projection is registered, naming the aggregate, the member and its
   type. Check your `[NaturalKey]` members before upgrading, because the store won't start with one of those.
+- **Natural key setups that used to fail silently are refused when the projection is registered**, with
+  `InvalidProjectionException`: two owned keys on one aggregate, two keys of one type, an owned key that no event sets,
+  a non-public `[NaturalKeySource]` method, two sources for one event that derive the key differently, an owned key on
+  an aggregate inside a composite projection, and a mapped key whose source isn't registered, owns no key or owns a key
+  of another type. An explicit `NaturalKeyFor()` mapping clears the source method refusals.
+- **The source generator bundled in the Polecat package reports more at build time.** `JFXEVT010` to `JFXEVT017` are
+  errors and cover the natural key rules above. `JFXEVT008` (an aggregate type a generated evolver can't name) and
+  `JFXEVT009` (a conventional handler such as `Apply` or `Create` that isn't public, so it is never called) are
+  warnings, which fail a build that treats warnings as errors.
 - **A composite projection rebuild that fails throws** ([jasperfx#1277](https://github.com/JasperFx/jasperfx/issues/1277)).
   It used to return normally with the shard paused or stopped, so the rebuild looked finished when it wasn't. It now
   throws the shard's failure, as a single-stream rebuild always has. A full rebuild never parks, so `Projections.RebuildErrors`
@@ -358,8 +368,8 @@ Marten 10 changes that Polecat has nothing to change for:
 
 - **Event skipping in projections and subscriptions.** Polecat has no event skipping.
 - **FetchForWriting metrics.** Polecat has no FetchForWriting metrics, only the append counter above.
-- **Strict stream identity enforcement.** Polecat's `pc_streams` is never partitioned, so its key stays `id`
-  (or `tenant_id, id`) and an archived stream's id can't be reused.
+- **Strict stream identity enforcement.** Archived-stream partitioning never partitions Polecat's `pc_streams`, so its
+  key stays `id` (or `tenant_id, id`) and an archived stream's id can't be reused.
 - **A sticky connection lifetime option.** Polecat never had one.
 
 ### Event and document metadata and tenant-leading indexes stay opt-in {#event-and-document-metadata-and-tenant-leading-indexes-stay-opt-in}
@@ -588,6 +598,13 @@ way Marten does ([#1089](https://github.com/JasperFx/polecat/issues/1089)):
 - **Schema effect.** The versioned tables are added by the next schema migration. The old `pc_doc_{type}` table is
   left where it is; drop it yourself once nothing reads it.
 - **Version 1 projections** see no change.
+- **`Options.SubscribeFromPriorVersionMark()` is refused above version 1.** It starts a new version where the prior one
+  left off and leaves the earlier events to a backfill, which Polecat doesn't run yet
+  ([#1055](https://github.com/JasperFx/polecat/issues/1055)), so the new, empty table would never get them. On an async
+  single stream or multi stream projection whose `Version` is above 1, or a composite at such a version whose aggregate
+  members are above version 1, the store throws `InvalidProjectionException` when it is built
+  ([#1153](https://github.com/JasperFx/polecat/issues/1153), as Marten 10 does). Leave the option off and let the new
+  version catch up over the whole event history.
 
 ## Upgrading to 6.0: DCB conflicts honour event types, and a check no longer bumps what it read
 
@@ -605,6 +622,11 @@ a save that should fail succeed.
   per (tag value, event type) as well as per tag value. Under it a condition naming event types (for example
   `AndEventsOfType<...>()`) conflicts only with appended events of those types. `DcbConflictScope.TagValue`
   is what 5.x did.
+
+`AssignTagWhere` now moves the version of the tag it assigns, creating its row if there isn't one, as archiving and
+un-archiving already did ([#1070](https://github.com/JasperFx/polecat/issues/1070), the port of
+[marten#6078](https://github.com/JasperFx/marten/issues/6078)). A boundary that read that tag before the assignment now
+fails its save with `DcbConcurrencyException`. An assignment that matches no event writes nothing.
 
 **The second change needs care in a rolling upgrade.** A 6.0 node checking per-event-type versions can't see
 tagged appends from a 5.x node, which doesn't maintain them, so a conflict between the two can be missed.
@@ -824,6 +846,31 @@ Server compares them, and new rows go in at the end of the clustered index inste
 Nothing to migrate. Existing ids stay as they are, and ids you assign yourself are never replaced. Don't read
 a timestamp out of these ids: they are not version 7 Guids.
 
+## Upgrading to 6.0: an event's stored timestamp comes from the application's clock
+
+`pc_events.timestamp` is now the timestamp the session put on the event when it was appended, the one inline
+projections and your own `IEvent` see, rather than SQL Server's `SYSDATETIMEOFFSET()`
+([#802](https://github.com/JasperFx/polecat/issues/802)). In 5.x the two differed, so a document projected inline and
+the same document rebuilt from `FetchStream` could disagree on a timestamp. The trade is that event times now come from
+each node's clock, so clock skew between nodes shows up in them. `pc_streams.timestamp` is unchanged. Nothing to
+migrate.
+
+## Upgrading to 6.0: a non-public aggregate constructor runs
+
+When the source-generated evolver creates an aggregate whose only parameterless constructor is `private`, `protected`
+or `internal`, it now calls that constructor through a generated `[UnsafeAccessor]`
+([jasperfx#1188](https://github.com/JasperFx/jasperfx/issues/1188), JasperFx 3.3.0), which is trim and AOT safe. The
+generator bundled with Polecat 5 created such an aggregate with `RuntimeHelpers.GetUninitializedObject`, so neither the
+constructor body nor any field or property initializer ran. Check two things:
+
+- **A non-public parameterless constructor with side effects now runs**, for every aggregate the evolver creates,
+  including on every live aggregation and every projection rebuild.
+- **Initializers set state before the first `Apply`.** A property initializer such as `Status = Status.Draft` is now
+  in place when the first event is applied. An `Apply` that initializes a list with `??=` keeps working.
+
+A type with no parameterless constructor at all, such as a record with a primary constructor, is still created
+without running one.
+
 ## Upgrading to 6.0: a daemon batch only moves the progression it started from
 
 An async daemon batch now updates its shard's row in `pc_event_progression` only while the row still holds the
@@ -851,7 +898,9 @@ not processed the events it would delete, including one that has never run. Noth
 they caught up. A single stream projection of the compacted type is not checked, since it reads the `Compacted<T>`
 snapshot. In 5.x those events were deleted anyway, and a multi-stream projection or a subscription that was behind
 never saw them ([#1086](https://github.com/JasperFx/polecat/issues/1086), marten#6050,
-[compacting](/events/archiving#compacting-a-stream)).
+[compacting](/events/archiving#compacting-a-stream)). With late-event detection on, which is the 6.0 default, it also
+throws while a high water skip that late-event recovery hasn't closed yet has a gap holding one of the events it would
+delete, and the message says when recovery closes it ([#1099](https://github.com/JasperFx/polecat/issues/1099)).
 
 ## Upgrading to 6.0: a snapshot without its stream throws `SnapshotWithoutStreamException`
 
@@ -923,8 +972,7 @@ Turning it on for an existing store is a normal schema migration: each column is
 foreign keys between `pc_events`, the natural key tables and `pc_streams`, and between documents. Both sides
 of a foreign key change in the same migration ([weasel#870](https://github.com/JasperFx/weasel/issues/870)).
 A store with managed tenant partitioning also widens the `pc_tenant_partitions` registry, and its tenants keep
-their partitions ([polecat#1042](https://github.com/JasperFx/polecat/issues/1042)). Coming from 5.x, that same migration also moves `pc_events` onto the archived-stream partitions, which are
-on by default in 6.0 (see above).
+their partitions ([polecat#1042](https://github.com/JasperFx/polecat/issues/1042)).
 
 **It rewrites every row of every table it touches**, and rebuilds the clustered key of each. On a small store
 `ApplyAllDatabaseChangesOnStartup()` or first use will do. On a large one, export the migration and run it in
@@ -942,7 +990,7 @@ Two things to know:
 - **Full-text token tables are left as they are.** Polecat never alters an existing token table (#877), so
   its `doc_id` and `tenant_id` stay `varchar`. If you use `FullTextIndex` with string ids or tenant ids outside
   the code page, drop the `pc_ft_*` token table after migrating, and Polecat creates and fills it again the
-next time the document type is used.
+  next time the document type is used.
 
 ## Upgrading to 6.0: an identity-map session refuses a second instance of a mapped document
 
