@@ -714,7 +714,7 @@ public partial class DocumentStore : IEventStore<IDocumentSession, IQuerySession
         PolecatDatabase db;
         if (tenantIdOrDatabaseIdentifier != null && Options.Tenancy is not DefaultTenancy)
         {
-            db = Options.Tenancy!.GetDatabase(tenantIdOrDatabaseIdentifier);
+            db = await findDaemonDatabaseAsync(Options.Tenancy!, tenantIdOrDatabaseIdentifier).ConfigureAwait(false);
         }
         else
         {
@@ -722,6 +722,34 @@ public partial class DocumentStore : IEventStore<IDocumentSession, IQuerySession
         }
 
         return await buildProjectionDaemonAsync(db, logger);
+    }
+
+    /// <summary>
+    ///     The database a daemon is built for: <paramref name="tenantIdOrDatabaseIdentifier" /> as a tenant id first,
+    ///     then as a database's <see cref="PolecatDatabase.Identifier" />.
+    /// </summary>
+    /// <remarks>
+    ///     #1152: JasperFx's <c>projections</c> command resolves <c>--tenant</c> to the database that holds the tenant,
+    ///     and hands this method that database's identifier, <c>Polecat_{tenantId}</c>, not the tenant id. Read only as a
+    ///     tenant id, it named a tenant that does not exist, so <c>projections rebuild -t {tenant}</c> and
+    ///     <c>projections run -t {tenant}</c> failed on every database-per-tenant store. Marten's
+    ///     <c>FindOrCreateDatabase</c> takes either, which is what the parameter's name promises.
+    ///     <para>
+    ///     Neither lookup registers or provisions anything. A value that is neither still goes to
+    ///     <see cref="ITenancy.GetDatabase" />, which refuses it as it always has.
+    ///     </para>
+    /// </remarks>
+    private static async ValueTask<PolecatDatabase> findDaemonDatabaseAsync(ITenancy tenancy,
+        string tenantIdOrDatabaseIdentifier)
+    {
+        var byTenant = await tenancy.FindDatabaseAsync(tenantIdOrDatabaseIdentifier).ConfigureAwait(false);
+        if (byTenant != null) return byTenant;
+
+        var databases = await tenancy.BuildDatabasesAsync().ConfigureAwait(false);
+        var byIdentifier = databases.FirstOrDefault(x =>
+            string.Equals(x.Identifier, tenantIdOrDatabaseIdentifier, StringComparison.OrdinalIgnoreCase));
+
+        return byIdentifier ?? tenancy.GetDatabase(tenantIdOrDatabaseIdentifier);
     }
 
     private async ValueTask<IProjectionDaemon> buildProjectionDaemonAsync(PolecatDatabase db, ILogger logger)
