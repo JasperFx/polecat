@@ -653,6 +653,26 @@ There is no schema change. The per-event-type versions are rows in the existing 
 whose key wouldn't is refused with a message saying so. The table grows by about one row per (tag value,
 event type) pair ever appended; see the [DCB docs](/events/dcb#conflict-scope-event-types-count).
 
+## Upgrading to 6.0: storage for rebuilding a projection by identity
+
+Polecat 6.0 adds two tables and two columns to the event store's schema
+([#1167](https://github.com/JasperFx/polecat/issues/1167)). They are the storage for a rebuild that works one
+stream at a time and can resume after a crash (jasperfx#1321). They ship with the major so that the schema
+change doesn't arrive in a minor. **Nothing writes them yet**; the rebuild that uses them comes in a later
+release.
+
+- `pc_rebuild_plan`: one row per shard (and tenant) being rebuilt, keyed by `(shard_name, tenant_id)`.
+- `pc_rebuild_queue`: the streams still to rebuild, keyed by `(shard_name, tenant_id, ordinal)`.
+- `pc_event_progression` gains `mode` (`varchar(20)`, default `'none'`) and `rebuild_threshold` (`bigint`,
+  default `0`), as Marten's `mt_event_progression` has.
+
+They're created whatever the configuration, `RestoreV5Defaults()` included, and are empty on a store that
+never rebuilds by identity. The usual schema migration adds them to an existing database: the new columns
+are `NOT NULL` with a default, so the progression rows you already have read `'none'` and `0`. Under
+`AutoCreate.None`, apply the schema change (`ApplyAllConfiguredChangesToDatabaseAsync()` or the script from
+`db-patch`) before starting 6.0. The shape matches Marten 10's `mt_rebuild_plan` / `mt_rebuild_queue` and
+Fisher 2's.
+
 ## Upgrading to 6.0: a lost DCB boundary is one exception that says where it moved
 
 When a save loses a DCB boundary, the `DcbConcurrencyException` now carries `ConflictingSequence`,
