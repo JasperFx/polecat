@@ -1606,13 +1606,13 @@
              target runs first shipped in 1.0.0-rc.3. From 1.0.0-rc.2 Bobcat references no JasperFx at all
              (bobcat#744, docs/compatibility.md), so it puts no JasperFx floor into the build
              project's restore and build/build.csproj no longer references JasperFx to lift one. -->
-        <PackageVersion Include="Bobcat.Supervisor" Version="1.0.0" />
+        <PackageVersion Include="Bobcat.Supervisor" Version="1.2.8" />
         <!-- #808: Polecat.Specs, the Bobcat specifications for union support (net11.0). CritterStackSpec
              ships in WolverineFx.Bobcat from Bobcat 1.0.0-rc.2, so the specs project (and only it) takes
              WolverineFx transitively. 7.0.0-alpha.2 is the first WolverineFx.Bobcat on JasperFx 3.x. -->
-        <PackageVersion Include="Bobcat" Version="1.0.3" />
-        <PackageVersion Include="Bobcat.Xunit" Version="1.0.3" />
-        <PackageVersion Include="Bobcat.Generators" Version="1.0.3" />
+        <PackageVersion Include="Bobcat" Version="1.2.8" />
+        <PackageVersion Include="Bobcat.Xunit" Version="1.2.8" />
+        <PackageVersion Include="Bobcat.Generators" Version="1.2.8" />
         <PackageVersion Include="WolverineFx.Bobcat" Version="7.0.0-alpha.2" />
     </ItemGroup>
 
