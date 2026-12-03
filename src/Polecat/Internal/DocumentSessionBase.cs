@@ -1035,7 +1035,11 @@ internal abstract class DocumentSessionBase : QuerySession, IDocumentSession
             // Process document operations using BatchBuilder/SqlBatch. gh-515: the DCB boundary check is
             // no longer an operation in this list — it is held on the session and run as its own phase
             // above — so there is nothing to filter out here any more.
-            var remainingOps = _workTracker.Operations.ToList();
+            //
+            // #1172: in lock order, so two sessions writing neighbouring ids into one table cannot each
+            // hold a key-range lock the other needs. See DocumentWriteLockOrder for what it will not move.
+            var remainingOps = Operations.DocumentWriteLockOrder.Arrange(_workTracker.Operations,
+                type => _providers.GetProvider(type).Mapping);
             if (remainingOps.Count > 0)
             {
                 await using var batch = new SqlBatch();
