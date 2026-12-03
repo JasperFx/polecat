@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using JasperFx.Events;
 using Polecat.Internal;
+using Polecat.Linq.SqlGeneration;
 using Polecat.Serialization;
 using System.Linq.Expressions;
 using System.Text.Json;
@@ -41,8 +42,8 @@ internal class PatchExpression<T> : IPatchExpression<T>
             builder.AppendParameter(id);
             if (mapping.TenancyStyle == TenancyStyle.Conjoined) // #234
             {
-                builder.Append(" AND tenant_id = ");
-                builder.AppendParameter(tenantId);
+                builder.Append(" AND ");
+                new TenantFilter(tenantId, mapping.UnicodeKeys).Apply(builder);
             }
         });
         session.WorkTracker.Add(operation);
@@ -65,8 +66,7 @@ internal class PatchExpression<T> : IPatchExpression<T>
         {
             if (mapping.TenancyStyle == TenancyStyle.Conjoined) // #234
             {
-                builder.Append("tenant_id = ");
-                builder.AppendParameter(session.TenantId);
+                new TenantFilter(session.TenantId, mapping.UnicodeKeys).Apply(builder);
                 builder.Append(" AND ");
             }
 
@@ -75,8 +75,7 @@ internal class PatchExpression<T> : IPatchExpression<T>
         {
             if (mapping.TenancyStyle == TenancyStyle.Conjoined)
             {
-                builder.Append("tenant_id = ");
-                builder.AppendParameter(session.TenantId);
+                new TenantFilter(session.TenantId, mapping.UnicodeKeys).Apply(builder);
                 builder.Append(" AND ");
             }
         });
