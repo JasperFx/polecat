@@ -69,7 +69,7 @@ internal static class ImplicitFilters
         {
             yield return tenancy?.TenantIds is { } tenantIds
                 ? new TenantInFilter(tenantIds, Column("tenant_id"))
-                : new ComparisonFilter(Column("tenant_id"), "=", tenantId);
+                : new TenantFilter(tenantId, Column("tenant_id"));
         }
 
         if (mapping.DeleteStyle == DeleteStyle.SoftDelete && operators is not { IsMaybeDeleted: true })

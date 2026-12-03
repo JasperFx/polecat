@@ -88,6 +88,21 @@ internal class StreamStateLinqQueryProvider : IPolecatAsyncQueryProvider,
 
     public async Task<TResult> ExecuteAsync<TResult>(Expression expression, CancellationToken token)
     {
+        var parser = Parse(expression);
+
+        await using var batch = new SqlBatch();
+        var builder = new BatchBuilder(batch);
+        parser.Statement.Apply(builder);
+        builder.Compile();
+
+        await using var reader = (await _session.ExecuteReaderAsync(batch, token).ConfigureAwait(false));
+
+        return await HandleResultAsync<TResult>(reader, parser, token).ConfigureAwait(false);
+    }
+
+    /// <summary>The parsed query, with the statement <see cref="ExecuteAsync{TResult}" /> runs.</summary>
+    internal LinqQueryParser Parse(Expression expression)
+    {
         // gh-558: the streams table has no is_deleted column either. An archived stream is a
         // different thing from a soft-deleted document and is not what these operators name.
         var parser = new LinqQueryParser(_memberFactory, _events.StreamsTableName,
@@ -110,7 +125,7 @@ internal class StreamStateLinqQueryProvider : IPolecatAsyncQueryProvider,
             else if (!_allTenants)
             {
                 parser.Statement.Wheres.Add(
-                    new ComparisonFilter("tenant_id", "=", _tenantId ?? _session.TenantId));
+                    new TenantFilter(_tenantId ?? _session.TenantId));
             }
         }
 
@@ -133,14 +148,7 @@ internal class StreamStateLinqQueryProvider : IPolecatAsyncQueryProvider,
             parser.Statement.SelectColumns = PcStreamsRowReader.SelectColumns;
         }
 
-        await using var batch = new SqlBatch();
-        var builder = new BatchBuilder(batch);
-        parser.Statement.Apply(builder);
-        builder.Compile();
-
-        await using var reader = await _session.ExecuteReaderAsync(batch, token);
-
-        return await HandleResultAsync<TResult>(reader, parser, token);
+        return parser;
     }
 
     private async Task<TResult> HandleResultAsync<TResult>(
