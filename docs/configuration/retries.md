@@ -145,6 +145,24 @@ work from its inputs. Under Wolverine a message retry does exactly that.
 A lock timeout (1222) is not on this list. The statement failed, the transaction and every lock it holds
 are still there, and the session carries on.
 
+### Concurrent saves of many new documents
+
+Storing a document that does not exist yet locks the gap its id falls into, up to the next id in the
+table, until the save commits. Two sessions that each save a batch of new documents with neighbouring
+ids, such as `"{traceId}:{spanId}"`, used to deadlock routinely, because each wrote its batch in the
+order it was queued and so took those gaps in a different order from the other.
+
+Polecat now sends the writes in each run of consecutive writes to one table in id order, so concurrent
+saves take their locks in the same order (polecat#1172). It leaves a table alone when queue order can
+matter, which is when the table has a unique index or a foreign key to itself. It never moves a write
+past a write to another table or past any other operation, and writes to the same id keep the order they
+were queued in. The unit of work, and so `IChangeSet` and every listener, still sees the queued order.
+
+That makes these deadlocks far less frequent (in Polecat's own measurement, from most such saves to a
+few percent of them), but it cannot rule them out. While a save runs, another session's uncommitted
+insert can become the next id after one of its keys, so the order the locks are taken in can still differ.
+Treat 1205 on these saves as retryable, as a Wolverine message retry already does.
+
 ## When a failed save rolls the transaction back
 
 A save that fails on the client, with a `ConcurrencyException`, a cancelled token or an exception from a
