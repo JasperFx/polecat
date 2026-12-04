@@ -180,7 +180,7 @@ internal sealed class PolecatStorageRules<TDoc, TId> : IClosedShapeStorageRules<
         // #234: single-tenant tables have no tenant_id column to filter on.
         if (IsConjoined)
         {
-            filters.Add(new TenantFilter(session.TenantId, _mapping.UnicodeKeys));
+            filters.Add(new Polecat.Linq.SqlGeneration.TenantFilter(session.TenantId, "d.tenant_id", _mapping.UnicodeKeys));
         }
 
         if (IsSoftDeleted)
