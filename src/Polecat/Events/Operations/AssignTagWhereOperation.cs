@@ -77,11 +77,11 @@ internal class AssignTagWhereOperation : Polecat.Internal.IStorageOperation, Wea
         if (_useArchivedPartitioning) builder.Append(", is_archived");
 
         builder.Append(") SELECT ");
-        builder.AppendParameter(_value);
+        AppendValue(builder);
         if (_isConjoined)
         {
             builder.Append(", ");
-            builder.AppendParameter(_tenantId);
+            AppendTenant(builder);
         }
 
         builder.Append(", e.seq_id");
@@ -94,18 +94,18 @@ internal class AssignTagWhereOperation : Polecat.Internal.IStorageOperation, Wea
         if (_isConjoined)
         {
             builder.Append(" AND e.tenant_id = ");
-            builder.AppendParameter(_tenantId, Polecat.Storage.KeyColumns.DbType(_unicode));
+            AppendTenant(builder);
         }
 
         // is_archived is deliberately left out of this check even though it is in the tag table's key.
         // The flag on a tag row goes stale when its stream is archived, so matching on it would write a
         // second row for an event that already carries the tag.
         builder.Append($" AND NOT EXISTS (SELECT 1 FROM {tagTable} x WHERE x.value = ");
-        builder.AppendParameter(_value);
+        AppendValue(builder);
         if (_isConjoined)
         {
             builder.Append(" AND x.tenant_id = ");
-            builder.AppendParameter(_tenantId);
+            AppendTenant(builder);
         }
 
         builder.Append(" AND x.seq_id = e.seq_id);");
@@ -114,6 +114,24 @@ internal class AssignTagWhereOperation : Polecat.Internal.IStorageOperation, Wea
         Polecat.Events.Dcb.StreamTagVersionBump.WriteAssignedSql(builder, _events, _registration,
             TagValueStringifier.Stringify(_value), _tenantId, _whereFragment, _isConjoined);
     }
+
+    // #363: a string tag value and the tenant id are bound as the key column type, as the DCB tag queries bind
+    // them. Inferred, both were nvarchar against varchar, and the NOT EXISTS probe on x.value -- the leading
+    // column of the tag table's primary key -- converted the column instead of seeking.
+    private void AppendValue(ICommandBuilder builder)
+    {
+        if (_value is string text)
+        {
+            Polecat.Events.Dcb.TagConditionSql.AppendKey(builder, text, _unicode);
+        }
+        else
+        {
+            builder.AppendParameter(_value);
+        }
+    }
+
+    private void AppendTenant(ICommandBuilder builder)
+        => Polecat.Events.Dcb.TagConditionSql.AppendKey(builder, _tenantId, _unicode);
 
     public Task PostprocessAsync(DbDataReader reader, IList<Exception> exceptions, CancellationToken token)
         => Task.CompletedTask;

@@ -46,6 +46,31 @@ public class implicit_tenant_filter_binding_tests : OneOffConfigurationsContext
         parameter.Size.ShouldBe(size);
     }
 
+    /// <summary>
+    ///     The closed-shape storages' filter goes through Weasel's dialect-neutral fragment, and used to be a
+    ///     second TenantFilter that typed the parameter but left its size to the value, one plan per tenant id
+    ///     length.
+    /// </summary>
+    [Fact]
+    public async Task the_closed_shape_storage_filter_binds_the_tenant_as_the_key_column_type()
+    {
+        await using var session = theStore.LightweightSession(Tenant);
+        var storage = (Weasel.Storage.IDocumentStorage<StringDoc>)((Weasel.Storage.IStorageSession)session)
+            .StorageFor<StringDoc>();
+
+        var filter = storage.FilterDocuments(new Polecat.Storage.ClosedShape.HardCodedFilter("1 = 1"),
+            (Weasel.Storage.IStorageSession)session);
+
+        var (sql, parameters) = Render(b => filter.Apply(b));
+
+        sql.ShouldContain("d.tenant_id = @");
+
+        var parameter = parameters.ShouldHaveSingleItem();
+        parameter.Value.ShouldBe(Tenant);
+        parameter.SqlDbType.ShouldBe(SqlDbType.VarChar);
+        parameter.Size.ShouldBe(8000);
+    }
+
     [Fact]
     public async Task a_document_query_seeks_the_session_tenant()
     {
