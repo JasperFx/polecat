@@ -60,6 +60,9 @@
     <ItemGroup>
         <ProjectReference Include="..\Polecat.TestUtils\Polecat.TestUtils.csproj" />
         <ProjectReference Include="..\Polecat\Polecat.csproj" />
+        <!-- #1196: PolecatComplianceFixture builds the projection-lag health check registration through
+             AddPolecatAsyncDaemonHealthCheck itself, for ProjectionLagHealthCheckCompliance. -->
+        <ProjectReference Include="..\Polecat.AspNetCore\Polecat.AspNetCore.csproj" />
         <PackageReference Include="JasperFx.Events.SourceGenerator" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     </ItemGroup>
 
