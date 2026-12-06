@@ -582,6 +582,8 @@ public class StoreOptions
     ///       <item><see cref="EventStoreOptions.EnableExtendedProgressionTracking" /> &rarr; <c>false</c>. The
     ///       extended <c>pc_event_progression</c> columns stay in the schema; the daemon stops writing them</item>
     ///       <item><see cref="EventStoreOptions.EnableParkedIdentities" /> &rarr; <c>false</c></item>
+    ///       <item><see cref="EventStoreOptions.AutoDiscoverTagTypes" /> &rarr; <c>false</c>. A tag type you
+    ///       register yourself still gets its tag table</item>
     ///       <item><c>Projections.Errors.ApplyErrors</c> and <c>Projections.Errors.SerializationErrors</c> &rarr;
     ///       <c>Skip</c> (Polecat 6 parks the failing identity, or pauses where it can't park)</item>
     ///       <item>
@@ -617,6 +619,9 @@ public class StoreOptions
         Events.EnableExtendedProgressionTracking = false;
 
         Events.EnableParkedIdentities = false;
+
+        Events.AutoDiscoverTagTypes = false;
+
         Projections.Errors.SkipApplyErrors = true;
         Projections.Errors.SkipSerializationErrors = true;
 
@@ -1560,6 +1565,27 @@ public class EventStoreOptions : IEventStoreInstrumentation
     /// </summary>
     public Polecat.Events.DcbConflictScope DcbConflictScope { get; set; } =
         Polecat.Events.DcbConflictScope.TagValueAndEventType;
+
+    /// <summary>
+    ///     Whether the strong-typed identifier of each aggregate projection is registered as a Dynamic Consistency
+    ///     Boundary (DCB) tag type when the store is built, so a projection keyed by, say, <c>TicketId</c> can be
+    ///     queried by that tag with no <see cref="RegisterTagType{TTag}()" /> call. Primitive identities
+    ///     (<see cref="Guid" />, <see cref="string" />, <see cref="int" />, <see cref="long" />, <see cref="short" />)
+    ///     are never tags, and an explicit registration wins over a discovered one. On by default since Polecat 6,
+    ///     as in Marten. <see cref="StoreOptions.RestoreV5Defaults" /> turns it off.
+    /// </summary>
+    /// <remarks>
+    ///     #1183 (jasperfx#1349). A discovered tag type is a schema change like a registered one: it gets its
+    ///     <c>pc_event_tag_{suffix}</c> table, and the first tag type also brings the DCB tag version table and its
+    ///     sequence. Turn this off if you use strong-typed identifiers but not DCB. An identity that can't be
+    ///     registered (under Native AOT, or with its members trimmed away) is logged as a warning naming the
+    ///     <c>RegisterTagType&lt;TTag, TInner&gt;</c> line that replaces discovery, and never stops the store.
+    /// </remarks>
+    public bool AutoDiscoverTagTypes
+    {
+        get => EventGraph!.AutoDiscoverTagTypes;
+        set => EventGraph!.AutoDiscoverTagTypes = value;
+    }
 
     /// <summary>
     ///     Register a tag type for Dynamic Consistency Boundary (DCB) support.

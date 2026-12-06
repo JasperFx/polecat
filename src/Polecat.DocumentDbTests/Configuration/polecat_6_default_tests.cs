@@ -72,6 +72,9 @@ public class polecat_6_default_tests
         options.Events.EnableProjectionFloors.ShouldBeTrue();
         options.Events.EnableParkedIdentities.ShouldBeTrue();
         options.Events.EnableExtendedProgressionTracking.ShouldBeTrue();
+
+        // #1183 (jasperfx#1349): as in Marten
+        options.Events.AutoDiscoverTagTypes.ShouldBeTrue();
     }
 
     [Fact]
@@ -131,6 +134,7 @@ public class polecat_6_default_tests
         options.Events.EnableProjectionFloors.ShouldBeFalse();
         options.Events.EnableParkedIdentities.ShouldBeFalse();
         options.Events.EnableExtendedProgressionTracking.ShouldBeFalse();
+        options.Events.AutoDiscoverTagTypes.ShouldBeFalse();
         options.Projections.Errors.SkipApplyErrors.ShouldBeTrue();
         options.Projections.Errors.SkipSerializationErrors.ShouldBeTrue();
 

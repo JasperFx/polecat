@@ -7,13 +7,13 @@ Fisher 2 and Wolverine 7.
 
 - **Targets `net10.0` and `net11.0`.** `net9.0` is dropped. The `net11.0` build is compiled with runtime-async and
   uses the .NET 11 GA packages.
-- **Dependencies:** JasperFx 3.20.0, Weasel 10.0.0, `Microsoft.Data.SqlClient` 7.1.2, and EF Core 10 or 11 by framework
+- **Dependencies:** JasperFx 3.21.1, Weasel 10.0.0, `Microsoft.Data.SqlClient` 7.1.2, and EF Core 10 or 11 by framework
   for `Polecat.EntityFrameworkCore`.
 - **Defaults follow Marten 10**: extended progression tracking, inline projection side effects (with a startup
-  warning for each inline projection that has them), parking, late-event recovery, the event append counter and
-  projection start floors are on. `RestoreV5Defaults()` puts Polecat 5's defaults back. Event metadata, document
-  metadata and tenant-leading indexes on conjoined documents stay opt-in, as in Polecat 5; turn the metadata on for
-  CritterWatch's event and document filters. See
+  warning for each inline projection that has them), parking, late-event recovery, the event append counter,
+  projection start floors and DCB tag types from projection identities are on. `RestoreV5Defaults()` puts Polecat
+  5's defaults back. Event metadata, document metadata and tenant-leading indexes on conjoined documents stay opt-in,
+  as in Polecat 5; turn the metadata on for CritterWatch's event and document filters. See
   [the defaults that changed](#upgrading-to-6-0-defaults-that-changed-with-marten-10).
 - **Archived-stream partitioning stays opt-in**, and turning it on for an existing store now migrates `pc_events` in
   place. Turn it on if your system archives whole streams. See
@@ -330,7 +330,7 @@ later:
 // Upgrade with the Polecat 5 defaults, then take the new ones one at a time
 options.RestoreV5Defaults();
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.DocumentDbTests/Configuration/polecat_6_default_tests.cs#L114-L117' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_restore_v5_defaults' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.DocumentDbTests/Configuration/polecat_6_default_tests.cs#L117-L120' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_restore_v5_defaults' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 **Inline projections now run their side effects.** `EnableSideEffectsOnInlineProjections` is on by default, so
@@ -354,6 +354,7 @@ costs and what it buys.
 | `Events.EnableEventRangeMarks`. See [below](#upgrading-to-6-0-a-table-for-the-event-range-marks) | off (not available) | on | Adds `pc_event_range_marks` | `opts.Events.EnableEventRangeMarks = false` |
 | `Events.EnableProjectionFloors`. See [below](#upgrading-to-6-0-projection-start-floors-are-on-by-default) | off | on | Adds `pc_event_projection_floors` | `opts.Events.EnableProjectionFloors = false` |
 | `GateSideEffectsBehindPriorVersion` on every projection (from JasperFx 3.0). See [below](#upgrading-to-6-0-gatesideeffectsbehindpriorversion-is-on-by-default) | off | on | None | `Options.GateSideEffectsBehindPriorVersion = false` in the projection, or `opts.RestoreV5Defaults()` for every projection |
+| `Events.AutoDiscoverTagTypes`: the strong-typed identity of each aggregate projection is registered as a DCB tag type. See [Tag Types from Projection Identities](/events/dcb#tag-type-discovery) | off (not available) | on | Adds a `pc_event_tag_*` table for each aggregate projection keyed by a strong-typed identifier, and with the first one `pc_dcb_tag_version` and its sequence | `opts.Events.AutoDiscoverTagTypes = false` |
 | `Events.DcbConflictScope`. See [below](#upgrading-to-6-0-dcb-conflicts-honour-event-types-and-a-check-no-longer-bumps-what-it-read) | `TagValue` | `TagValueAndEventType` | None. The per-event-type versions are rows in `pc_dcb_tag_version` | `opts.Events.DcbConflictScope = DcbConflictScope.TagValue` |
 
 The extended progression columns and the event metadata columns are part of the schema whatever their flags say

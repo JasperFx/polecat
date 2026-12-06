@@ -54,6 +54,9 @@ public class EventGraph : EventRegistry, IAggregationSourceFactory<IQuerySession
         // pc_streams is keyed by a clustered uniqueidentifier, so the Guid stream ids JasperFx makes up
         // (StartStream without an id, and EventBoundary's new streams) are in SQL Server order
         StreamIdGenerator = SequentialGuid.SqlServerOrder;
+
+        // #1183: on by default, as in Marten (jasperfx#1349). RestoreV5Defaults() turns it off.
+        AutoDiscoverTagTypes = true;
     }
 
     /// <summary>

@@ -67,6 +67,77 @@ opts.Events.RegisterTagType<StudentId, Guid>(x => x.Value, "student")
 
 The table suffix is optional and defaults to the tag type's name.
 
+### Tag Types from Projection Identities <Badge type="tip" text="6.0" /> {#tag-type-discovery}
+
+An aggregate projection keyed by a strong-typed identifier is registered as a tag type for you when the store is
+built, so you can query and bound by that identifier with no `RegisterTagType()` call:
+
+<!-- snippet: sample_polecat_dcb_discovered_tag_type_aggregate -->
+<a id='snippet-sample_polecat_dcb_discovered_tag_type_aggregate'></a>
+```cs
+// A strong-typed identifier that is never registered as a tag type
+public readonly record struct RepairOrderId(Guid Value);
+
+public record RepairOrderOpened(string Vehicle);
+
+public record RepairOrderAssigned(string Mechanic);
+
+// Snapshotted, so its projection is keyed by RepairOrderId
+public partial class RepairOrder
+{
+    public RepairOrderId Id { get; set; }
+    public string Vehicle { get; set; } = string.Empty;
+    public string? Mechanic { get; set; }
+
+    public static RepairOrder Create(IEvent<RepairOrderOpened> e) =>
+        new() { Id = new RepairOrderId(e.StreamId), Vehicle = e.Data.Vehicle };
+
+    public void Apply(RepairOrderAssigned e) => Mechanic = e.Mechanic;
+}
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/dcb_tag_type_discovery_tests.cs#L9-L31' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_dcb_discovered_tag_type_aggregate' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+<!-- snippet: sample_polecat_dcb_discovered_tag_type -->
+<a id='snippet-sample_polecat_dcb_discovered_tag_type'></a>
+```cs
+opts.Events.AddEventType<RepairOrderOpened>();
+opts.Events.AddEventType<RepairOrderAssigned>();
+
+// No RegisterTagType<RepairOrderId>(): the projection's identity is registered as a
+// tag type, for RepairOrder, when the store is built
+opts.Projections.Snapshot<RepairOrder>(SnapshotLifecycle.Inline);
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/dcb_tag_type_discovery_tests.cs#L69-L78' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_dcb_discovered_tag_type' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+`RepairOrderId` gets the tag table an explicit `RegisterTagType<RepairOrderId>()` would give it, and it's associated
+with `RepairOrder`, so `FetchForWritingByTags<RepairOrder>()` and `AggregateByTagsAsync<RepairOrder>()` work with it.
+Polecat still doesn't tag your events for you, so attach the tag with `WithTag()`, a [tag rule](#tag-rules) or a
+[`[DcbTag]` member](#dcb-tag-attribute) as you would for any other tag type.
+
+A few rules:
+
+- Primitive identities (`Guid`, `string`, `int`, `long` and `short`) are never tags.
+- An explicit `RegisterTagType()` wins over a discovered one, so register it yourself to pick the table suffix.
+- An identity that can't be registered automatically, under Native AOT or when the trimmer removed its members, is
+  logged as a warning naming the `RegisterTagType<TTag, TInner>()` line to add instead. It never stops the store.
+
+This is on by default, as it is in Marten. A discovered tag type is a schema change like any other tag type: it adds
+its `pc_event_tag_*` table, and the first tag type in a store also adds `pc_dcb_tag_version` and its sequence. If
+you use strong-typed identifiers but not DCB, turn it off:
+
+<!-- snippet: sample_polecat_dcb_turn_off_tag_type_discovery -->
+<a id='snippet-sample_polecat_dcb_turn_off_tag_type_discovery'></a>
+```cs
+// Strong-typed identifiers, but no DCB: keep the tag tables out of the schema
+opts.Events.AutoDiscoverTagTypes = false;
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/dcb_tag_type_discovery_tests.cs#L119-L124' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_dcb_turn_off_tag_type_discovery' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+`RestoreV5Defaults()` turns it off too.
+
 ## Tagging Events
 
 Use `BuildEvent` and `WithTag` to attach tags before appending:
@@ -551,8 +622,8 @@ A few things to know:
 - The projection's identity is either the value the tag wraps (`Guid` here) or the tag type itself. The tag type can only
   be the identity if it's a valid [strong-typed identifier](/documents/identity) for a document, which means a `struct`.
   A `record` class tag is refused with a message that says so; use the wrapped value as the identity instead.
-- Unlike Marten, Polecat doesn't register a projection's strong-typed identity as a tag type for you: register it
-  yourself.
+- When the projection's identity is the tag type itself, Polecat registers it for you, as Marten does (see
+  [Tag Types from Projection Identities](#tag-type-discovery)). With `AutoDiscoverTagTypes` off, register it yourself.
 - An event tagged with two values of the tag type goes to both documents.
 - An event with no tag of that type isn't applied to any document, even if the projection has an `Apply()` method for it.
 
