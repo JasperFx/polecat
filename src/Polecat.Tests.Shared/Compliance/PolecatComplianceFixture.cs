@@ -7,9 +7,12 @@ using JasperFx.Events.Projections;
 using JasperFx.Events.Tags;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using Polecat.Batching;
 using Polecat.Events;
+using Polecat.Events.Daemon;
 using Polecat.Linq;
 
 namespace Polecat.Tests.Compliance;
@@ -786,6 +789,27 @@ public class PolecatComplianceFixture : EventStoreComplianceFixture<IDocumentSes
     ///     conjoined tenancy (by the tenant's partition under per-tenant sequencing).
     /// </summary>
     public override bool SupportsEventRangeCounts => true;
+
+    /// <summary>
+    ///     jasperfx#1359 (#1196) — <c>AddPolecatAsyncDaemonHealthCheck</c> registers the shared
+    ///     <see cref="ProjectionLagHealthCheck" />.
+    /// </summary>
+    public override bool SupportsProjectionLagHealthCheck => true;
+
+    /// <summary>
+    ///     jasperfx#1359 (#1196) — the registration <c>AddPolecatAsyncDaemonHealthCheck</c> itself adds, read back from
+    ///     the health check options, so the suite runs exactly what an application registers. Each call is a new
+    ///     registration with its own tracker.
+    /// </summary>
+    public override HealthCheckRegistration ProjectionLagHealthCheckRegistration(
+        ProjectionLagHealthCheckSettings settings)
+    {
+        var services = new ServiceCollection();
+        services.AddHealthChecks().AddPolecatAsyncDaemonHealthCheck(settings.MaxEventLag, settings.MaxSameLagTime);
+
+        using var provider = services.BuildServiceProvider();
+        return provider.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations.Single();
+    }
 
     /// <summary>
     ///     jasperfx#1316 (#1165) — a lost DCB boundary reads, in the transaction that lost and only then, the first
