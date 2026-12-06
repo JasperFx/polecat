@@ -1,3 +1,4 @@
+using JasperFx;
 using Microsoft.Data.SqlClient;
 
 namespace Polecat.Exceptions;
@@ -11,6 +12,12 @@ namespace Polecat.Exceptions;
 /// </summary>
 public class KeyTooLongException : Exception
 {
+    /// <summary>
+    ///     #1181: ends with a "See &lt;link&gt;" line pointing at this exception's page in the error reference, so the
+    ///     link survives into a log line or a dead letter.
+    /// </summary>
+    public override string Message => ExceptionHelpLink.AppendTo(base.Message, HelpLink);
+
     internal const int ErrorNumber = 1946;
 
     internal KeyTooLongException(string? tenantId, object? id, SqlException inner) : base(
@@ -19,6 +26,7 @@ public class KeyTooLongException : Exception
         + "SQL Server allows 900 bytes in a clustered key, so the string columns of one key (a tenant id and a "
         + $"string id, say) have to stay under 450 characters together. {inner.Message}", inner)
     {
+        HelpLink = PolecatErrorReference.KeyTooLong;
         TenantId = tenantId;
         Id = id;
     }

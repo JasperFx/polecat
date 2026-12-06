@@ -1,3 +1,5 @@
+using JasperFx;
+
 namespace Polecat.Exceptions;
 
 /// <summary>
@@ -11,11 +13,18 @@ namespace Polecat.Exceptions;
 /// </summary>
 public class ColumnValueOutsideCodePageException : Exception
 {
+    /// <summary>
+    ///     #1181: ends with a "See &lt;link&gt;" line pointing at this exception's page in the error reference, so the
+    ///     link survives into a log line or a dead letter.
+    /// </summary>
+    public override string Message => ExceptionHelpLink.AppendTo(base.Message, HelpLink);
+
     internal ColumnValueOutsideCodePageException(string column, string value, int codePage) : base(
         $"The value '{value}' can't be stored in {column}. {column} is varchar, and code page {codePage} "
         + "can't represent it, so SQL Server would keep a different value with no error. "
         + "Use a value within that code page.")
     {
+        HelpLink = PolecatErrorReference.ColumnValueOutsideCodePage;
         Column = column;
         Value = value;
         CodePage = codePage;

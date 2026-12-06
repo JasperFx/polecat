@@ -1,3 +1,5 @@
+using JasperFx;
+
 namespace Polecat.Exceptions;
 
 /// <summary>
@@ -14,10 +16,17 @@ namespace Polecat.Exceptions;
 /// </remarks>
 public class SnapshotWithoutStreamException : Exception
 {
+    /// <summary>
+    ///     #1181: ends with a "See &lt;link&gt;" line pointing at this exception's page in the error reference, so the
+    ///     link survives into a log line or a dead letter.
+    /// </summary>
+    public override string Message => ExceptionHelpLink.AppendTo(base.Message, HelpLink);
+
     public SnapshotWithoutStreamException(Type aggregateType, object id)
         : base($"The snapshot of {aggregateType.FullName} '{id}' exists, but its stream does not. Delete the snapshot "
                + "document, or restore the stream.")
     {
+        HelpLink = PolecatErrorReference.SnapshotWithoutStream;
         AggregateType = aggregateType;
         Id = id;
     }

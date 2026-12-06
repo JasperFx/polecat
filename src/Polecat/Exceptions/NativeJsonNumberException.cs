@@ -1,3 +1,5 @@
+using JasperFx;
+
 namespace Polecat.Exceptions;
 
 /// <summary>
@@ -7,6 +9,12 @@ namespace Polecat.Exceptions;
 /// </summary>
 public class NativeJsonNumberException : Exception
 {
+    /// <summary>
+    ///     #1181: ends with a "See &lt;link&gt;" line pointing at this exception's page in the error reference, so the
+    ///     link survives into a log line or a dead letter.
+    /// </summary>
+    public override string Message => ExceptionHelpLink.AppendTo(base.Message, HelpLink);
+
     public NativeJsonNumberException(string number, string? member)
         : base(
             $"SQL Server's native json type cannot hold the number {number}{(member == null ? "" : $" in '{member}'")} " +
@@ -16,6 +24,7 @@ public class NativeJsonNumberException : Exception
             "[JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)], or " +
             $"keep JSON in nvarchar(max) with StoreOptions.{nameof(StoreOptions.UseNativeJsonType)} = false.")
     {
+        HelpLink = PolecatErrorReference.NativeJsonNumber;
         Number = number;
         Member = member;
     }

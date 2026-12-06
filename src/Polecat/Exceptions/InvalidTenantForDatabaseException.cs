@@ -1,3 +1,5 @@
+using JasperFx;
+
 namespace Polecat.Exceptions;
 
 /// <summary>
@@ -11,10 +13,17 @@ namespace Polecat.Exceptions;
 /// </remarks>
 public class InvalidTenantForDatabaseException : Exception
 {
+    /// <summary>
+    ///     #1181: ends with a "See &lt;link&gt;" line pointing at this exception's page in the error reference, so the
+    ///     link survives into a log line or a dead letter.
+    /// </summary>
+    public override string Message => ExceptionHelpLink.AppendTo(base.Message, HelpLink);
+
     public InvalidTenantForDatabaseException(string tenantId, string databaseName)
         : base($"Tenant Id '{tenantId}' is not stored in the current database '{databaseName}'. A session's " +
                "work commits in one transaction on one database, so open a separate session for this tenant.")
     {
+        HelpLink = PolecatErrorReference.InvalidTenantForDatabase;
         TenantId = tenantId;
         DatabaseName = databaseName;
     }
