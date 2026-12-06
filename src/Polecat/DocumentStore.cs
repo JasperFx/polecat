@@ -91,6 +91,13 @@ public partial class DocumentStore : IDocumentStore
         // Auto-discover aggregate types with source-generated evolvers
         options.Projections.DiscoverGeneratedEvolvers(AppDomain.CurrentDomain.GetAssemblies());
 
+        // #1183 (jasperfx#1349): register each aggregate projection's strong-typed identity as a DCB tag type, when
+        // EventStoreOptions.AutoDiscoverTagTypes is on. Before anything reads the tag types: the wide-key warning
+        // and the schema build their tag tables from them, and AssertValidity refuses a projection grouped by a tag
+        // type that is not registered.
+        options.EventGraph.DiscoverTagTypesFrom(options.Projections.All,
+            options.DotNetLogger ?? options.LogFactory?.CreateLogger(typeof(DocumentStore)) ?? NullLogger.Instance);
+
         // Fail fast on an incoherent per-tenant partitioning configuration (#163 Phase 1).
         options.EventGraph.AssertTenantPartitioningValidity();
 

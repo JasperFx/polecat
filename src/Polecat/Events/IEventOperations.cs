@@ -53,22 +53,6 @@ public interface IEventOperations : JasperFx.Events.IEventStoreOperations, IQuer
     /// <inheritdoc cref="IQueryEventStore.FetchLatest{T}(string, CancellationToken)" />
     new ValueTask<T?> FetchLatest<T>(string key, CancellationToken cancellation = default) where T : class;
 
-    // #1179: the read-only DCB tag queries are declared on both parents too -- the shared write tier and Polecat's
-    // read tier, where a plain IQuerySession reaches them -- so they collapse here for the same reason.
-
-    /// <inheritdoc cref="IQueryEventStore.EventsExistAsync(EventTagQuery, CancellationToken)" />
-    new Task<bool> EventsExistAsync(EventTagQuery query, CancellationToken cancellation = default);
-
-    /// <inheritdoc cref="IQueryEventStore.QueryByTagsAsync(EventTagQuery, CancellationToken)" />
-    new Task<IReadOnlyList<IEvent>> QueryByTagsAsync(EventTagQuery query, CancellationToken cancellation = default);
-
-    /// <inheritdoc cref="IQueryEventStore.QueryByTagsAsync(EventTagQuery, bool, CancellationToken)" />
-    new Task<IReadOnlyList<IEvent>> QueryByTagsAsync(EventTagQuery query, bool includeTags,
-        CancellationToken cancellation = default);
-
-    /// <inheritdoc cref="IQueryEventStore.AggregateByTagsAsync{T}(EventTagQuery, CancellationToken)" />
-    new Task<T?> AggregateByTagsAsync<T>(EventTagQuery query, CancellationToken cancellation = default) where T : class;
-
     /// <summary>
     ///     Project the aggregate T for the stream, including the events pending in this session, exactly as
     ///     <c>SaveChangesAsync()</c> will write it: the pending events are given now the versions, ids, timestamps,

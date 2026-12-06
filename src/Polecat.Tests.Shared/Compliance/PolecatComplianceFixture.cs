@@ -818,6 +818,19 @@ public class PolecatComplianceFixture : EventStoreComplianceFixture<IDocumentSes
     public override bool SupportsSharedTagSources => true;
 
     /// <summary>
+    ///     jasperfx#1349 (#1183) — <c>DocumentStore</c>'s constructor calls the shared
+    ///     <c>EventRegistry.DiscoverTagTypesFrom</c> with every registered projection before anything builds the
+    ///     schema, and <c>opts.Events.AutoDiscoverTagTypes</c> is on by default, as in Marten.
+    /// </summary>
+    public override bool SupportsTagTypeDiscovery => true;
+
+    /// <summary>
+    ///     jasperfx#1350 (#1183) — the read-only tag queries are declared on the shared <c>IQueryEventStore</c>, and
+    ///     Polecat's query session's <c>QueryEventStore</c> implements them against the tag tables (#1179).
+    /// </summary>
+    public override bool SupportsTagQueriesThroughQuerySession => true;
+
+    /// <summary>
     ///     jasperfx#1322 (#1169) — <c>IEventStore.RebuildSingleStreamAsync</c> by document type or projection name,
     ///     refusing up front what the contract refuses, then forwarding to <c>Advanced.RebuildSingleStreamAsync&lt;T&gt;</c>.
     /// </summary>
@@ -942,6 +955,12 @@ public class PolecatComplianceFixture : EventStoreComplianceFixture<IDocumentSes
         /// <inheritdoc cref="TagWith{TEvent}" />
         public void TagEventsBy(Func<object, IEnumerable<object>?> tagger)
             => _options.Events.TagEventsBy(tagger);
+
+        /// <summary>
+        ///     jasperfx#1349 (#1183): through Polecat's public <c>opts.Events.AutoDiscoverTagTypes</c>. On by default
+        ///     already; set here so the discovery facts don't depend on the default.
+        /// </summary>
+        public void AutoDiscoverTagTypes() => _options.Events.AutoDiscoverTagTypes = true;
 
         // #475: binary event serialization. Both members carry throwing defaults on the seam because
         // the capability is opt-in, so implementing them is the whole of what enrolls Polecat in
