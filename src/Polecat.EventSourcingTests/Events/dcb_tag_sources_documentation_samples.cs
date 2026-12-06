@@ -62,6 +62,27 @@ public class dcb_tag_sources_documentation_samples : IntegrationContext
         #endregion
     }
 
+    public record struct InvoiceTermId(Guid Value);
+
+    private static void typedTagRules(StoreOptions opts)
+    {
+        opts.Events.RegisterTagType<InvoiceId>("invoice");
+        opts.Events.RegisterTagType<LineId>("line");
+        opts.Events.RegisterTagType<InvoiceTermId>("invoice_term");
+
+        #region sample_polecat_dcb_typed_tag_rules
+
+        // The second type argument is the tag type the rule produces
+        opts.Events.TagWith<IInvoiceEvent, InvoiceId>(e => new InvoiceId(e.Invoice));
+        opts.Events.TagWith<LineInvoiced, LineId>(e => new LineId(e.Line));
+
+        // A struct tag type works too, and null still leaves the event untagged
+        opts.Events.TagWith<InvoiceOpened, InvoiceTermId>(e =>
+            e.Customer == "" ? null : new InvoiceTermId(e.Invoice));
+
+        #endregion
+    }
+
     private static void tagEventsBy(StoreOptions opts)
     {
         opts.Events.RegisterTagType<InvoiceId>("invoice");
@@ -133,6 +154,54 @@ public class dcb_tag_sources_documentation_samples : IntegrationContext
         await appendInvoiceAsync(invoice, line);
 
         await theTagsShouldBeStoredAsync(invoice, line);
+    }
+
+    /// <summary>
+    ///     #1187 (jasperfx#1356): typed rules through the public <c>opts.Events</c> tag exactly like the untyped ones,
+    ///     and the store's registry reports the tag types they produce, which is what an Event Model reads.
+    /// </summary>
+    [Fact]
+    public async Task typed_tag_rules_tag_the_events_and_report_their_tag_types()
+    {
+        await configureAsync(typedTagRules);
+
+        var invoice = Guid.NewGuid();
+        var line = Guid.NewGuid();
+        await appendInvoiceAsync(invoice, line);
+
+        await theTagsShouldBeStoredAsync(invoice, line);
+
+        var untagged = Guid.NewGuid();
+        await using (var session = theStore.LightweightSession())
+        {
+            session.Events.StartStream(Guid.NewGuid(), new InvoiceOpened(untagged, ""));
+            await session.SaveChangesAsync(Token);
+        }
+
+        await using (var query = theStore.QuerySession())
+        {
+            var byTerm = await query.Events.QueryByTagsAsync(new EventTagQuery().Or(new InvoiceTermId(invoice)), Token);
+            byTerm.Single().Data.ShouldBeOfType<InvoiceOpened>();
+
+            (await query.Events.QueryByTagsAsync(new EventTagQuery().Or(new InvoiceTermId(untagged)), Token))
+                .ShouldBeEmpty();
+        }
+
+        // The rule declared on the interface counts for every event that implements it
+        var events = theStore.Options.EventGraph;
+        events.TagTypesFromRules(typeof(InvoiceOpened)).ShouldBe([typeof(InvoiceId), typeof(InvoiceTermId)]);
+        events.TagTypesFromRules(typeof(LineInvoiced)).ShouldBe([typeof(InvoiceId), typeof(LineId)]);
+        events.TagTypesFromRules(typeof(SeatReserved)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void an_untyped_rule_does_not_report_a_tag_type()
+    {
+        var opts = new StoreOptions();
+        opts.Events.TagWith<LineInvoiced>(e => new LineId(e.Line));
+        opts.Events.TagWith<LineInvoiced, InvoiceId>(e => new InvoiceId(e.Invoice));
+
+        opts.EventGraph.TagTypesFromRules(typeof(LineInvoiced)).ShouldBe([typeof(InvoiceId)]);
     }
 
     [Fact]
