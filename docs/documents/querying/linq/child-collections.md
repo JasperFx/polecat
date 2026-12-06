@@ -34,7 +34,7 @@ var byKey = await session.Query<User>()
     .Where(x => x.Scores["math"] > 80)
     .ToListAsync();
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L487-L503' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_indexing' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L514-L530' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_indexing' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 The index has to be known before the query runs: a constant, a captured local or a static. One past the end
@@ -61,7 +61,7 @@ var rows = await session.Query<Order>()
     .SelectMany(x => x.Lines, (x, l) => new { x.Number, l.Sku })
     .ToListAsync();
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L509-L522' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_select_many' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L536-L549' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_select_many' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 It is `CROSS APPLY OPENJSON(data, '$.lines')`. Everything before it chooses the parents, so a `Take()` or

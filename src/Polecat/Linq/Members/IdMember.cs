@@ -39,7 +39,8 @@ internal class IdMember : IQueryableMember
     public object? ConvertValue(object? value)
     {
         if (value == null) return null;
-        if (_valueTypeInfo != null)
+        // #1192: a strong-typed id's inner value, as in x.Id.CompareTo((object)guid), is bound as it is
+        if (_valueTypeInfo != null && _valueTypeInfo.OuterType.IsInstanceOfType(value))
         {
             return _valueTypeInfo.ValueProperty.GetValue(value);
         }

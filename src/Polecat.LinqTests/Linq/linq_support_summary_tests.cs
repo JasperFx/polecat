@@ -82,16 +82,24 @@ public class linq_support_summary_tests : OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task regex_and_compare_are_refused()
+    public async Task regex_and_string_compare_are_refused()
     {
         await using var query = await aSeededSessionAsync();
 
         await Should.ThrowAsync<BadLinqExpressionException>(() => query.Query<LinqSummaryDoc>()
             .Where(x => Regex.IsMatch(x.Name, "^al")).ToListAsync(Ct));
         await Should.ThrowAsync<BadLinqExpressionException>(() => query.Query<LinqSummaryDoc>()
-            .Where(x => x.Name.CompareTo("b") < 0).ToListAsync(Ct));
-        await Should.ThrowAsync<BadLinqExpressionException>(() => query.Query<LinqSummaryDoc>()
             .Where(x => string.Compare(x.Name, "b") < 0).ToListAsync(Ct));
+    }
+
+    [Fact]
+    public async Task compare_to_compared_with_zero_is_translated()
+    {
+        await using var query = await aSeededSessionAsync();
+
+        // #1192: refused until 6.0, now translated as Marten 10 does. compare_to_operator_tests.cs has the rest.
+        (await query.Query<LinqSummaryDoc>().Where(x => x.Name.CompareTo("b") < 0).ToListAsync(Ct))
+            .ShouldHaveSingleItem().Name.ShouldBe("alpha");
     }
 
     [Fact]

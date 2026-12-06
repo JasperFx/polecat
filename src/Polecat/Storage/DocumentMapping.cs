@@ -138,7 +138,7 @@ internal class DocumentMapping
         // member-mapping config at all and its binder was write-only, so a type implementing the
         // interface loaded back with DeletedAt at default -- null where the column holds a real
         // timestamp -- while Deleted looked right, which is what made it read as populated.
-        // Mirrors Marten's SoftDeletedPolicy. ??= so an explicit [IsSoftDeletedMetadata] /
+        // Mirrors Marten's SoftDeletedPolicy. ??= so an explicit [SoftDeletedMetadata] / [IsSoftDeletedMetadata] /
         // [SoftDeletedAtMetadata] attribute (discovered just above) or the fluent DSL wins.
         if (typeof(ISoftDeleted).IsAssignableFrom(documentType))
         {

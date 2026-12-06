@@ -95,6 +95,26 @@ public class Order : ISoftDeleted
 
 See [Deleting Documents](/documents/deletes#soft-deletes) for more details.
 
+### Mapping the soft-delete columns onto members of your own
+
+Without `ISoftDeleted`, mark the members instead. `[SoftDeletedMetadata]` <Badge type="tip" text="6.0" /> maps the
+`is_deleted` flag onto a `bool` property or field, and `[SoftDeletedAtMetadata]` maps `deleted_at` onto a
+`DateTimeOffset?`:
+
+```cs
+[SoftDeleted]
+public class Order
+{
+    public Guid Id { get; set; }
+
+    [SoftDeletedMetadata] public bool Removed { get; set; }
+    [SoftDeletedAtMetadata] public DateTimeOffset? RemovedAt { get; set; }
+}
+```
+
+`[SoftDeletedMetadata]` is the name Marten 10 uses too, so a document class shared between stores can carry it.
+The older `[IsSoftDeletedMetadata]` still works and means exactly the same thing.
+
 ## IVersioned
 
 Implement `IVersioned` for Guid-based optimistic concurrency:

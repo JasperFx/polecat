@@ -238,6 +238,33 @@ public class linq_documentation_samples
         #endregion
     }
 
+    // Covered by compare_to_operator_tests.cs (#1192)
+    public async Task compare_to(IQuerySession session, Guid pivot, DateTimeOffset cutoff, Guid cursor)
+    {
+        #region sample_polecat_linq_compare_to
+        // CompareTo() compared with 0 is a plain comparison. It is how to write a range over a Guid, a string or
+        // a strong-typed id, which have no < or > operator in C#
+        var afterPivot = await session.Query<Order>()
+            .Where(x => x.CustomerId.CompareTo(pivot) > 0)
+            .ToListAsync();
+
+        var upToTen = await session.Query<Order>()
+            .Where(x => x.Number.CompareTo(10) <= 0)
+            .ToListAsync();
+
+        var later = await session.Query<User>()
+            .Where(x => x.CreatedAt.CompareTo(cutoff) > 0)
+            .ToListAsync();
+
+        // Keyset paging: the next page after the last id you saw
+        var nextPage = await session.Query<Order>()
+            .Where(x => x.Id.CompareTo(cursor) > 0)
+            .OrderBy(x => x.Id)
+            .Take(50)
+            .ToListAsync();
+        #endregion
+    }
+
     // Covered by basic_where_queries.cs (where_boolean_*, where_and_condition, where_or_condition) and
     // additional_linq_operator_tests.cs (negating_predicate_*)
     public async Task boolean_logic(IQuerySession session)

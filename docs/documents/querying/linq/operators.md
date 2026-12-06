@@ -23,6 +23,50 @@ var notTwentyFive = await session.Query<User>()
 <sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L230-L238' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_comparison_operators' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+## CompareTo() <Badge type="tip" text="6.0" /> {#compareto}
+
+`CompareTo()` compared with 0 is a plain comparison: `x.Number.CompareTo(10) > 0` is `x.Number > 10`. It is how you
+write a range over a type C# gives no `<` or `>` operator, a `Guid`, a string or a strong-typed id, so it is how
+keyset paging over an id reads. Marten 10 translates it the same way.
+
+<!-- snippet: sample_polecat_linq_compare_to -->
+<a id='snippet-sample_polecat_linq_compare_to'></a>
+```cs
+// CompareTo() compared with 0 is a plain comparison. It is how to write a range over a Guid, a string or
+// a strong-typed id, which have no < or > operator in C#
+var afterPivot = await session.Query<Order>()
+    .Where(x => x.CustomerId.CompareTo(pivot) > 0)
+    .ToListAsync();
+
+var upToTen = await session.Query<Order>()
+    .Where(x => x.Number.CompareTo(10) <= 0)
+    .ToListAsync();
+
+var later = await session.Query<User>()
+    .Where(x => x.CreatedAt.CompareTo(cutoff) > 0)
+    .ToListAsync();
+
+// Keyset paging: the next page after the last id you saw
+var nextPage = await session.Query<Order>()
+    .Where(x => x.Id.CompareTo(cursor) > 0)
+    .OrderBy(x => x.Id)
+    .Take(50)
+    .ToListAsync();
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L244-L265' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_compare_to' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+- All six operators work, `>`, `>=`, `<`, `<=`, `==` and `!=`, and the call can sit on either side of one:
+  `0 < x.Number.CompareTo(10)`.
+- The document can sit on either side of the call: `10.CompareTo(x.Number) > 0` is `10 > x.Number`.
+- A strong-typed id or other value type compares through the value it wraps, and you can pass that inner value
+  instead of the wrapper: `x.Id.CompareTo((object)guid)`.
+- The comparison is SQL Server's, the same order an `OrderBy()` on the member gives you: a string in the database
+  collation, a `Guid` in `uniqueidentifier` order, which is not the order of .NET's `Guid.CompareTo()`.
+- Anything but the constant 0 on the other side, `x.Number.CompareTo(10) > 1` or a comparison with another member
+  of the document, is refused with `BadLinqExpressionException`, as is a `CompareTo()` used as a value, in
+  arithmetic or an `OrderBy()`.
+
 ## Boolean Logic
 
 <!-- snippet: sample_polecat_linq_boolean_logic -->
@@ -40,7 +84,7 @@ var inactive = await session.Query<User>()
     .Where(x => !x.Active)
     .ToListAsync();
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L245-L257' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_boolean_logic' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L272-L284' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_boolean_logic' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 `x.Flag == false` and `x.Flag != true` work too.
@@ -64,7 +108,7 @@ var unranked = await session.Query<User>()
     .Where(x => !x.Rank.HasValue)
     .ToListAsync();
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L264-L272' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_null_checks' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L291-L299' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_null_checks' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 `.HasValue` and `.Value` of a nullable are covered under
@@ -89,7 +133,7 @@ var everyThird = await session.Query<Product>()
     .Where(x => x.Number % 3 == 0)
     .ToListAsync();
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L278-L290' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_arithmetic' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L305-L317' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_arithmetic' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ## Collection Operations
@@ -113,7 +157,7 @@ var named = await session.Query<User>()
     .Where(x => x.LastName.IsOneOf("Smith", "Jones"))
     .ToListAsync();
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L296-L307' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_contains_over_a_local_collection' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L323-L334' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_contains_over_a_local_collection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 A long list is bound as one JSON array parameter rather than one parameter per value, so it doesn't run into
@@ -169,7 +213,7 @@ var byElement = await session.Query<Product>()
     .OrderBy(x => x.Values[1]).ThenBy(x => x.Children[0].Name)
     .ToListAsync();
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L313-L333' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_computed_ordering_keys' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L340-L360' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_computed_ordering_keys' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 That is negation, arithmetic (with integer division and `%` truncating as they do in .NET), widening casts,
@@ -203,7 +247,7 @@ var firstEmail = await session.Query<User>()
     .Select(x => x.Email)
     .FirstOrDefaultAsync();
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L339-L351' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_select' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L366-L378' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_select' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 A member, or a member of a member, is read in SQL. A projection into an anonymous type, a DTO or a record is
@@ -229,7 +273,7 @@ var howMany = await session.Query<Product>()
     .Select(x => new { x.City, x.State }).Distinct()
     .CountAsync();
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L357-L369' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_distinct' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L384-L396' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_distinct' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 `Distinct()` runs in SQL, over the scalar a `Select` projected or over the members of an anonymous type or
@@ -267,7 +311,7 @@ var oneNamePerCity = await session.Query<Product>()
     .DistinctBy(x => x.City)
     .ToListAsync();
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L375-L387' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_distinct_by' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L402-L414' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_distinct_by' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 A computed key is refused with `BadLinqExpressionException`.
@@ -290,7 +334,7 @@ var eldest = await session.Query<User>().MaxAsync(x => x.Age);
 var totalAge = await session.Query<User>().SumAsync(x => x.Age);
 var averageAge = await session.Query<User>().AverageAsync(x => x.Age);
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L393-L406' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_aggregates' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L420-L433' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_aggregates' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 `FirstAsync()`, `FirstOrDefaultAsync()`, `LastAsync()`, `CountAsync()` and `AnyAsync()` take an inline
@@ -341,7 +385,7 @@ var results = await session.Query<LinqTarget>()
     .Select(g => new { Color = g.Key.Color, Text = g.Key.Name, Count = g.Count() })
     .ToListAsync();
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L412-L417' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_group_by_composite_key' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L439-L444' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_group_by_composite_key' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ### Where Before GroupBy
@@ -357,7 +401,7 @@ var results = await session.Query<LinqTarget>()
     .Select(g => new { Color = g.Key, Count = g.Count() })
     .ToListAsync();
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L423-L429' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_group_by_where_before' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L450-L456' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_group_by_where_before' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ### HAVING (Where After GroupBy)
@@ -374,7 +418,7 @@ var results = await session.Query<LinqTarget>()
     .Select(g => new { Color = g.Key, Count = g.Count() })
     .ToListAsync();
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L435-L442' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_group_by_having' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L462-L469' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_group_by_having' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ### Supported Aggregates
@@ -403,7 +447,7 @@ var page = await session.Query<LinqTarget>()
     .Skip(10).Take(10)
     .ToListAsync();
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L448-L455' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_group_by_ordering_and_paging' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L475-L482' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_group_by_ordering_and_paging' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 A `Skip` with no ordering pages by the group key. `Select`, `OrderBy`, `Take`, `Skip` and `Distinct` are
@@ -440,7 +484,7 @@ var counts = await session.Query<LinqTarget>()
     .Select(g => new { Color = g.Key, Count = g.Count() })
     .ToListAsync();
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L461-L467' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_count_by_as_group_by' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L488-L494' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_count_by_as_group_by' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 There is no SQL equivalent for `AggregateBy`'s arbitrary accumulator function. For it, or for `Index`, load the
