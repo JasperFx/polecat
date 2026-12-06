@@ -1568,4 +1568,43 @@ public class EventStoreOptions : IEventStoreInstrumentation
     {
         return EventGraph!.RegisterTagType(unwrapper, tableSuffix);
     }
+
+    /// <summary>
+    ///     Derive a DCB tag from an event's own data, for every event appended through this store: ordinary appends,
+    ///     <c>StartStream</c>, aggregate handlers and DCB boundaries alike. Return null to leave an event untagged. A
+    ///     rule declared on a base type or interface applies to every event assignable to it. A tag type already on
+    ///     the event (an explicit <c>WithTag</c> or a <see cref="JasperFx.Events.DcbTagAttribute" /> member) is left
+    ///     alone, and a rule that produces a tag type that is not registered throws when the event is built.
+    /// </summary>
+    /// <remarks>
+    ///     #1179: the shared rule from JasperFx.Events' <c>EventRegistry</c> (jasperfx#1343), the same one Marten's
+    ///     <c>opts.Events.TagWith</c> uses.
+    /// </remarks>
+    /// <example>
+    ///     <code>
+    ///     opts.Events.RegisterTagType&lt;InvoiceId&gt;("invoice");
+    ///     opts.Events.TagWith&lt;InvoiceCreated&gt;(e =&gt; new InvoiceId(e.Invoice));
+    ///     </code>
+    /// </example>
+    public EventStoreOptions TagWith<TEvent>(Func<TEvent, object?> rule) where TEvent : notnull
+    {
+        EventGraph!.TagWith(rule);
+        return this;
+    }
+
+    /// <summary>
+    ///     Derive every DCB tag an event carries from one store-wide rule. Return null or an empty sequence for an
+    ///     event with no tags. Composes with <see cref="TagWith{TEvent}" /> exactly as a second rule would.
+    /// </summary>
+    public EventStoreOptions TagEventsBy(Func<object, IEnumerable<object>?> tagger)
+    {
+        EventGraph!.TagEventsBy(tagger);
+        return this;
+    }
+
+    /// <summary>
+    ///     The registered tag rules, in registration order. See <see cref="TagWith{TEvent}" /> and
+    ///     <see cref="TagEventsBy" />.
+    /// </summary>
+    public IReadOnlyList<IEventTagRule> TagRules => EventGraph!.TagRules;
 }

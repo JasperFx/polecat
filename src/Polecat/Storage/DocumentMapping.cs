@@ -55,7 +55,8 @@ internal class DocumentMapping
         _idProperty = FindIdProperty(documentType)
             ?? throw new InvalidOperationException(
                 $"Document type '{documentType.FullName}' must have a public property named 'Id' " +
-                "or a property marked with [Identity] of type Guid, string, int, or long.");
+                "or a property marked with [Identity] of type Guid, string, int, or long, or a strong-typed " +
+                "identifier (a struct) wrapping one of those." + explainUnusableId(documentType));
 
         IdType = _idProperty.PropertyType;
 
@@ -914,6 +915,26 @@ internal class DocumentMapping
         // PropertyInfo for .PropertyType / .SetValue); the shared helper also finds fields,
         // which Polecat does not use.
         return DocumentIdentity.FindIdMember(type, IsValidIdType) as PropertyInfo;
+    }
+
+    /// <summary>
+    ///     #1179 (marten#6227): when the document does have an <c>Id</c> property Polecat can't use, say why. The usual
+    ///     reason is a <c>record</c> class used as the id, most naturally a DCB tag type as a multi-stream
+    ///     projection's identity (<c>IdentityFromTag&lt;TTag&gt;()</c>): a tag type may be a class, but a
+    ///     strong-typed document identifier has to be a struct.
+    /// </summary>
+    private static string explainUnusableId(Type documentType)
+    {
+        var id = documentType.GetProperty("Id", BindingFlags.Public | BindingFlags.Instance);
+        if (id == null) return "";
+
+        var idType = Nullable.GetUnderlyingType(id.PropertyType) ?? id.PropertyType;
+        if (idType.IsValueType || idType == typeof(string)) return "";
+
+        return $" Its Id property is of type '{idType.FullName}', a class, which Polecat can't use as a document id: " +
+               "a strong-typed identifier has to be a struct. Make it a record struct, or use the value it wraps " +
+               "(for example Guid) as the id. A DCB tag type may still be a class: a multi-stream projection that " +
+               "groups with IdentityFromTag<TTag>() can use the wrapped value as its identity.";
     }
 
     private static bool IsValidIdType(Type candidate)

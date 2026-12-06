@@ -806,6 +806,18 @@ public class PolecatComplianceFixture : EventStoreComplianceFixture<IDocumentSes
     public override bool SupportsTagValueListing => true;
 
     /// <summary>
+    ///     jasperfx#1343 (#1179) — <c>opts.Events.TagWith</c> / <c>TagEventsBy</c> are the shared <c>EventRegistry</c>
+    ///     rules, applied by <c>EventRegistry.ApplyEventTags</c> wherever <c>EventGraph.BuildEvent</c> builds an event.
+    /// </summary>
+    public override bool SupportsTagRules => true;
+
+    /// <summary>
+    ///     jasperfx#1342 (#1179) — <c>[DcbTag]</c> members, applied with the explicit tags and the rules by
+    ///     <c>EventRegistry.ApplyEventTags</c>, which <c>EventGraph.BuildEvent</c> calls for new data and built events alike.
+    /// </summary>
+    public override bool SupportsSharedTagSources => true;
+
+    /// <summary>
     ///     jasperfx#1322 (#1169) — <c>IEventStore.RebuildSingleStreamAsync</c> by document type or projection name,
     ///     refusing up front what the contract refuses, then forwarding to <c>Advanced.RebuildSingleStreamAsync&lt;T&gt;</c>.
     /// </summary>
@@ -919,6 +931,17 @@ public class PolecatComplianceFixture : EventStoreComplianceFixture<IDocumentSes
 
         public ITagTypeRegistration RegisterTagType<TTag>(string tableSuffix) where TTag : notnull
             => _options.Events.RegisterTagType<TTag>(tableSuffix);
+
+        /// <summary>
+        ///     jasperfx#1343 (#1179): the shared <c>EventRegistry</c> rule, through Polecat's public
+        ///     <c>opts.Events.TagWith</c>.
+        /// </summary>
+        public void TagWith<TEvent>(Func<TEvent, object?> rule) where TEvent : notnull
+            => _options.Events.TagWith(rule);
+
+        /// <inheritdoc cref="TagWith{TEvent}" />
+        public void TagEventsBy(Func<object, IEnumerable<object>?> tagger)
+            => _options.Events.TagEventsBy(tagger);
 
         // #475: binary event serialization. Both members carry throwing defaults on the seam because
         // the capability is opt-in, so implementing them is the whole of what enrolls Polecat in

@@ -84,6 +84,130 @@ await theSession.SaveChangesAsync(TestContext.Current.CancellationToken);
 
 Events can have multiple tags of different types. Tags are persisted to their respective tag tables in the same transaction as the event.
 
+A tag has to be of a registered tag type. Since 6.0, `WithTag()` with a type you never registered throws when the
+event is appended, instead of saving the event and silently dropping a tag Polecat has nowhere to put.
+
+### Tag Rules <Badge type="tip" text="6.0" /> {#tag-rules}
+
+Tagging every event at its call site is a rule nothing enforces, and a forgotten tag isn't an error to a tag query: it's
+simply absent from the answer. A tag rule states the rule once, and Polecat applies it wherever the event is built.
+Say the events name their identifiers as plain `Guid`s:
+
+<!-- snippet: sample_polecat_dcb_tag_rule_events -->
+<a id='snippet-sample_polecat_dcb_tag_rule_events'></a>
+```cs
+// Tag types: strong-typed identifiers wrapping one value
+public record InvoiceId(Guid Value);
+public record LineId(Guid Value);
+
+// The events name their identifiers as plain Guids, so tag inference can't find them
+public interface IInvoiceEvent
+{
+    Guid Invoice { get; }
+}
+
+public record InvoiceOpened(Guid Invoice, string Customer) : IInvoiceEvent;
+public record LineInvoiced(Guid Invoice, Guid Line, decimal Amount) : IInvoiceEvent;
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/dcb_tag_sources_documentation_samples.cs#L8-L23' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_dcb_tag_rule_events' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Register the tag types, and tell Polecat how to derive each tag from an event:
+
+<!-- snippet: sample_polecat_dcb_tag_rules -->
+<a id='snippet-sample_polecat_dcb_tag_rules'></a>
+```cs
+opts.Events.RegisterTagType<InvoiceId>("invoice");
+opts.Events.RegisterTagType<LineId>("line");
+
+// Declared on an interface, so it reaches every event that belongs to an invoice
+opts.Events.TagWith<IInvoiceEvent>(e => new InvoiceId(e.Invoice));
+opts.Events.TagWith<LineInvoiced>(e => new LineId(e.Line));
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/dcb_tag_sources_documentation_samples.cs#L53-L62' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_dcb_tag_rules' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+This closes the two gaps that [tag inference](#tag-routing) leaves open. Inference matches a property by its *type*, so
+an event that names its identifiers as `Guid` or `string` can never be inferred, and it only runs on the
+`IEventBoundary` path. A rule applies to ordinary appends, `StartStream`, aggregate handlers and DCB boundaries alike,
+because it runs where the event is built.
+
+Rules compose the way you'd expect:
+
+- returning `null` leaves the event untagged;
+- a rule declared on a base type or interface applies to every event assignable to it;
+- several rules may contribute different tag types to one event;
+- a tag type already on the event is left alone, so a rule never fights an explicit `WithTag()`.
+
+A rule that produces a tag type you never registered throws, rather than writing an event whose tag no query can ever
+match.
+
+When an application already owns a single place that knows what an event is about, hand that over whole instead of
+restating it as one registration per tag type:
+
+<!-- snippet: sample_polecat_dcb_tag_events_by -->
+<a id='snippet-sample_polecat_dcb_tag_events_by'></a>
+```cs
+opts.Events.TagEventsBy(data => data switch
+{
+    LineInvoiced e => [new InvoiceId(e.Invoice), new LineId(e.Line)],
+    IInvoiceEvent e => [new InvoiceId(e.Invoice)],
+    _ => Array.Empty<object>()
+});
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/dcb_tag_sources_documentation_samples.cs#L70-L79' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_dcb_tag_events_by' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Return an empty sequence to leave an event untagged. The rule receives the event body: the stream is assigned after the
+event is built, so it isn't available here.
+
+### Tag Members with `[DcbTag]` <Badge type="tip" text="6.0" /> {#dcb-tag-attribute}
+
+When the identifiers are already members of the event, of the tag types themselves, mark them with `[DcbTag]` and leave
+out the rule:
+
+<!-- snippet: sample_polecat_dcb_tag_members -->
+<a id='snippet-sample_polecat_dcb_tag_members'></a>
+```cs
+// The identifiers are members of the event, of the tag types themselves
+public record SeatReserved(
+    [property: DcbTag] InvoiceId Invoice,
+    [property: DcbTag] LineId Line,
+    string Seat);
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/dcb_tag_sources_documentation_samples.cs#L25-L33' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_dcb_tag_members' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+`DcbTagAttribute` lives in `JasperFx.Events`, so the same event types carry their tags on Polecat, Marten and Fisher. It
+goes on properties and fields; a record's positional parameter needs the `property:` target, as above. Like a rule, a
+`[DcbTag]` member applies wherever Polecat builds the event. A member whose value is `null` adds no tag. `[DcbTag]`
+never registers the tag type, so register it as usual, or the event throws when it's built, whatever the member's value:
+
+<!-- snippet: sample_polecat_dcb_tag_members_registration -->
+<a id='snippet-sample_polecat_dcb_tag_members_registration'></a>
+```cs
+// [DcbTag] never registers a tag type; register it as usual
+opts.Events.RegisterTagType<InvoiceId>("invoice");
+opts.Events.RegisterTagType<LineId>("line");
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/dcb_tag_sources_documentation_samples.cs#L143-L149' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_dcb_tag_members_registration' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+The tags on an event come from three places, applied in this order, and each one leaves alone a tag type the event
+already carries:
+
+1. explicit `WithTag()` calls,
+2. `[DcbTag]` members, base types' first,
+3. tag rules, in the order they were registered.
+
+The attribute, the generated readers behind it and the rules are shared with Marten and Fisher. JasperFx's
+[DCB tags](https://shared-libs.jasperfx.net/events/dcb-tags) page covers them in more detail.
+
+## Projections Grouped by Tags
+
+A multi-stream projection can group its events by a tag type with `IdentityFromTag<TTag>()`. See
+[A Projected Document per Tag Value](#projecting-by-tag) below.
+
 ## Querying Events by Tags
 
 Use `EventTagQuery` to build a query, then execute it with `QueryByTagsAsync`:
@@ -95,6 +219,20 @@ var query = new EventTagQuery().Or<StudentId>(studentId);
 var events = await session2.Events.QueryByTagsAsync(query, TestContext.Current.CancellationToken);
 ```
 <sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/dcb_documentation_samples.cs#L59-L62' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_dcb_query_by_single_tag' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+The read-only tag queries, `QueryByTagsAsync()`, `EventsExistAsync()` and `AggregateByTagsAsync()`, are on
+`IQuerySession.Events` too <Badge type="tip" text="6.0" />, so a read model or an HTTP query endpoint doesn't need a
+document session for them:
+
+<!-- snippet: sample_polecat_dcb_query_by_tags_on_a_query_session -->
+<a id='snippet-sample_polecat_dcb_query_by_tags_on_a_query_session'></a>
+```cs
+await using IQuerySession query = theStore.QuerySession();
+var events = await query.Events.QueryByTagsAsync(new EventTagQuery().Or<StudentId>(studentId),
+    TestContext.Current.CancellationToken);
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/dcb_tag_queries_on_a_query_session.cs#L71-L77' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_dcb_query_by_tags_on_a_query_session' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ### Multiple Tags (OR)
@@ -255,6 +393,168 @@ var aggregate = await session2.Events.AggregateByTagsAsync<StudentCourseEnrollme
 <!-- endSnippet -->
 
 Returns `null` if no matching events are found.
+
+### A Projected Document per Tag Value <Badge type="tip" text="6.0" /> {#projecting-by-tag}
+
+`AggregateByTagsAsync()` builds the aggregate from scratch every time you ask for it. If you'd rather keep that view
+around as a stored document, write a multi-stream projection and group it by the tag with `IdentityFromTag<TTag>()`.
+Every event that carries a `TTag` tag goes to the document whose identity is that tag's value, whatever stream the event
+was appended to.
+
+Here's a little library. Every loan and every fine is its own stream, and every event says which member it's about:
+
+<!-- snippet: sample_polecat_identity_from_tag_events -->
+<a id='snippet-sample_polecat_identity_from_tag_events'></a>
+```cs
+// The tag type: a strong-typed identifier wrapping one value
+public record MemberId(Guid Value);
+
+// Every event that's about a library member says which one
+public interface IMemberEvent
+{
+    Guid Member { get; }
+}
+
+// Each loan is its own stream
+public record BookBorrowed(Guid Member, string Title) : IMemberEvent;
+public record BookReturned(Guid Member, string Title) : IMemberEvent;
+
+// And so is each fine
+public record FineIssued(Guid Member, decimal Amount) : IMemberEvent;
+public record FinePaid(Guid Member, decimal Amount) : IMemberEvent;
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/identity_from_tag_documentation_samples.cs#L9-L28' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_identity_from_tag_events' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Register the tag type, and add a [tag rule](#tag-rules) so that every member event gets tagged with its member when
+it's built. Nobody has to remember to call `WithTag()`:
+
+<!-- snippet: sample_polecat_identity_from_tag_with_a_tag_rule -->
+<a id='snippet-sample_polecat_identity_from_tag_with_a_tag_rule'></a>
+```cs
+// One tag table, pc_event_tag_member
+opts.Events.RegisterTagType<MemberId>("member");
+
+// Tag every member event with its member when the event is built,
+// whatever stream it goes to
+opts.Events.TagWith<IMemberEvent>(e => new MemberId(e.Member));
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/identity_from_tag_documentation_samples.cs#L86-L95' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_identity_from_tag_with_a_tag_rule' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+The projection only has to say which tag type it groups by:
+
+<!-- snippet: sample_polecat_identity_from_tag_projection -->
+<a id='snippet-sample_polecat_identity_from_tag_projection'></a>
+```cs
+public class MemberActivity
+{
+    public Guid Id { get; set; }
+    public int BooksBorrowed { get; set; }
+    public int BooksOut { get; set; }
+    public decimal FinesOwed { get; set; }
+}
+
+public partial class MemberActivityProjection : MultiStreamProjection<MemberActivity, Guid>
+{
+    public MemberActivityProjection()
+    {
+        // Every event tagged with a MemberId goes to the member the tag names,
+        // whichever stream it was appended to
+        IdentityFromTag<MemberId>();
+    }
+
+    public void Apply(BookBorrowed e, MemberActivity activity)
+    {
+        activity.BooksBorrowed++;
+        activity.BooksOut++;
+    }
+
+    public void Apply(BookReturned e, MemberActivity activity) => activity.BooksOut--;
+
+    public void Apply(FineIssued e, MemberActivity activity) => activity.FinesOwed += e.Amount;
+
+    public void Apply(FinePaid e, MemberActivity activity) => activity.FinesOwed -= e.Amount;
+}
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/identity_from_tag_documentation_samples.cs#L30-L62' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_identity_from_tag_projection' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+<!-- snippet: sample_polecat_registering_an_inline_identity_from_tag_projection -->
+<a id='snippet-sample_polecat_registering_an_inline_identity_from_tag_projection'></a>
+```cs
+// Updated in the same transaction as the events
+opts.Projections.Add(new MemberActivityProjection(), ProjectionLifecycle.Inline);
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/identity_from_tag_documentation_samples.cs#L175-L180' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_registering_an_inline_identity_from_tag_projection' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Now append events to as many streams as you like. The tag rule does the tagging, and the projection collects each
+member's events into one `MemberActivity` document:
+
+<!-- snippet: sample_polecat_identity_from_tag_appending_across_streams -->
+<a id='snippet-sample_polecat_identity_from_tag_appending_across_streams'></a>
+```cs
+await using var session = theStore.LightweightSession();
+
+// Alice borrows two books and returns one. Every loan is a separate stream
+var dune = session.Events.StartStream(new BookBorrowed(alice, "Dune")).Id;
+session.Events.StartStream(new BookBorrowed(alice, "Emma"));
+session.Events.Append(dune, new BookReturned(alice, "Dune"));
+
+// Bob borrows one book, and runs up a fine that he pays half of
+session.Events.StartStream(new BookBorrowed(bob, "Ulysses"));
+var fine = session.Events.StartStream(new FineIssued(bob, 4m)).Id;
+session.Events.Append(fine, new FinePaid(bob, 2m));
+
+// No explicit WithTag() anywhere: the tag rule tagged every event
+await session.SaveChangesAsync(TestContext.Current.CancellationToken);
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/identity_from_tag_documentation_samples.cs#L128-L145' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_identity_from_tag_appending_across_streams' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+A `TagEventsBy()` rule feeds the projection just the same, and so do `[DcbTag]` members and explicit `WithTag()` calls:
+
+<!-- snippet: sample_polecat_identity_from_tag_with_tag_events_by -->
+<a id='snippet-sample_polecat_identity_from_tag_with_tag_events_by'></a>
+```cs
+opts.Events.RegisterTagType<MemberId>("member");
+
+// The same tags, from one place that knows what every event is about
+opts.Events.TagEventsBy(data => data switch
+{
+    IMemberEvent e => [new MemberId(e.Member)],
+    _ => Array.Empty<object>()
+});
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/identity_from_tag_documentation_samples.cs#L100-L111' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_identity_from_tag_with_tag_events_by' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+The projection can run `Inline` or `Async`. Polecat stores the tags with the events, and `IdentityFromTag()` tells the
+async daemon to read them back, so the daemon and a rebuild group the events exactly the way the inline projection did:
+
+<!-- snippet: sample_polecat_rebuilding_an_identity_from_tag_projection -->
+<a id='snippet-sample_polecat_rebuilding_an_identity_from_tag_projection'></a>
+```cs
+// The daemon reads each event's stored tags back from the tag tables,
+// and groups the events again by member
+await daemon.RebuildProjectionAsync<MemberActivityProjection>(TestContext.Current.CancellationToken);
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/identity_from_tag_documentation_samples.cs#L216-L222' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_rebuilding_an_identity_from_tag_projection' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+A few things to know:
+
+- Register the tag type with `RegisterTagType()`. Polecat only stores tags of a registered type, and the async daemon
+  and rebuilds can only group by what was stored. A projection that groups by a tag type you never registered is
+  refused when the store starts, with an `InvalidProjectionException` naming the `RegisterTagType()` line to add.
+- The projection's identity is either the value the tag wraps (`Guid` here) or the tag type itself. The tag type can only
+  be the identity if it's a valid [strong-typed identifier](/documents/identity) for a document, which means a `struct`.
+  A `record` class tag is refused with a message that says so; use the wrapped value as the identity instead.
+- Unlike Marten, Polecat doesn't register a projection's strong-typed identity as a tag type for you: register it
+  yourself.
+- An event tagged with two values of the tag type goes to both documents.
+- An event with no tag of that type isn't applied to any document, even if the projection has an `Apply()` method for it.
 
 ### Identity-less Boundary Aggregates
 

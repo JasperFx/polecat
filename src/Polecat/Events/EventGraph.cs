@@ -969,6 +969,11 @@ public class EventGraph : EventRegistry, IAggregationSourceFactory<IQuerySession
             var mapping = EventMappingFor(e.EventType);
             e.EventTypeName = mapping.EventTypeName;
             e.DotNetTypeName = mapping.DotNetTypeName;
+
+            // #1179 / jasperfx#1343: every tag source -- explicit WithTag (refused when its type is not registered,
+            // marten#6226), [DcbTag] members, then the tag rules -- applied in the one shared place. Idempotent, so
+            // an event a boundary already built comes through here again unchanged.
+            ApplyEventTags(e);
             return e;
         }
 
@@ -979,7 +984,9 @@ public class EventGraph : EventRegistry, IAggregationSourceFactory<IQuerySession
         eventData = UnionTypes.Unwrap(eventData);
 
         var eventType = EventMappingFor(eventData.GetType());
-        return eventType.Wrap(eventData);
+        var wrapped = eventType.Wrap(eventData);
+        ApplyEventTags(wrapped);
+        return wrapped;
     }
 
     /// <summary>
