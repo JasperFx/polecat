@@ -1,3 +1,4 @@
+using JasperFx;
 using JasperFx.Core.Reflection;
 
 namespace Polecat.Exceptions;
@@ -10,8 +11,15 @@ namespace Polecat.Exceptions;
 /// </summary>
 public class StringIdOutsideCodePageException : Exception
 {
+    /// <summary>
+    ///     #1181: ends with a "See &lt;link&gt;" line pointing at this exception's page in the error reference, so the
+    ///     link survives into a log line or a dead letter.
+    /// </summary>
+    public override string Message => ExceptionHelpLink.AppendTo(base.Message, HelpLink);
+
     private StringIdOutsideCodePageException(string id, Type? type, int codePage, string message) : base(message)
     {
+        HelpLink = PolecatErrorReference.StringIdOutsideCodePage;
         Id = id;
         Type = type;
         CodePage = codePage;

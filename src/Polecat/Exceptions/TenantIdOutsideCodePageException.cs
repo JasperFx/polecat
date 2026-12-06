@@ -1,3 +1,4 @@
+using JasperFx;
 using Polecat.Internal;
 
 namespace Polecat.Exceptions;
@@ -10,12 +11,19 @@ namespace Polecat.Exceptions;
 /// </summary>
 public class TenantIdOutsideCodePageException : Exception
 {
+    /// <summary>
+    ///     #1181: ends with a "See &lt;link&gt;" line pointing at this exception's page in the error reference, so the
+    ///     link survives into a log line or a dead letter.
+    /// </summary>
+    public override string Message => ExceptionHelpLink.AppendTo(base.Message, HelpLink);
+
     internal TenantIdOutsideCodePageException(string tenantId, int codePage) : base(
         $"The tenant id '{tenantId}' can't be used. tenant_id is varchar, and code page {codePage} can't "
         + "represent it, so SQL Server would keep a different value with no error. Two different tenants "
         + "could then become one, and each would read and overwrite the other's documents and streams. "
         + "Use a tenant id within that code page.")
     {
+        HelpLink = PolecatErrorReference.TenantIdOutsideCodePage;
         TenantId = tenantId;
         CodePage = codePage;
     }

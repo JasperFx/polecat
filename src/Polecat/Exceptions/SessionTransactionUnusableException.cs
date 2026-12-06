@@ -1,3 +1,5 @@
+using JasperFx;
+
 namespace Polecat.Exceptions;
 
 /// <summary>
@@ -43,6 +45,12 @@ namespace Polecat.Exceptions;
 /// </remarks>
 public class SessionTransactionUnusableException : Exception
 {
+    /// <summary>
+    ///     #1181: ends with a "See &lt;link&gt;" line pointing at this exception's page in the error reference, so the
+    ///     link survives into a log line or a dead letter.
+    /// </summary>
+    public override string Message => ExceptionHelpLink.AppendTo(base.Message, HelpLink);
+
     internal SessionTransactionUnusableException(Exception? cause) : base(
         "This session cannot be used any further: SQL Server ended its transaction, so the locks and "
         + "the view of the data it held are gone, and running more commands would run them outside it. "
@@ -50,10 +58,12 @@ public class SessionTransactionUnusableException : Exception
         + (cause is null ? "" : " See the inner exception for the original failure."),
         cause)
     {
+        HelpLink = PolecatErrorReference.SessionTransactionUnusable;
     }
 
     private SessionTransactionUnusableException(string message, Exception? cause) : base(message, cause)
     {
+        HelpLink = PolecatErrorReference.SessionTransactionUnusable;
     }
 
     /// <summary>

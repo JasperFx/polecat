@@ -183,6 +183,21 @@ const config: UserConfig<DefaultTheme.Config> = {
           ]
         },
         {
+          text: 'Error Reference',
+          collapsed: true,
+          items: [
+            { text: 'Overview', link: '/errors/' },
+            { text: 'SessionTransactionUnusableException', link: '/errors/session-transaction-unusable-exception' },
+            { text: 'SnapshotWithoutStreamException', link: '/errors/snapshot-without-stream-exception' },
+            { text: 'InvalidTenantForDatabaseException', link: '/errors/invalid-tenant-for-database-exception' },
+            { text: 'KeyTooLongException', link: '/errors/key-too-long-exception' },
+            { text: 'NativeJsonNumberException', link: '/errors/native-json-number-exception' },
+            { text: 'StringIdOutsideCodePageException', link: '/errors/string-id-outside-code-page-exception' },
+            { text: 'TenantIdOutsideCodePageException', link: '/errors/tenant-id-outside-code-page-exception' },
+            { text: 'ColumnValueOutsideCodePageException', link: '/errors/column-value-outside-code-page-exception' },
+          ]
+        },
+        {
           text: 'Migration Guide',
           link: '/migration-guide',
         },

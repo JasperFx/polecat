@@ -698,6 +698,25 @@ Two things change for code that catches it:
 The details are read only on the failure path, inside the transaction that lost, so a successful save costs
 nothing more. See [where the boundary moved](/events/dcb#where-the-boundary-moved).
 
+## Upgrading to 6.0: a tag of an unregistered type is refused, and the shared DCB tag sources
+
+Polecat now applies an event's DCB tags through JasperFx's shared `EventRegistry.ApplyEventTags` (JasperFx 3.21,
+[#1179](https://github.com/JasperFx/polecat/issues/1179)), the same code Marten 10 and Fisher 2 use. That brings
+[tag rules](/events/dcb#tag-rules) (`opts.Events.TagWith<TEvent>()` and `TagEventsBy()`) and
+[`[DcbTag]` members](/events/dcb#dcb-tag-attribute) to Polecat, and changes one thing for existing code:
+
+- **`WithTag()` with a tag type you never registered throws** when the event is appended. Polecat 5 saved the event and
+  dropped the tag, because it had no table to put it in, so a tag query or an `IdentityFromTag()` projection quietly
+  missed the event. Register the tag type with `RegisterTagType()`.
+
+A multi-stream projection that groups with `IdentityFromTag<TTag>()` over an unregistered `TTag` is refused at startup
+with an `InvalidProjectionException`.
+
+Also new in 6.0: the read-only tag queries (`QueryByTagsAsync()`, `EventsExistAsync()` and `AggregateByTagsAsync()`)
+work through a plain `IQuerySession`, and Polecat's own exceptions end with a link to their page in the
+[error reference](/errors/) ([#1181](https://github.com/JasperFx/polecat/issues/1181)). Tests that compare a whole
+exception message should expect the last line, `See https://...`, or use `ShouldContain`.
+
 ## Upgrading to 6.0: Aspire and the `SqlConnection` in DI
 
 New in 6.0, and nothing breaks: a connection string set on `StoreOptions` works exactly as before
