@@ -446,6 +446,67 @@ builder.Services.AddHealthChecks()
 Call it once per store. Each store's check is registered under its own name, `HighWaterHealthCheck:IInvoicingStore`,
 with its own settings, so it can sit beside the default store's check.
 
+### Projection Lag Health Check <Badge type="tip" text="6.0" /> {#projection-lag-health-check}
+
+`AddPolecatAsyncDaemonHealthCheck()`, also from `Polecat.AspNetCore`, reports Unhealthy when an async projection
+falls behind. It is the same check as Marten's
+[`AddMartenAsyncDaemonHealthCheck`](https://martendb.io/events/projections/healthchecks.html), with the same options:
+
+<!-- snippet: sample_polecat_async_daemon_health_check -->
+<a id='snippet-sample_polecat_async_daemon_health_check'></a>
+```cs
+services.AddHealthChecks().AddPolecatAsyncDaemonHealthCheck(maxEventLag: 500);
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.AspNetCore.Testing/async_daemon_health_check.cs#L148-L152' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_async_daemon_health_check' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+It reads each async projection's progression and the high-water mark from every database of the store, and reports a
+projection as Unhealthy when it lags the mark by `maxEventLag` events **or more**, that is when its sequence is at or
+below `HighWaterMark - maxEventLag`. The default `maxEventLag` is 100. With a mark of 1000 and `maxEventLag: 100`, a
+projection at 900 is Unhealthy and one at 901 is not. The description names every lagging shard:
+
+```txt
+Unhealthy: Async projection sequence is more than 100 events behind for projection(s): Trip:All
+```
+
+The check covers every shard of every `Async` projection at its registered version, so a versioned shard such as
+`Trip:V2:All` is checked, and so is each per-tenant shard under `UseTenantPartitionedEvents`, such as
+`Trip:All:tenant1`, which is measured against its own tenant's `HighWaterMark:tenant1`. Subscriptions are not
+checked. Because it reads the database, any node can run it and every node gets the same answer, whichever one runs
+the shards.
+
+To tolerate a projection that is behind but still moving, add `maxSameLagTime`. A lagging projection is then
+Unhealthy only once its sequence hasn't changed for that long. The time is counted from the first check that found it
+lagging at that sequence, however often the check runs in between, and starts again whenever the sequence moves or
+the projection catches up:
+
+<!-- snippet: sample_polecat_async_daemon_health_check_with_same_lag_time -->
+<a id='snippet-sample_polecat_async_daemon_health_check_with_same_lag_time'></a>
+```cs
+services.AddHealthChecks()
+    .AddPolecatAsyncDaemonHealthCheck(maxEventLag: 5, maxSameLagTime: TimeSpan.FromSeconds(30));
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.AspNetCore.Testing/async_daemon_health_check.cs#L207-L212' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_async_daemon_health_check_with_same_lag_time' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+For a store registered with `AddPolecatStore<TStore>()`, use the generic overload. Each store's check is registered
+under its own name with its own settings and lag tracking, so it can sit beside the default store's check:
+
+<!-- snippet: sample_polecat_async_daemon_health_check_for_a_separate_store -->
+<a id='snippet-sample_polecat_async_daemon_health_check_for_a_separate_store'></a>
+```cs
+// Registered as "AsyncDaemonHealthCheck:ILagStore"
+services.AddHealthChecks().AddPolecatAsyncDaemonHealthCheck<ILagStore>(maxEventLag: 5);
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.AspNetCore.Testing/async_daemon_health_check.cs#L241-L246' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_async_daemon_health_check_for_a_separate_store' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+::: tip
+This check measures each projection *against* the high-water mark, so it can't see a stopped high-water agent: the
+mark freezes, the projections catch up to it, and the check reports Healthy. Run it beside
+`AddPolecatHighWaterHealthCheck()`, which watches the mark itself.
+:::
+
 ### Parked Identities Health Check <Badge type="tip" text="6.0" /> {#parked-identities-health-check}
 
 `AddPolecatParkedIdentitiesHealthCheck()`, also from `Polecat.AspNetCore`, watches the
