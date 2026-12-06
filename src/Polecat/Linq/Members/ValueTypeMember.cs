@@ -33,6 +33,12 @@ internal class ValueTypeMember : IQueryableMember
     public int? TextCapacity { get; }
     public string? BareTextLocator { get; }
 
+    /// <remarks>
+    ///     #1192: the value can already be the inner scalar, as in <c>x.Upper.CompareTo((object)5)</c>,
+    ///     which Marten 10 takes too (marten#5816). That one is bound as it is.
+    /// </remarks>
     public object? ConvertValue(object? value)
-        => value == null ? null : _valueType.ValueProperty.GetValue(value);
+        => value == null || !_valueType.OuterType.IsInstanceOfType(value)
+            ? value
+            : _valueType.ValueProperty.GetValue(value);
 }

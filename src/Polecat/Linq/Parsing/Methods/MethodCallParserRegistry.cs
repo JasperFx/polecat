@@ -35,7 +35,8 @@ internal static class MethodCallParserRegistry
     /// </remarks>
     public const string SupportedCalls =
         "string Contains/StartsWith/EndsWith/Equals/IsNullOrEmpty/ToLower/ToUpper/Trim, "
-        + "IsOneOf(...)/In(...), collection Contains(...), IsEmpty(), Equals(...), and the full text "
+        + "IsOneOf(...)/In(...), collection Contains(...), IsEmpty(), Equals(...), CompareTo(...) compared "
+        + "with 0, and the full text "
         + "search operators (PlainTextSearch, PhraseSearch, PrefixSearch, WebStyleSearch)";
 
     /// <summary>The string methods that yield text another string method can be called on.</summary>

@@ -143,68 +143,119 @@ internal class WhereClauseParser
 
     private ISqlFragment ParseComparison(BinaryExpression binary, string op)
     {
+        // #1192: x.Member.CompareTo(value) op 0, or 0 op x.Member.CompareTo(value), as Marten 10 reads it
+        if (TryParseCompareTo(binary.Left, binary.Right, op, binary, out var compareTo)
+            || TryParseCompareTo(binary.Right, binary.Left, ReverseOperator(op), binary, out compareTo))
+        {
+            return compareTo!;
+        }
+
+        return ParseComparison(binary.Left, binary.Right, op, binary);
+    }
+
+    /// <summary>
+    ///     <paramref name="left" /> <paramref name="op" /> <paramref name="right" />, which is either the two sides
+    ///     of a comparison operator or, for <c>CompareTo()</c>, its receiver and its argument.
+    ///     <paramref name="source" /> is the expression the error message names.
+    /// </summary>
+    private ISqlFragment ParseComparison(Expression left, Expression right, string op, Expression source)
+    {
         // #808: (x.Payment.Value as Card) == null is a type test: the cast is null exactly when the union
         // holds another case (or none).
-        if (TryParseCaseNullTest(binary.Left, binary.Right, op, out var caseTest)
-            || TryParseCaseNullTest(binary.Right, binary.Left, op, out caseTest))
+        if (TryParseCaseNullTest(left, right, op, out var caseTest)
+            || TryParseCaseNullTest(right, left, op, out caseTest))
         {
             return caseTest!;
         }
 
         // Handle modulo: x.Number % 2 == 0 → (member % divisor) op value
-        if (TryParseModulo(binary, op, out var moduloFragment))
+        if (TryParseModulo(left, right, op, out var moduloFragment))
         {
             return moduloFragment!;
         }
 
         // jasperfx#740: member arithmetic compared to a value — x.Version - x.CompactedVersion > N,
         // the Stream Compaction Policy's growth predicate. Both orientations.
-        if (TryParseMemberArithmetic(binary.Left, binary.Right, op, out var arithmeticFragment))
+        if (TryParseMemberArithmetic(left, right, op, out var arithmeticFragment))
         {
             return arithmeticFragment!;
         }
 
-        if (TryParseMemberArithmetic(binary.Right, binary.Left, ReverseOperator(op), out arithmeticFragment))
+        if (TryParseMemberArithmetic(right, left, ReverseOperator(op), out arithmeticFragment))
         {
             return arithmeticFragment!;
         }
 
         // Handle string transform methods: x.Name.ToLower() == "value"
-        if (TryParseMethodTransform(binary.Left, binary.Right, op, out var transformFragment))
+        if (TryParseMethodTransform(left, right, op, out var transformFragment))
         {
             return transformFragment!;
         }
 
-        if (TryParseMethodTransform(binary.Right, binary.Left, ReverseOperator(op), out transformFragment))
+        if (TryParseMethodTransform(right, left, ReverseOperator(op), out transformFragment))
         {
             return transformFragment!;
         }
 
         // Try to resolve: left=member, right=value
-        if (TryResolveMemberAndValue(binary.Left, binary.Right, out var member, out var value))
+        if (TryResolveMemberAndValue(left, right, out var member, out var value))
         {
             return BuildComparisonFilter(member!, value, op);
         }
 
         // Try reversed: left=value, right=member
-        if (TryResolveMemberAndValue(binary.Right, binary.Left, out member, out value))
+        if (TryResolveMemberAndValue(right, left, out member, out value))
         {
             // Reverse the operator for reversed operands
             op = ReverseOperator(op);
             return BuildComparisonFilter(member!, value, op);
         }
 
-        if (TryParseComputedComparison(binary, op, out var computedFragment, out var reason))
+        if (TryParseComputedComparison(left, right, op, out var computedFragment, out var reason))
         {
             return computedFragment!;
         }
 
         throw new BadLinqExpressionException(
-            $"Polecat cannot translate the comparison '{binary}' to SQL"
+            $"Polecat cannot translate the comparison '{source}' to SQL"
             + (string.IsNullOrEmpty(reason) ? "" : $": {reason}")
             + ". Compare a member, or a value computed from members with arithmetic, concatenation, ToUpper(), "
             + "ToLower() or Length, to a value (x.Age > 30), or run the query as raw SQL through "
             + "session.AdvancedSql.QueryAsync<T>(...).");
+    }
+
+    /// <summary>
+    ///     #1192, parity with Marten 10 (marten#4920, marten#5816): <c>a.CompareTo(b) op 0</c> is <c>a op b</c>,
+    ///     whichever of <c>a</c> and <c>b</c> reads the document. It is how a range is written over a type C#
+    ///     gives no <c>&lt;</c> operator, a <c>Guid</c>, a string or a strong-typed id, as in keyset paging with
+    ///     <c>x.Id.CompareTo(cursor) &gt; 0</c>. The comparison is then SQL Server's, like an
+    ///     <c>OrderBy()</c> on the same member: a string in the column's collation, a <c>Guid</c> in
+    ///     <c>uniqueidentifier</c> order. Anything but the constant 0 on the other side is refused.
+    /// </summary>
+    private bool TryParseCompareTo(Expression callSide, Expression otherSide, string op, Expression source,
+        out ISqlFragment? fragment)
+    {
+        fragment = null;
+
+        if (StripConvert(callSide) is not MethodCallExpression
+            {
+                Method.Name: nameof(IComparable.CompareTo), Object: not null, Arguments.Count: 1
+            } call
+            || call.Method.ReturnType != typeof(int)
+            || !ParameterFinder.ReferencesParameter(call))
+        {
+            return false;
+        }
+
+        if (ParameterFinder.ReferencesParameter(otherSide) || ExtractValue(otherSide) is not 0)
+        {
+            throw new BadLinqExpressionException(
+                $"Polecat cannot translate '{source}' to SQL. CompareTo() translates only when it is compared "
+                + "with the constant 0, as in x.Number.CompareTo(10) > 0 or x.Id.CompareTo(cursor) <= 0.");
+        }
+
+        fragment = ParseComparison(call.Object, call.Arguments[0], op, source);
+        return true;
     }
 
     private bool TryParseCaseNullTest(Expression castSide, Expression valueSide, string op,
@@ -333,18 +384,18 @@ internal class WhereClauseParser
         return true;
     }
 
-    private bool TryParseModulo(BinaryExpression binary, string op, out ISqlFragment? fragment)
+    private bool TryParseModulo(Expression left, Expression right, string op, out ISqlFragment? fragment)
     {
         fragment = null;
 
         // Two values of the row compared, or a computed divisor: TryParseComputedComparison
-        if (ParameterFinder.ReferencesParameter(binary.Left) && ParameterFinder.ReferencesParameter(binary.Right))
+        if (ParameterFinder.ReferencesParameter(left) && ParameterFinder.ReferencesParameter(right))
         {
             return false;
         }
 
         // Pattern: (x.Number % divisor) op value
-        if (binary.Left is BinaryExpression { NodeType: ExpressionType.Modulo } modulo
+        if (left is BinaryExpression { NodeType: ExpressionType.Modulo } modulo
             && !ParameterFinder.ReferencesParameter(modulo.Right))
         {
             var unwrapped = StripConvert(modulo.Left);
@@ -352,7 +403,7 @@ internal class WhereClauseParser
             {
                 var member = _memberFactory.ResolveMember(me);
                 var divisor = ExtractValue(modulo.Right);
-                var value = ExtractValue(binary.Right);
+                var value = ExtractValue(right);
 
                 // These two are written into the SQL rather than bound, so they have to be SQL's
                 // numbers and not the culture's (#848): de-DE would write 2,5 and sv-SE U+2212 for -1.
@@ -363,7 +414,7 @@ internal class WhereClauseParser
         }
 
         // Reversed pattern: value op (x.Number % divisor)
-        if (binary.Right is BinaryExpression { NodeType: ExpressionType.Modulo } moduloR
+        if (right is BinaryExpression { NodeType: ExpressionType.Modulo } moduloR
             && !ParameterFinder.ReferencesParameter(moduloR.Right))
         {
             var unwrapped = StripConvert(moduloR.Left);
@@ -371,7 +422,7 @@ internal class WhereClauseParser
             {
                 var member = _memberFactory.ResolveMember(me);
                 var divisor = ExtractValue(moduloR.Right);
-                var value = ExtractValue(binary.Left);
+                var value = ExtractValue(left);
                 var reversedOp = ReverseOperator(op);
                 fragment = new WhereFragment(string.Create(CultureInfo.InvariantCulture,
                     $"({member.TypedLocator} % {divisor}) {reversedOp} {value}"));
@@ -506,20 +557,20 @@ internal class WhereClauseParser
     ///     (<c>x.Grid[0][0] &lt; x.Values[1]</c>). Each side reading the row is translated by
     ///     <see cref="ScalarTranslation" /> or the comparison is refused; the other side is bound.
     /// </summary>
-    private bool TryParseComputedComparison(BinaryExpression binary, string op, out ISqlFragment? fragment,
-        out string? reason)
+    private bool TryParseComputedComparison(Expression leftSide, Expression rightSide, string op,
+        out ISqlFragment? fragment, out string? reason)
     {
         fragment = null;
         reason = null;
 
-        var leftReads = ParameterFinder.ReferencesParameter(binary.Left);
-        var rightReads = ParameterFinder.ReferencesParameter(binary.Right);
+        var leftReads = ParameterFinder.ReferencesParameter(leftSide);
+        var rightReads = ParameterFinder.ReferencesParameter(rightSide);
         if (!leftReads && !rightReads) return false;
 
         if (leftReads && rightReads)
         {
-            if (!ScalarTranslation.TryTranslate(binary.Left, _memberFactory, out var left, out reason)
-                || !ScalarTranslation.TryTranslate(binary.Right, _memberFactory, out var right, out reason))
+            if (!ScalarTranslation.TryTranslate(leftSide, _memberFactory, out var left, out reason)
+                || !ScalarTranslation.TryTranslate(rightSide, _memberFactory, out var right, out reason))
             {
                 return false;
             }
@@ -535,8 +586,8 @@ internal class WhereClauseParser
             return true;
         }
 
-        var computed = leftReads ? binary.Left : binary.Right;
-        var valueSide = leftReads ? binary.Right : binary.Left;
+        var computed = leftReads ? leftSide : rightSide;
+        var valueSide = leftReads ? rightSide : leftSide;
         if (!leftReads) op = ReverseOperator(op);
 
         if (!ScalarTranslation.TryTranslate(computed, _memberFactory, out var sql, out reason)) return false;

@@ -72,10 +72,25 @@ public sealed class TenantIdMetadataAttribute : MetadataAttribute
     internal override void Apply(DocumentMetadataConfig config, MemberInfo member) => Map(config.TenantId, member);
 }
 
-/// <summary>Maps the <c>is_deleted</c> soft-delete flag onto this member.</summary>
-public sealed class IsSoftDeletedMetadataAttribute : MetadataAttribute
+/// <summary>
+///     Maps the <c>is_deleted</c> soft-delete flag onto this <c>bool</c> member. Means the same as
+///     <see cref="SoftDeletedMetadataAttribute" />, the name Marten 10 uses, which is the one to write in a
+///     document shared across stores.
+/// </summary>
+public class IsSoftDeletedMetadataAttribute : MetadataAttribute
 {
-    internal override void Apply(DocumentMetadataConfig config, MemberInfo member) => Map(config.IsSoftDeleted, member);
+    internal sealed override void Apply(DocumentMetadataConfig config, MemberInfo member)
+        => Map(config.IsSoftDeleted, member);
+}
+
+/// <summary>
+///     #1193: maps the <c>is_deleted</c> soft-delete flag onto this <c>bool</c> member. The same attribute as
+///     <see cref="IsSoftDeletedMetadataAttribute" />, under the name Marten 10 gave it (marten#6194), so one
+///     document class reads the flag the same way on Marten, Polecat and Fisher.
+/// </summary>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
+public sealed class SoftDeletedMetadataAttribute : IsSoftDeletedMetadataAttribute
+{
 }
 
 /// <summary>#421: maps the <c>deleted_at</c> soft-delete timestamp onto this member.</summary>

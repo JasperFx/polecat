@@ -129,10 +129,13 @@ var results = await session.Query<User>()
     .Where(x => x.Email.Equals("Admin@Example.com", StringComparison.OrdinalIgnoreCase))
     .ToListAsync();
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L475-L479' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_case_insensitive_equals' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.LinqTests/Linq/linq_documentation_samples.cs#L502-L506' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_linq_case_insensitive_equals' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 `Equals()` is the only string method that takes a `StringComparison`. `StartsWith()`, `EndsWith()` and
-`Contains()` with one are refused with `BadLinqExpressionException`, as are `string.Compare()`, `CompareTo()` and
+`Contains()` with one are refused with `BadLinqExpressionException`, as are `string.Compare()` and
 `Regex.IsMatch()`. Compare `ToLower()` of the member with a lower-case value instead, or run the query as raw SQL
 through `session.AdvancedSql.QueryAsync<T>(...)`.
+
+`x.Name.CompareTo("m") < 0` translates to `x.Name < 'm'`, ordered by the database collation like an `OrderBy()` on
+the same member, not by .NET's culture. See [CompareTo()](/documents/querying/linq/operators#compareto).

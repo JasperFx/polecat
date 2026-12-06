@@ -26,6 +26,7 @@ read.
 | Shape | Example |
 | --- | --- |
 | `==`, `!=`, `>`, `>=`, `<` and `<=` on members, members of members (`x.Address.City`), and between two members | [Comparison Operators](/documents/querying/linq/operators#comparison-operators) |
+| `CompareTo()` compared with 0, `x.Id.CompareTo(cursor) > 0`, on any member those compare, strings, Guids and strong-typed ids included <Badge type="tip" text="6.0" /> | [CompareTo()](/documents/querying/linq/operators#compareto) |
 | `&&`, `\|\|` and `!`, and boolean members: `x.Flag`, `!x.Flag`, `x.Flag == false` | [Boolean Logic](/documents/querying/linq/operators#boolean-logic) |
 | Arithmetic and `%` inside a predicate | [Arithmetic](/documents/querying/linq/operators#arithmetic) |
 | `== null`, `!= null`, and `HasValue` and `Value` of a nullable | [Null Checks](/documents/querying/linq/operators#null-checks) |
@@ -46,6 +47,7 @@ read.
 | `StartsWith()`, `EndsWith()` and `Contains()` | [Searching on String Fields](/documents/querying/linq/strings#contains) |
 | `==`, `!=` and `Equals()`, comparing the whole value, trailing spaces included | [Equals](/documents/querying/linq/strings#equals) |
 | `Equals(value, StringComparison.OrdinalIgnoreCase)` | [Case Sensitivity](/documents/querying/linq/strings#case-sensitivity) |
+| `CompareTo(value)` compared with 0, in the database collation | [CompareTo()](/documents/querying/linq/operators#compareto) |
 | `string.IsNullOrEmpty()` and `string.IsNullOrWhiteSpace()` | [IsNullOrEmpty](/documents/querying/linq/strings#isnullorempty) |
 | `ToLower()`, `ToUpper()`, their `Invariant` forms, `Trim()`, `TrimStart()` and `TrimEnd()`, chained | [Chaining](/documents/querying/linq/strings#chaining) |
 | `Length` | [Members of .NET Types](#members-of-net-types) |
@@ -119,7 +121,7 @@ read.
 | `Include()` | Polecat has no `Include()` | Load the related documents with a second query, or both in one [batched query](/documents/querying/batched-queries) |
 | `Order()`, `OrderDescending()`, `Reverse()`, `TakeWhile()`, `SkipWhile()`, `Concat()`, `Union()`, `Except()`, `Zip()` and `DefaultIfEmpty()` outside a join | `BadLinqExpressionException` | Load the rows with `ToListAsync()` and apply the operator in memory, or use `session.AdvancedSql.QueryAsync<T>(sql)` |
 | A narrowing `OfType<TSubClass>()` | `BadLinqExpressionException` | `Query<TSubClass>()` |
-| A method call in `Where()` Polecat has no translation for, such as `SequenceEqual()`, `Regex.IsMatch()`, `CompareTo()`, `string.Compare()`, or `StartsWith()`, `EndsWith()` or `Contains()` with a `StringComparison` | `BadLinqExpressionException`, naming the calls that do translate | Rewrite it over the calls in the tables above, or use `session.AdvancedSql.QueryAsync<T>(sql)` |
+| A method call in `Where()` Polecat has no translation for, such as `SequenceEqual()`, `Regex.IsMatch()`, `string.Compare()`, or `StartsWith()`, `EndsWith()` or `Contains()` with a `StringComparison` | `BadLinqExpressionException`, naming the calls that do translate | Rewrite it over the calls in the tables above, or use `session.AdvancedSql.QueryAsync<T>(sql)` |
 | `Any()`, `Any(predicate)`, `All()` and the `Count()` method on a child collection | `BadLinqExpressionException` | The `Count` property, `IsEmpty()` or `Contains()`, or raw SQL with `OPENJSON`. See [Querying within Child Collections](/documents/querying/linq/child-collections) |
 | A computed `OrderBy()` key, or a computed `Select()` followed by another operator, that SQL Server would not compute the way .NET does: a `Math` call, `? :`, `??`, `Substring()`, decimal division, a narrowing cast, floating point `%` | `BadLinqExpressionException` | Load the rows and order or compute in memory. See [Computed keys](/documents/querying/linq/operators#computed-keys) |
 | An ordering with an `IComparer<T>` on a key that reads the document | `BadLinqExpressionException` | Rely on the database collation, or order in memory. See [Ordering](/documents/querying/linq/operators#ordering) |
