@@ -4,22 +4,20 @@ using System.Runtime.CompilerServices;
 namespace Polecat.Tests.Compilation;
 
 /// <summary>
-///     #970, Critter Stack plan decision D4: runtime-async is on by default for the net11.0 build of Polecat's
-///     own assemblies (PolecatRuntimeAsync in Directory.Build.props). net10.0 cannot load runtime-async code, so
-///     it stays off there. Polecat has no runtime code generation, so there is no GenerationRules switch to pin.
-///     Wolverine's CoreTests.Compilation.runtime_async_defaults_5150 is the model.
+///     #970: Polecat's own net11.0 assemblies are compiled with runtime-async only when a build opts in with
+///     -p:PolecatRuntimeAsync=true, which also defines POLECAT_RUNTIME_ASYNC. It is off by default for the .NET 11
+///     release because crossgen2 (ReadyToRun) crashes on some runtime-async code (dotnet/runtime#137734,
+///     jasperfx#1338); #1189 re-evaluates the default. net10.0 cannot load runtime-async code, so it stays off there.
+///     Polecat has no runtime code generation, so there is no GenerationRules switch to pin. Modelled on Marten's
+///     CoreTests.runtime_async_defaults_5886 and Wolverine's CoreTests.Compilation.runtime_async_defaults_5150.
 /// </summary>
-/// <remarks>
-///     A build with -p:PolecatRuntimeAsync=false fails the net11.0 branch on purpose: that is the opt-out, and
-///     this test pins the default.
-/// </remarks>
 public class runtime_async_defaults_970
 {
     // MethodImplAttributes.Async, the flag the compiler sets on a runtime-async method
     private const MethodImplAttributes AsyncFlag = (MethodImplAttributes)0x2000;
 
     [Fact]
-    public void the_polecat_assembly_is_compiled_with_runtime_async_only_on_net11()
+    public void the_polecat_assembly_is_compiled_with_runtime_async_only_when_opted_in_on_net11()
     {
         var types = typeof(DocumentStore).Assembly.GetTypes();
 
@@ -33,7 +31,7 @@ public class runtime_async_defaults_970
                         t.IsDefined(typeof(CompilerGeneratedAttribute)))
             .ToArray();
 
-#if NET11_0_OR_GREATER
+#if NET11_0_OR_GREATER && POLECAT_RUNTIME_ASYNC
         runtimeAsyncMethods.ShouldBeGreaterThan(0);
 
         // Async iterators are not converted by runtime-async, so they keep their state machines. Every one left

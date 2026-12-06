@@ -5,8 +5,9 @@
 Polecat 6.0 is Polecat's part of the Critter Stack's .NET 11 release, beside JasperFx 3, Weasel 10, Marten 10,
 Fisher 2 and Wolverine 7.
 
-- **Targets `net10.0` and `net11.0`.** `net9.0` is dropped. The `net11.0` build is compiled with runtime-async and
-  uses the .NET 11 GA packages.
+- **Targets `net10.0` and `net11.0`.** `net9.0` is dropped. The `net11.0` build uses the .NET 11 GA packages. Polecat's
+  own assemblies are not compiled with runtime-async for now, so that ReadyToRun publishing works (see
+  [below](#runtime-async-on-net11-0)).
 - **Dependencies:** JasperFx 3.21.1, Weasel 10.0.0, `Microsoft.Data.SqlClient` 7.1.2, and EF Core 10 or 11 by framework
   for `Polecat.EntityFrameworkCore`.
 - **Defaults follow Marten 10**: extended progression tracking, inline projection side effects (with a startup
@@ -228,33 +229,30 @@ for version `0`, which still means "the latest".
 event it walks back over. It folds forward once to find the last event that leaves an aggregate, then builds that
 prefix once, so it returns the same aggregate as before without the quadratic cost of a long trailing run of deletes.
 
-## Upgrading to 6.0: the net11.0 build uses runtime-async
+## Upgrading to 6.0: the net11.0 build does not use runtime-async (yet) {#runtime-async-on-net11-0}
 
-On `net11.0`, Polecat's own assemblies are compiled with the C# compiler's **runtime-async** feature
-([#970](https://github.com/JasperFx/polecat/issues/970), Critter Stack plan decision D4). The runtime runs
-Polecat's `async` methods directly instead of through compiler-built state machines, which removes most of
-the allocations an `await` used to cost. The `net10.0` build is unchanged: the .NET 10 runtime cannot load
-runtime-async code. JasperFx and Wolverine make the same default on `net11.0`.
+The `net11.0` packages of Polecat are **not** compiled with the C# compiler's **runtime-async** feature. The 6.0
+release candidates were ([#970](https://github.com/JasperFx/polecat/issues/970)), but crossgen2 (ReadyToRun) crashes on
+some runtime-async code ([dotnet/runtime#137734](https://github.com/dotnet/runtime/issues/137734)), so a `net11.0`
+application that publishes with `PublishReadyToRun=true` could fail on them. JasperFx
+([jasperfx#1338](https://github.com/JasperFx/jasperfx/issues/1338)) and Marten
+([marten#6222](https://github.com/JasperFx/marten/issues/6222)) turned their own runtime-async builds off for the same
+reason. Polecat's async methods therefore run as compiler-built state machines on `net11.0`, as they do on `net10.0`.
+The default is re-evaluated, together with the rest of the Critter Stack, once a .NET 11 servicing release fixes
+crossgen2 ([#1189](https://github.com/JasperFx/polecat/issues/1189)).
 
-Nothing in Polecat's API changes. What can look different is what async code looks like at runtime:
+Nothing in Polecat's API depends on it either way. Polecat has no runtime code generation, so there is no
+generated-code switch to set. The JasperFx.Events source generator's output, such as aggregate evolvers, compiles as
+part of **your** project, so your project's compiler settings decide whether that code uses runtime-async.
 
-- **Stack traces** of exceptions thrown through Polecat's async methods.
-- **Debugger stepping** through Polecat's async code.
-- **APM agents and profilers** that hook async state machines. Check yours against the `net11.0` build.
-
-Polecat has no runtime code generation, so there is no generated-code switch to set. The
-JasperFx.Events source generator's output, such as aggregate evolvers, compiles as part of **your**
-project, so your project's compiler settings decide whether that code uses runtime-async.
-
-The opt-out is a build property of Polecat itself, so it applies when you build Polecat from source:
+To build Polecat from source with runtime-async, opt in with a build property:
 
 ```bash
-dotnet build -p:PolecatRuntimeAsync=false
+dotnet build -p:PolecatRuntimeAsync=true
 ```
 
-Changing the switch does not trigger a recompile; clean `bin/` and `obj/` first. A `net11.0` application
-consuming the NuGet package always gets the runtime-async `net11.0` assembly; until a release ships with
-the default turned off, the only other way out is to target `net10.0`.
+Changing the switch does not trigger a recompile; clean `bin/` and `obj/` first. It only affects the `net11.0` build:
+the .NET 10 runtime cannot load runtime-async code.
 
 ## Upgrading to 6.0: `ISerializer` gains UTF-8 byte-path overloads
 
