@@ -952,6 +952,13 @@ public class PolecatComplianceFixture : EventStoreComplianceFixture<IDocumentSes
         public void TagWith<TEvent>(Func<TEvent, object?> rule) where TEvent : notnull
             => _options.Events.TagWith(rule);
 
+        /// <summary>
+        ///     jasperfx#1356 (#1187): the typed rule, which records its tag type, through Polecat's public
+        ///     <c>opts.Events.TagWith&lt;TEvent, TTag&gt;</c>.
+        /// </summary>
+        public void TagWith<TEvent, TTag>(Func<TEvent, TTag?> rule) where TEvent : notnull where TTag : class
+            => _options.Events.TagWith<TEvent, TTag>(rule);
+
         /// <inheritdoc cref="TagWith{TEvent}" />
         public void TagEventsBy(Func<object, IEnumerable<object>?> tagger)
             => _options.Events.TagEventsBy(tagger);

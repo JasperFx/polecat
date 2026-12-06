@@ -1643,6 +1643,43 @@ public class EventStoreOptions : IEventStoreInstrumentation
     }
 
     /// <summary>
+    ///     Derive a DCB tag of type <typeparamref name="TTag" /> from an event's own data, for every event appended
+    ///     through this store. Prefer it to <see cref="TagWith{TEvent}" />: it tags exactly the same way, and it also
+    ///     records the tag type on the rule (<see cref="IEventTagRule.TagType" />), so an Event Model can report the
+    ///     tag and <c>EventRegistry.TagTypesFromRules</c> can list it without running the rule. Return null to leave
+    ///     an event untagged. This overload is for a reference-type tag; a <see langword="struct" /> tag type binds to
+    ///     its <see cref="Nullable{T}" /> sibling.
+    /// </summary>
+    /// <remarks>
+    ///     #1187: forwards to the typed <c>EventRegistry.TagWith&lt;TEvent, TTag&gt;</c> (jasperfx#1356).
+    /// </remarks>
+    /// <example>
+    ///     <code>
+    ///     opts.Events.RegisterTagType&lt;InvoiceId&gt;("invoice");
+    ///     opts.Events.TagWith&lt;InvoiceCreated, InvoiceId&gt;(e =&gt; new InvoiceId(e.Invoice));
+    ///     </code>
+    /// </example>
+    public EventStoreOptions TagWith<TEvent, TTag>(Func<TEvent, TTag?> rule) where TEvent : notnull where TTag : class
+    {
+        EventGraph!.TagWith<TEvent, TTag>(rule);
+        return this;
+    }
+
+    /// <summary>
+    ///     Derive a DCB tag of the <see langword="struct" /> type <typeparamref name="TTag" /> from an event's own
+    ///     data, recording the tag type on the rule exactly as the reference-type overload does. Return null to leave
+    ///     an event untagged.
+    /// </summary>
+    /// <remarks>
+    ///     #1187: forwards to the typed <c>EventRegistry.TagWith&lt;TEvent, TTag&gt;</c> (jasperfx#1356).
+    /// </remarks>
+    public EventStoreOptions TagWith<TEvent, TTag>(Func<TEvent, TTag?> rule) where TEvent : notnull where TTag : struct
+    {
+        EventGraph!.TagWith<TEvent, TTag>(rule);
+        return this;
+    }
+
+    /// <summary>
     ///     Derive every DCB tag an event carries from one store-wide rule. Return null or an empty sequence for an
     ///     event with no tags. Composes with <see cref="TagWith{TEvent}" /> exactly as a second rule would.
     /// </summary>

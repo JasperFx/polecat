@@ -213,6 +213,30 @@ Rules compose the way you'd expect:
 A rule that produces a tag type you never registered throws, rather than writing an event whose tag no query can ever
 match.
 
+#### Typed Tag Rules <Badge type="tip" text="6.0" /> {#typed-tag-rules}
+
+Give `TagWith` a second type argument, the tag type the rule produces, and it tags the event exactly the same way:
+
+<!-- snippet: sample_polecat_dcb_typed_tag_rules -->
+<a id='snippet-sample_polecat_dcb_typed_tag_rules'></a>
+```cs
+// The second type argument is the tag type the rule produces
+opts.Events.TagWith<IInvoiceEvent, InvoiceId>(e => new InvoiceId(e.Invoice));
+opts.Events.TagWith<LineInvoiced, LineId>(e => new LineId(e.Line));
+
+// A struct tag type works too, and null still leaves the event untagged
+opts.Events.TagWith<InvoiceOpened, InvoiceTermId>(e =>
+    e.Customer == "" ? null : new InvoiceTermId(e.Invoice));
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/dcb_tag_sources_documentation_samples.cs#L73-L83' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_dcb_typed_tag_rules' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Prefer the typed form. An untyped rule returns `object`, so nothing outside the rule knows which tag it adds until it
+runs. A typed rule declares its tag type, so `EventRegistry.TagTypesFromRules(eventType)` can list it (counting rules
+declared on base types and interfaces), and an Event Model, Wolverine's `describe-event-model` for one, can report the
+tag on the event the same way it reports a `[DcbTag]` member. `TagEventsBy()` below can't declare its tag types, so an
+Event Model won't show the tags it adds.
+
 When an application already owns a single place that knows what an event is about, hand that over whole instead of
 restating it as one registration per tag type:
 
@@ -226,7 +250,7 @@ opts.Events.TagEventsBy(data => data switch
     _ => Array.Empty<object>()
 });
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/dcb_tag_sources_documentation_samples.cs#L70-L79' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_dcb_tag_events_by' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/dcb_tag_sources_documentation_samples.cs#L91-L100' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_dcb_tag_events_by' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Return an empty sequence to leave an event untagged. The rule receives the event body: the stream is assigned after the
@@ -261,7 +285,7 @@ never registers the tag type, so register it as usual, or the event throws when 
 opts.Events.RegisterTagType<InvoiceId>("invoice");
 opts.Events.RegisterTagType<LineId>("line");
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/dcb_tag_sources_documentation_samples.cs#L143-L149' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_dcb_tag_members_registration' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/dcb_tag_sources_documentation_samples.cs#L212-L218' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_dcb_tag_members_registration' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 The tags on an event come from three places, applied in this order, and each one leaves alone a tag type the event
