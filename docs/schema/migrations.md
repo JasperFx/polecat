@@ -88,6 +88,18 @@ opts.StartupMigrationLockTimeout = TimeSpan.FromMinutes(5);
 
 If the wait runs out, a session's first use fails and the next use tries again, and an apply fails or carries on according to `ResourceMigrationFailureMode`.
 
+At startup (`ApplyAllDatabaseChangesOnStartup()`), a migration that fails, a lost lock included, is ruled on by
+`StoreOptions.ResourceMigrationFailureMode` <Badge type="tip" text="6.0" />. It defaults from the active JasperFx profile,
+which you configure with `AddJasperFx()`, and you can set it on the store to override the profile:
+
+```cs
+opts.ResourceMigrationFailureMode = ResourceMigrationFailureMode.ContinueOnFailures;
+```
+
+- `FailFast`, the default, aborts startup.
+- `ContinueOnFailures` logs the failure and carries on starting up, but skips the `IInitialData` seeders: the replica
+  that won the lock may still be changing the schema they would write to.
+
 A session with a transaction open never waits, because a migration waiting on that transaction's locks would then wait on the session forever, with nothing SQL Server can detect. If the lock is taken it skips the check, so a table that exists is used as normal and a table that does not fails the statement straight away. A HiLo sequence used outside a session behaves the same way, because it can't tell whether its caller has a transaction open.
 
 

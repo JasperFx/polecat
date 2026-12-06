@@ -1,6 +1,7 @@
-using Microsoft.Extensions.Hosting;
+using JasperFx;
+using JasperFx.Resources;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
+using Polecat.Storage;
 
 namespace Polecat.Internal;
 
@@ -9,66 +10,68 @@ namespace Polecat.Internal;
 ///     #345 application-assembly-reuse warning, applies database schema changes when
 ///     <c>ApplyAllDatabaseChangesOnStartup()</c> opted in, and runs InitialData seeders on startup.
 /// </summary>
-internal class PolecatActivator : IHostedService
+/// <remarks>
+///     <para>
+///         #1180 (marten#6196): JasperFx's <see cref="StoreActivator{TStore,TDatabase}" />, as Marten's and Fisher's
+///         activators are. It rules on a failed migration with <see cref="StoreOptions.ResourceMigrationFailureMode" />,
+///         which defaults from <c>JasperFxOptions.ActiveProfile</c>: under <c>FailFast</c> startup aborts, and under
+///         <c>ContinueOnFailures</c> the failure is logged, startup continues and the seeders are skipped, because the
+///         schema they would write to may not be the configured one yet. The hand-written activator this replaces
+///         ran the seeders whatever happened to the migration, and nothing fed it the profile's failure mode.
+///     </para>
+///     <para>
+///         Every <see cref="PolecatDatabase" /> stays on Weasel's <c>FailFast</c>, so a lost migration lock reaches
+///         this class as an exception rather than as an apply that returned as if nothing needed doing.
+///     </para>
+/// </remarks>
+internal class PolecatActivator : StoreActivator<IDocumentStore, PolecatDatabase>
 {
-    private readonly IDocumentStore _store;
-    private readonly ILogger<PolecatActivator> _logger;
-
-    public PolecatActivator(IDocumentStore store, ILogger<PolecatActivator>? logger = null)
+    public PolecatActivator(IDocumentStore store, ILogger<PolecatActivator>? logger = null) : base(store, logger)
     {
-        _store = store;
-        _logger = logger ?? NullLogger<PolecatActivator>.Instance;
     }
 
-    public async Task StartAsync(CancellationToken cancellationToken)
+    protected override bool ShouldApplyChangesOnStartup => Store.Options.ShouldApplyChangesOnStartup;
+
+    protected override ResourceMigrationFailureMode FailureMode => Store.Options.ResourceMigrationFailureMode;
+
+    // Seeders always run (#219) once the schema step, if any, has settled
+    protected override IEnumerable<JasperFx.IInitialData<IDocumentStore>> InitialData => Store.Options.InitialData;
+
+    // #345: JasperFx's GH-3521 application-assembly-reuse warning (jasperfx#543), logged once, first, so it is heard
+    // even if the migration then throws. JasperFx only detects the condition; consumers surface it.
+    protected override string? ApplicationAssemblyReuseWarning => Store.Options.ApplicationAssemblyReuseWarning;
+
+    /// <summary>
+    ///     #514: EVERY tenant database, not just the one behind <c>StoreOptions.ConnectionString</c>. Resolved
+    ///     asynchronously so a dynamic tenancy (<c>MasterTableTenancy</c>) reads its control table here.
+    /// </summary>
+    protected override async ValueTask<IReadOnlyList<PolecatDatabase>> BuildDatabasesAsync(CancellationToken token)
     {
-        // #345: surface JasperFx's GH-3521 application-assembly-reuse warning (jasperfx#543) once, early,
-        // so it is logged even if the schema migration below later throws. JasperFx only detects the
-        // condition — consumers surface it, and Polecat has no other always-on emit point.
-        if (_store.Options.ApplicationAssemblyReuseWarning is { } reuseWarning)
+        if (Store.Options.Tenancy is { } tenancy)
         {
-            _logger.LogWarning("{Warning}", reuseWarning);
+            return await tenancy.BuildDatabasesAsync(token).ConfigureAwait(false);
         }
 
-        if (_store.Options.ShouldApplyChangesOnStartup)
-        {
-            var documentStore = (DocumentStore)_store;
-
-            // #514: migrate EVERY tenant database, not just the one behind
-            // StoreOptions.ConnectionString. Under database-per-tenant tenancy the other tenants'
-            // databases were silently left unprovisioned, so the first write to them failed at
-            // runtime with a missing-table error long after startup had reported success. Mirrors
-            // Marten's MartenActivator, which iterates Store.Tenancy.BuildDatabases(). Resolved
-            // asynchronously so a dynamic tenancy (MasterTableTenancy) reads its control table here.
-            var tenantDatabases = _store.Options.Tenancy is { } tenancy
-                ? await tenancy.BuildDatabasesAsync(cancellationToken).ConfigureAwait(false)
-                : [documentStore.Database];
-
-            foreach (var database in tenantDatabases)
-            {
-                await database.ApplyAllConfiguredChangesToDatabaseAsync(
-                    _store.Options.BuildMigrationLock(), ct: cancellationToken).ConfigureAwait(false);
-            }
-
-            // #386: roll every configured rolling-window RANGE partition forward and retire the aged
-            // ones. The migration above already provisions the leading edge — with a rolling-window
-            // manager attached the delta is additive, a SPLIT rather than a rebuild — but migration
-            // never removes data, so the retention half has to be driven separately. Gated on the same
-            // opt-in as the migration itself: applying changes on startup is how a host says "Polecat
-            // owns this schema", and retiring a partition is emphatically a schema change.
-            await Storage.RollingPartitions.ApplyAsync(tenantDatabases, _logger, rollForward: true, dropAged: true,
-                cancellationToken).ConfigureAwait(false);
-        }
-
-        // Run initial data seeders after schema migration
-        foreach (var initialData in _store.Options.InitialData)
-        {
-            await initialData.Populate(_store, cancellationToken).ConfigureAwait(false);
-        }
+        return [((DocumentStore)Store).Database];
     }
 
-    public Task StopAsync(CancellationToken cancellationToken)
+    protected override Task ApplyChangesAsync(PolecatDatabase database, CancellationToken token)
+        => database.ApplyAllConfiguredChangesToDatabaseAsync(Store.Options.BuildMigrationLock(), ct: token);
+
+    /// <summary>
+    ///     #386: roll every configured rolling-window RANGE partition forward and retire the aged ones. The migration
+    ///     already provisions the leading edge, but migration never removes data, so the retention half is driven
+    ///     here. Only over the databases that migrated: one that failed under <c>ContinueOnFailures</c>, a lost lock
+    ///     included, is another node's to finish, and retiring a partition is emphatically a schema change.
+    /// </summary>
+    protected override async Task AfterApplyingChangesAsync(IReadOnlyList<PolecatDatabase> migrated,
+        CancellationToken token)
     {
-        return Task.CompletedTask;
+        if (migrated.Count == 0) return;
+
+        await RollingPartitions.ApplyAsync(migrated, Logger, rollForward: true, dropAged: true, token)
+            .ConfigureAwait(false);
     }
+
+    protected override string DescribeDatabase(PolecatDatabase database) => database.Identifier;
 }

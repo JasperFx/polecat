@@ -271,6 +271,31 @@ public class StoreOptions
         // log it once at startup. ??= so the first non-null value (primary or ancillary path) wins and
         // a later null never clobbers it.
         ApplicationAssemblyReuseWarning ??= options.ApplicationAssemblyReuseWarning;
+
+        // #1180 (marten#6196): the profile's failure mode, unless this store set its own
+        _resourceMigrationFailureMode ??= options.ActiveProfile.ResourceMigrationFailureMode;
+    }
+
+    private ResourceMigrationFailureMode? _resourceMigrationFailureMode;
+
+    /// <summary>
+    ///     #1180 (marten#6196): whether a failure to apply schema changes at startup, such as losing the migration
+    ///     lock to another replica during a rolling deploy, aborts startup. Defaults to
+    ///     <see cref="JasperFx.ResourceMigrationFailureMode.FailFast" />. Under
+    ///     <see cref="JasperFx.ResourceMigrationFailureMode.ContinueOnFailures" /> the failure is logged and startup
+    ///     continues, and the <c>IInitialData</c> seeders are skipped, because the schema they would write to may not be
+    ///     the configured one yet.
+    /// </summary>
+    /// <remarks>
+    ///     Left unset, it comes from the active JasperFx profile (<c>JasperFxOptions.ActiveProfile</c>, configured with
+    ///     <c>AddJasperFx()</c>); set it here to override the profile for this store. It's read by the startup activator
+    ///     (<c>ApplyAllDatabaseChangesOnStartup()</c>), not by <c>PolecatDatabase.ResourceMigrationFailureMode</c>, which
+    ///     stays at <c>FailFast</c> so that a lost lock reaches the activator as a failure.
+    /// </remarks>
+    public ResourceMigrationFailureMode ResourceMigrationFailureMode
+    {
+        get => _resourceMigrationFailureMode ?? ResourceMigrationFailureMode.FailFast;
+        set => _resourceMigrationFailureMode = value;
     }
 
     /// <summary>
@@ -625,10 +650,9 @@ public class StoreOptions
     ///     </para>
     ///     <para>
     ///     A replica that still loses after waiting this long is ruled on by
-    ///     <c>PolecatDatabase.ResourceMigrationFailureMode</c> (inherited from Weasel's
-    ///     <c>DatabaseBase</c>, and fed from <c>JasperFxOptions.ActiveProfile</c>):
-    ///     <c>ContinueOnFailures</c> starts it against the schema the winner is applying, and the
-    ///     default <c>FailFast</c> aborts.
+    ///     <see cref="ResourceMigrationFailureMode" />, which defaults from <c>JasperFxOptions.ActiveProfile</c>
+    ///     (#1180): <c>ContinueOnFailures</c> starts it against the schema the winner is applying, without running the
+    ///     <c>IInitialData</c> seeders, and the default <c>FailFast</c> aborts.
     ///     </para>
     ///     <para>
     ///     #868: despite the name, this is not only about startup any more. The daemon's schema ensure and
