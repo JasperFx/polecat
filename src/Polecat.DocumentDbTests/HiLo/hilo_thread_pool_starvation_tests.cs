@@ -52,10 +52,14 @@ public class hilo_thread_pool_starvation_tests : OneOffConfigurationsContext
     {
         ConfigureStore(opts =>
         {
-            // #1090: with MARS on, as the test connection string has it. SqlClient's managed network layer (Linux
-            // and macOS) completes a synchronous read on a MARS connection through the thread pool, so Polecat opens
-            // the connections for its own synchronous pc_hilo work without MARS.
-            new SqlConnectionStringBuilder(opts.ConnectionString).MultipleActiveResultSets.ShouldBeTrue();
+            // #1090: with MARS on. SqlClient's managed network layer (Linux and macOS) completes a synchronous read on
+            // a MARS connection through the thread pool, so Polecat opens the connections for its own synchronous
+            // pc_hilo work without MARS. Turned on here rather than taken from the test connection string, which has
+            // MARS off on the edge leg (#1184).
+            opts.ConnectionString = new SqlConnectionStringBuilder(opts.ConnectionString)
+            {
+                MultipleActiveResultSets = true
+            }.ConnectionString;
 
             opts.Schema.For<StarvationIntDoc>();
             opts.Schema.For<StarvationLongDoc>();

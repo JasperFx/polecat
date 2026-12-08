@@ -73,8 +73,9 @@ partial class Build
     ///     Which SQL Server the run is against — the workflow's <c>storage_type</c> matrix axis
     ///     (<c>default</c> = SQL Server 2025 on 11433 from docker-compose.yml, <c>edge</c> = SQL Server
     ///     2022 on 11435 from docker-compose.edge.yml). It picks the server (<c>--connection-string</c>
-    ///     or <c>--edge-connection-string</c>, unless POLECAT_TESTING_DATABASE names one) and changes
-    ///     nothing about how the tests run. It also keys the ledger, the run report and the TRX, because
+    ///     or <c>--edge-connection-string</c>, unless POLECAT_TESTING_DATABASE names one), and with it
+    ///     whether the tests run with MARS (on for default, off for edge, #1184; see
+    ///     <see cref="EdgeConnectionString" />). It also keys the ledger, the run report and the TRX, because
     ///     the two servers cost very differently per test and a balancer fed one's durations would plan
     ///     the other's lanes badly, and because a default and an edge run must not overwrite each other.
     /// </summary>
@@ -145,9 +146,19 @@ partial class Build
             throw new ArgumentException($"--test-shard {shard} is outside 1..{count}.");
     }
 
+    /// <summary>
+    ///     The edge leg's server, and the one place the two legs differ in more than the server: <b>MARS is
+    ///     off here</b> (#1184), so CI covers both connection modes. <c>MultipleActiveResultSets=False</c> is
+    ///     SqlClient's default and what most applications run, and nothing else in CI ran the suites that way:
+    ///     two of them only passed because MARS let a test leave a reader open. MARS is also SqlClient's
+    ///     least-exercised transport path on Linux, where #1184's one-off SqlException came from: SQL Server
+    ///     reported a syntax error with binary bytes as the token, between two result sets of one batch it
+    ///     had already compiled, which that batch's own text cannot produce. The default leg keeps MARS
+    ///     on, and a test that is about MARS turns it on for itself.
+    /// </summary>
     [Parameter("SQL Server connection string for --storage edge (docker-compose.edge.yml).")]
     readonly string EdgeConnectionString =
-        "Server=localhost,11435;User Id=sa;Password=P@55w0rd;Timeout=5;MultipleActiveResultSets=True;Initial Catalog=master;Encrypt=False";
+        "Server=localhost,11435;User Id=sa;Password=P@55w0rd;Timeout=5;MultipleActiveResultSets=False;Initial Catalog=master;Encrypt=False";
 
     /// <summary>
     ///     The caller's promise that the test hosts are already built for this configuration and

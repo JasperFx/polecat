@@ -227,11 +227,15 @@ public class generated_schema_script_executes
             ORDER BY t.name;
             """;
 
+        // Closed before the trigger query below: without MARS (the edge leg, #1184) a connection runs one
+        // command at a time, and a reader still open fails the next command on it.
         var tables = new List<string>();
-        await using var reader = await cmd.ExecuteReaderAsync();
-        while (await reader.ReadAsync())
+        await using (var reader = await cmd.ExecuteReaderAsync())
         {
-            tables.Add(reader.GetString(0));
+            while (await reader.ReadAsync())
+            {
+                tables.Add(reader.GetString(0));
+            }
         }
 
         tables.ShouldContain("pc_streams");
