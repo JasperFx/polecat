@@ -362,6 +362,12 @@ Every test job runs a Nuke target — `CIPolecat`, `CIAspNetCore`, `CIEfCore` (`
   the CI matrix's second axis and an opt-in locally. The two servers are separate containers, so both
   can be up at once; the ledger, the report and the TRX (`bin/<config>/<tfm>/TestResults/test-results.<storage>.trx`)
   all carry the storage leg, so a default and an edge run never overwrite each other.
+- **The edge leg runs with MARS off** (`MultipleActiveResultSets=False`, #1184); the default leg keeps it
+  on. So a test must not lean on MARS by accident: close a reader before the next command on its
+  connection. A test that is *about* MARS turns it on in its own connection string
+  (`hilo_thread_pool_starvation_tests` is the example), never by asserting what the ambient one says.
+- **CI uploads every TRX** as `test-results-<target>-<storage>[-shardNofM]`. Bobcat's report and the
+  ledger keep only a failure's message; the TRX keeps its stack trace.
 - **Retries are opt-in per test**: `[Trait("Retry", "2")]` buys one more attempt, alone, in a fresh
   process. That is Bobcat's own `DefaultFailurePolicy` since 1.0 (bobcat#661), so the build registers
   no policy of its own; the budget (2 attempts per test, 25 retries per run) is the build's. A pass on

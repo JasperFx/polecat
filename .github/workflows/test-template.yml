@@ -49,6 +49,7 @@ jobs:
     env:
       # Per-job artifact name: sibling shards of one run must not collide on upload.
       LEDGER_ARTIFACT: test-ledger-${{ inputs.NUKE_TARGET }}-${{ inputs.STORAGE_TYPE }}${{ inputs.SHARD_COUNT > 1 && format('-shard{0}of{1}', inputs.SHARD, inputs.SHARD_COUNT) || '' }}
+      TRX_ARTIFACT: test-results-${{ inputs.NUKE_TARGET }}-${{ inputs.STORAGE_TYPE }}${{ inputs.SHARD_COUNT > 1 && format('-shard{0}of{1}', inputs.SHARD, inputs.SHARD_COUNT) || '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -126,6 +127,20 @@ jobs:
           path: |
             artifacts/test-ledger/
             artifacts/test-reports/
+          retention-days: 30
+          if-no-files-found: warn
+
+      # The TRX files themselves, which keep each failure's full stack trace. Bobcat's run report and the
+      # ledger keep only the exception's message, and the reporter below prints the stack into a job log
+      # that expires. #1184's one-off SqlException could only be placed (in Weasel's schema introspection,
+      # not in the fact) because that log was still there. A separate artifact from the ledger, so the
+      # next run's ledger download does not pull these in.
+      - name: Publish TRX
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.TRX_ARTIFACT }}
+          path: "src/**/TestResults/*.trx"
           retention-days: 30
           if-no-files-found: warn
 
