@@ -8,7 +8,8 @@ Fisher 2 and Wolverine 7.
 - **Targets `net10.0` and `net11.0`.** `net9.0` is dropped. The `net11.0` build uses the .NET 11 GA packages. Polecat's
   own assemblies are not compiled with runtime-async for now, so that ReadyToRun publishing works (see
   [below](#runtime-async-on-net11-0)).
-- **Dependencies:** JasperFx 3.21.1, Weasel 10.0.0, `Microsoft.Data.SqlClient` 7.1.2, and EF Core 10 or 11 by framework
+  <!-- Jeremy to review -->
+- **Dependencies:** JasperFx 3.22.0, Weasel 10.0.0, `Microsoft.Data.SqlClient` 7.1.2, and EF Core 10 or 11 by framework
   for `Polecat.EntityFrameworkCore`.
 - **Defaults follow Marten 10**: extended progression tracking, inline projection side effects (with a startup
   warning for each inline projection that has them), parking, late-event recovery, the event append counter,
@@ -79,9 +80,10 @@ An application still on .NET 9 stays on Polecat 5.x until it moves.
 
 The foundation pins move in lockstep, so a consuming project has to move with them:
 
-| Package | 5.50.0 | 6.0 |
+<!-- Jeremy to review -->
+| Package | 5.50.1 | 6.0 |
 |---|---|---|
-| `JasperFx`, `JasperFx.Events` | 2.102 | 3.20.0 |
+| `JasperFx`, `JasperFx.Events` | 2.102 | 3.22.0 |
 | `Weasel.SqlServer`, `Weasel.Storage`, `Weasel.EntityFrameworkCore` | 9.50.0 | 10.0.0 |
 | `Microsoft.Data.SqlClient` | 7.0.0 | 7.1.2 |
 | `Microsoft.Extensions.*` (net11.0) | n/a | 11.0.0 |
@@ -92,6 +94,12 @@ Every .NET 11 package Polecat depends on is the 11.0.0 release, not a preview or
 
 The JasperFx move from 2.x to 3.x has its own guide, with every 3.x release's changes in one place: see the
 [JasperFx Migration Guide](https://shared-libs.jasperfx.net/migration-guide).
+
+<!-- Jeremy to review -->
+Weasel's move from 9.x to 10.0 has one too, [Migrating from 9.x to 10.0](https://weasel.jasperfx.net/migration-guide-10).
+Read its SQL Server schema migration notes if you add tables or other schema objects of your own to a Polecat
+store: a migration that 9.x refused, such as moving a table with rows onto RANGE partitioning or changing a key
+column that other tables' foreign keys reference, may now run, and one that ran may run differently.
 
 Four consequences worth checking in your own projects:
 
@@ -231,8 +239,9 @@ prefix once, so it returns the same aggregate as before without the quadratic co
 
 ## Upgrading to 6.0: the net11.0 build does not use runtime-async (yet) {#runtime-async-on-net11-0}
 
+<!-- Jeremy to review -->
 The `net11.0` packages of Polecat are **not** compiled with the C# compiler's **runtime-async** feature. The 6.0
-release candidates were ([#970](https://github.com/JasperFx/polecat/issues/970)), but crossgen2 (ReadyToRun) crashes on
+prereleases from 6.0.0-alpha.2 through 6.0.0-rc.5 were ([#970](https://github.com/JasperFx/polecat/issues/970)), but crossgen2 (ReadyToRun) crashes on
 some runtime-async code ([dotnet/runtime#137734](https://github.com/dotnet/runtime/issues/137734)), so a `net11.0`
 application that publishes with `PublishReadyToRun=true` could fail on them. JasperFx
 ([jasperfx#1338](https://github.com/JasperFx/jasperfx/issues/1338)) and Marten
@@ -912,9 +921,14 @@ Server compares them, and new rows go in at the end of the clustered index inste
 
 - **Documents** with a `Guid` id, or a strong-typed id wrapping a `Guid`, that you store without setting the id.
   These were version 7 Guids (`Guid.CreateVersion7()`), which SQL Server does not sort in time order.
+  <!-- Jeremy to review -->
 - **Streams** you start without an id, including the new streams a DCB `EventBoundary` starts. These were
-  COMB Guids, laid out for PostgreSQL. `opts.EventGraph.StreamIdGenerator` is the generator, and you can set
+  random `Guid.NewGuid()` values in 5.x. `opts.EventGraph.StreamIdGenerator` is the generator, and you can set
   your own `IGuidGenerator` there.
+  <!-- Jeremy to review -->
+- **Events** appended without an id, which is nearly all of them: `IEvent.Id` and `pc_events.id`. These were
+  random `Guid.NewGuid()` values in 5.x too. `pc_events` is keyed by `seq_id`, not `id`, so this changes the
+  ids, not where the rows go.
 
 Nothing to migrate. Existing ids stay as they are, and ids you assign yourself are never replaced. Don't read
 a timestamp out of these ids: they are not version 7 Guids.
@@ -1009,6 +1023,24 @@ Once `ApplyAllDatabaseChangesOnStartup()`, `resources setup` or another full app
 checks the event store's schema again under the migration lock ([#1095](https://github.com/JasperFx/polecat/issues/1095)),
 as in Marten. That check raced other processes' DDL on a shared database. The one thing you might notice: a table you
 drop by hand after the apply is not put back by the first save any more. Apply the schema again instead.
+
+<!-- Jeremy to review -->
+## Upgrading to 6.0: a failed startup migration follows the JasperFx profile
+
+`ApplyAllDatabaseChangesOnStartup()` now runs through JasperFx's shared `StoreActivator`, as Marten's and Fisher's do,
+and a migration that fails at startup, a lost migration lock included, is ruled on by the new
+`StoreOptions.ResourceMigrationFailureMode` ([#1180](https://github.com/JasperFx/polecat/issues/1180), the port of
+marten#6196). Left unset, it comes from the active JasperFx profile (`AddJasperFx()`), and the default is still
+`FailFast`. In Polecat 5 the profile's setting never reached Polecat, so a failed startup migration aborted startup
+whatever the profile said.
+
+- **If a profile you run sets `ResourceMigrationFailureMode.ContinueOnFailures`**, typically the production one, a
+  replica whose startup migration fails now logs it and keeps starting instead of aborting.
+- **Under `ContinueOnFailures` the `IInitialData` seeders are skipped** after a failed migration, because the schema
+  they write to may still be changing on the replica that won the lock.
+- To keep aborting whatever the profile says, set `opts.ResourceMigrationFailureMode = ResourceMigrationFailureMode.FailFast`.
+
+See [concurrent migrations](/schema/migrations#concurrent-migrations).
 
 ## Upgrading to 6.0: synchronous `pc_hilo` and `pc_tenants` work opens connections without MARS
 
@@ -1191,8 +1223,10 @@ These are refused with `BadLinqExpressionException` now, and were a quiet wrong 
 
 ## Deprecation: `MapPolecatMcp`
 
-`Polecat.AspNetCore`'s built-in `MapPolecatMcp()` is now `[Obsolete]` and will be **removed in the
-next major version** ([polecat#821](https://github.com/JasperFx/polecat/issues/821)). It duplicates
+<!-- Jeremy to review -->
+`Polecat.AspNetCore`'s built-in `MapPolecatMcp()` has been `[Obsolete]` since 5.x, where it was marked for removal
+in the next major version ([polecat#821](https://github.com/JasperFx/polecat/issues/821)). Polecat 6.0 still ships
+it, unchanged and still `[Obsolete]`, so code that calls it keeps compiling with the warning. It duplicates
 the `Polecat.Mcp` package, which is built on the official ModelContextProtocol SDK. Replace the call
 with `MapPolecatMcpServer()` from `Polecat.Mcp`; both default to `/polecat/mcp`, and `RequireAuthorization(...)`
 chains the same way. Do not map both on one host: they share a route.
