@@ -68,6 +68,9 @@ Fisher 2 and Wolverine 7.
   [one call is one index](#upgrading-to-6-0-one-fulltextindex-call-is-one-index).
 - **Serialization:** `ISerializer` has UTF-8 byte overloads, and `Polecat.AspNetCore` streams responses straight to
   the response body.
+  <!-- Jeremy to review -->
+- **Removed: `MapPolecatMcp()`.** `Polecat.AspNetCore`'s built-in MCP endpoint, `[Obsolete]` since 5.x, is gone. Use
+  `MapPolecatMcpServer()` from `Polecat.Mcp`. See [`MapPolecatMcp` is removed](#mappolecatmcp-is-removed).
 
 Some of this changes behaviour in an existing application. The sections below say what, what it does to an
 existing database, and how to opt out.
@@ -1221,15 +1224,39 @@ These are refused with `BadLinqExpressionException` now, and were a quiet wrong 
 - Anything but `Where()` before a `GroupJoin`, an inner source that isn't a `session.Query<T>()` (an in-memory list
   joined the database table of that type), and the `GroupJoin` overload with an `IEqualityComparer`.
 
-## Deprecation: `MapPolecatMcp`
+## Upgrading to 6.0: `MapPolecatMcp` is removed {#mappolecatmcp-is-removed}
 
 <!-- Jeremy to review -->
-`Polecat.AspNetCore`'s built-in `MapPolecatMcp()` has been `[Obsolete]` since 5.x, where it was marked for removal
-in the next major version ([polecat#821](https://github.com/JasperFx/polecat/issues/821)). Polecat 6.0 still ships
-it, unchanged and still `[Obsolete]`, so code that calls it keeps compiling with the warning. It duplicates
-the `Polecat.Mcp` package, which is built on the official ModelContextProtocol SDK. Replace the call
-with `MapPolecatMcpServer()` from `Polecat.Mcp`; both default to `/polecat/mcp`, and `RequireAuthorization(...)`
-chains the same way. Do not map both on one host: they share a route.
+`Polecat.AspNetCore`'s built-in MCP endpoint, `MapPolecatMcp()`, is removed in 6.0. It was marked `[Obsolete]` in 5.x
+for removal in the next major version ([polecat#821](https://github.com/JasperFx/polecat/issues/821)), and code that
+still calls it no longer compiles. It duplicated the `Polecat.Mcp` package, which ships with CritterWatch and is built
+on the official ModelContextProtocol SDK. Marten never had a built-in endpoint: its MCP server is `Marten.Mcp`, from
+the same place.
+
+<!-- Jeremy to review -->
+To keep an MCP server over your Polecat store, add the `Polecat.Mcp` package, register its tools and map its
+endpoint:
+
+```csharp
+using Polecat.Mcp;
+
+builder.Services.AddPolecatMcp();
+
+var app = builder.Build();
+
+// Was app.MapPolecatMcp()
+app.MapPolecatMcpServer()
+    .RequireAuthorization("AdminPolicy");
+```
+
+<!-- Jeremy to review -->
+The route is still `/polecat/mcp` by default, so MCP clients keep their URL, and `RequireAuthorization(...)` chains as
+it did. A few things differ. `Polecat.Mcp`'s tools need a CritterWatch license (`JasperFx:LicenseKey` in
+configuration), and without one every tool answers with a message asking for the license instead. Its tools are not
+the three the built-in endpoint had: they describe the event store's configuration, schema and tenancy, and read
+events by stream or by event type and time range. `Polecat.Mcp` has kept an `[Obsolete]` `MapPolecatMcp(this
+WebApplication)` alias, so with `using Polecat.Mcp;` an old `app.MapPolecatMcp()` call may still compile, with a
+warning, against that package's server. Rename it to `MapPolecatMcpServer()`.
 
 ## Upgrading past 5.47.0: DCB tag versions come from a sequence
 
@@ -2310,7 +2337,7 @@ Polecat-specific call-outs:
 
 - **`Polecat.AotSmoke`** ([source](https://github.com/JasperFx/polecat/tree/main/src/Polecat.AotSmoke), originally [PR #106](https://github.com/JasperFx/polecat/pull/106)) ships in-tree as the canonical AOT consumer example. The csproj sets `IsAotCompatible=true` + `TrimMode=full` and promotes IL2026 / IL2046 / IL2055 / IL2065 / IL2067 / IL2070 / IL2072 / IL2075 / IL2090 / IL2091 / IL2111 / IL3050 / IL3051 to errors — any regression in Polecat's AOT-clean surface fails the build.
 - **`IsAotCompatible=true`** is set on `Polecat.csproj` itself, plus both shipping extension packages — `Polecat.AspNetCore` and `Polecat.EntityFrameworkCore` (mirrors Marten PR [#4468](https://github.com/JasperFx/marten/pull/4468)'s per-extension audit). Both flagged carry method-level annotations that name the AOT-hostile upstream APIs they wrap:
-  - `Polecat.AspNetCore` — `StreamMany<T>` / `StreamOne<T>` / `StreamAggregate<T>` `ExecuteAsync` overrides carry `[RequiresDynamicCode]` + `[RequiresUnreferencedCode]` for the `JsonSerializer.SerializeToUtf8Bytes<T>` reflective overloads; `McpEndpointExtensions` class-level RUC/RDC for the JSON-RPC payload serialization in `MapPolecatMcp`. AOT consumers building Minimal-API endpoints can return `new StreamMany<MyDoc>(query)` from a `[RequiresDynamicCode]`-annotated endpoint, or supply a `JsonSerializerContext` and write a custom `IResult`.
+  - `Polecat.AspNetCore` — `StreamMany<T>` / `StreamOne<T>` / `StreamAggregate<T>` `ExecuteAsync` overrides carry `[RequiresDynamicCode]` + `[RequiresUnreferencedCode]` for the `JsonSerializer.SerializeToUtf8Bytes<T>` reflective overloads; `McpEndpointExtensions` class-level RUC/RDC for the JSON-RPC payload serialization in `MapPolecatMcp` (both removed in 6.0). AOT consumers building Minimal-API endpoints can return `new StreamMany<MyDoc>(query)` from a `[RequiresDynamicCode]`-annotated endpoint, or supply a `JsonSerializerContext` and write a custom `IResult`.
   - `Polecat.EntityFrameworkCore` — `TDoc` type parameters carry the full EF Core entity DAM set (`PublicConstructors | NonPublicConstructors | PublicFields | NonPublicFields | PublicProperties | NonPublicProperties | Interfaces`) matching `DbContext.Find<TEntity>` requirements; `TDbContext` parameters carry `PublicConstructors` matching `Activator.CreateInstance(typeof(TDbContext), ...)`. Concrete closed generics (`EfCoreSingleStreamProjection<MyEntity, MyDbContext>`) satisfy these implicitly.
 - **`Polecat.AotSmoke`** also references both extensions and exercises a constructor / `typeof()` from each, so a future annotation regression in either extension trips the smoke build before downstream consumers see it.
 - The **post-#276 fail-fast** semantics apply identically to AOT consumers — a projection registered without a `[GeneratedEvolver]` dispatcher throws `InvalidProjectionException` at host build (not at runtime via FEC fallback like Polecat 3.x). The remediation is the same as the non-AOT story — see the [SG-only projection apply dispatch](#projections-and-self-aggregating-documents-must-be-partial) section above.
