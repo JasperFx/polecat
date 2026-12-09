@@ -24,13 +24,12 @@ app.MapGet("/orders/{id:guid}", (Guid id, HttpContext context, IQuerySession ses
 `long` — as an HTTP ETag and checks incoming `If-None-Match` headers, so a caller can be told
 `304 Not Modified` without you reloading the aggregate.
 
-**MCP endpoints (deprecated).** `MapPolecatMcp` exposes the event store over the Model Context
-Protocol for agent-driven exploration of streams and events. It is marked `[Obsolete]` and will be
-removed in the next major version; use `MapPolecatMcpServer` from the `Polecat.Mcp` package instead.
+**No MCP endpoint.** The built-in `MapPolecatMcp` endpoint was removed in 6.0. For an MCP server over
+a Polecat store, use `MapPolecatMcpServer` from the `Polecat.Mcp` package, which ships with CritterWatch.
 
 ## Requirements
 
-- .NET 9 or .NET 10
+- .NET 10 or .NET 11
 - A configured Polecat `IDocumentStore` — see the [Polecat package](https://www.nuget.org/packages/Polecat/)
 
 ## Links

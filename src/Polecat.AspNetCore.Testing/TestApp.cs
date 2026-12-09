@@ -53,8 +53,6 @@ public static class TestApp
 
     public static void Configure(WebApplication app)
     {
-        app.MapPolecatMcp();
-
         // StreamOne endpoint — returns first matching document or 404
         app.MapGet("/api/issues/{id:guid}", async (Guid id, IQuerySession session) =>
             new StreamOne<StreamingIssue>(session.Query<StreamingIssue>().Where(x => x.Id == id)));
