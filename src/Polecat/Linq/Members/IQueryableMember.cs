@@ -97,6 +97,17 @@ internal interface IQueryableMember
     ///     The value as a JSON projection should write it, when that differs from
     ///     <see cref="TypedLocator" />.
     /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         It yields text or a number, never a type <c>JSON_MODIFY</c> refuses, so a projection writes it
+    ///         as it is. It need not sort as the member does: a <c>DateTime</c>'s is the stored text (#1208), and
+    ///         a <c>DayOfWeek</c>'s is the name. An ordering stays on <see cref="TypedLocator" />.
+    ///     </para>
+    ///     <para>
+    ///         Nor is it always built from <see cref="TypedLocator" />, so a <c>GROUP BY</c> on the typed
+    ///         locator does not cover it, and a grouped projection reads it through an aggregate.
+    ///     </para>
+    /// </remarks>
     string? JsonLocator => null;
 
     /// <summary>

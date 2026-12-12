@@ -134,7 +134,8 @@ internal sealed class JoinSides
         {
             var locator = JoinStatement.AliasLocator(scalar.ValueLocator(), scalarAlias);
             var typed = JoinStatement.AliasLocator(scalar.TypedLocator, scalarAlias);
-            MapOrderings(statement, ordering => ordering == typed || ordering == locator ? 0 : -1);
+            MapOrderings(statement, ordering => ordering == typed || ordering == locator ? 0 : -1,
+            position => $"{DistinctColumn}{position}");
 
             statement.DistinctColumns = $"{locator} AS {DistinctColumn}0";
             statement.DistinctSelect = new LiteralSqlFragment($"{DistinctColumn}0");
@@ -146,10 +147,11 @@ internal sealed class JoinSides
             + "columns. Project scalar members of the two documents, as in (x, o) => new { x.c.Name, o.Status }, "
             + "or materialize the rows with ToListAsync() and call Distinct() in memory");
 
-        MapOrderings(statement, ordering => columns.FindIndex(x => x.OrderLocator == ordering));
+        var sorted = new SortedSet<int>();
+        MapOrderings(statement, ordering => columns.FindIndex(x => x.OrderLocator == ordering),
+            position => DistinctProjection.SortColumn(columns, position, DistinctColumn, sorted));
 
-        statement.DistinctColumns =
-            string.Join(", ", columns.Select((x, i) => $"{x.Locator} AS {DistinctColumn}{i}"));
+        statement.DistinctColumns = DistinctProjection.DerivedColumns(columns, DistinctColumn, sorted);
 
         var members = columns.Select((x, i) =>
             new JsonObjectMember(x.JsonKey, new LiteralSqlFragment($"{DistinctColumn}{i}"), x.MemberType, x.SqlType));
@@ -158,7 +160,8 @@ internal sealed class JoinSides
         return DistinctShape.Object;
     }
 
-    private static void MapOrderings(JoinStatement statement, Func<string, int> positionOf)
+    private static void MapOrderings(JoinStatement statement, Func<string, int> positionOf,
+        Func<int, string> columnAt)
     {
         for (var i = 0; i < statement.OrderBys.Count; i++)
         {
@@ -171,7 +174,7 @@ internal sealed class JoinSides
                     + "is not projected. Project it, or order the rows in memory");
             }
 
-            statement.OrderBys[i] = ($"{DistinctColumn}{position}", descending);
+            statement.OrderBys[i] = (columnAt(position), descending);
         }
     }
 

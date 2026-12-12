@@ -11,7 +11,7 @@ internal class QueryableMember : IQueryableMember
 {
     public QueryableMember(string rawLocator, string typedLocator, Type memberType, bool isBoolean = false,
         string? locatorSqlType = null, int? textCapacity = null, string? bareTextLocator = null,
-        bool mayBeObject = false)
+        bool mayBeObject = false, string? jsonLocator = null)
     {
         RawLocator = rawLocator;
         TypedLocator = typedLocator;
@@ -21,6 +21,7 @@ internal class QueryableMember : IQueryableMember
         TextCapacity = textCapacity;
         BareTextLocator = bareTextLocator;
         MayBeObject = mayBeObject;
+        JsonLocator = jsonLocator;
     }
 
     public Type MemberType { get; }
@@ -31,6 +32,7 @@ internal class QueryableMember : IQueryableMember
     public int? TextCapacity { get; }
     public string? BareTextLocator { get; }
     public bool MayBeObject { get; }
+    public string? JsonLocator { get; }
 
     public string NullLocator => MayBeObject ? SqlText.StoredValue(RawLocator) : RawLocator;
 

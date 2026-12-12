@@ -335,12 +335,19 @@ internal class MemberFactory : IMemberResolver
 
         var bareTextLocator = textCapacity == null ? null : bareLocator;
 
+        // #1208 (marten#6165): a DateTime written into a JSON projection is the text the serializer stored, as
+        // loading the whole document reads it. The typed locator is a datetime2, which JSON_OBJECT and
+        // CONVERT(..., 126) render without the Z or the offset, so the projected value came back
+        // DateTimeKind.Unspecified where the loaded document had Utc. Filtering, ordering and grouping keep the
+        // typed locator.
+        var jsonLocator = valueType == null && storedType == typeof(DateTime) ? bareLocator : null;
+
         return valueType != null
             ? new ValueTypeMember(rawLocator, typedLocator, memberType, valueType, locatorSqlType, textCapacity,
                 bareTextLocator)
             : new QueryableMember(rawLocator, typedLocator, memberType, locatorSqlType: locatorSqlType,
                 textCapacity: textCapacity, bareTextLocator: bareTextLocator,
-                mayBeObject: !SelectProjectionAnalyzer.IsScalar(underlying));
+                mayBeObject: !SelectProjectionAnalyzer.IsScalar(underlying), jsonLocator: jsonLocator);
     }
 
     private bool TryGetIndexedLocator(string jsonPath, Type underlying, out string locator,
