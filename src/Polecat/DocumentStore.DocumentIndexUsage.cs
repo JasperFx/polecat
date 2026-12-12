@@ -44,7 +44,7 @@ public partial class DocumentStore
         {
             var (store, mapping, name) = state;
 
-            await using var conn = new SqlConnection(store.ConnectionStringFor(null));
+            await using var conn = store.Options.CreateConnection(store.ConnectionStringFor(null));
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             try

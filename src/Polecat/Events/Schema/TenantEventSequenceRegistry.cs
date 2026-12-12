@@ -1,3 +1,4 @@
+using Polecat.Internal;
 using System.Collections.Concurrent;
 using Microsoft.Data.SqlClient;
 using Polecat.Storage;
@@ -33,17 +34,17 @@ internal sealed class TenantEventSequenceRegistry
     private const int SequenceLockTimeoutMilliseconds = 30_000;
 
     private readonly TenantPartitionOrdinalRegistry _ordinals;
-    private readonly string _connectionString;
+    private readonly SqlConnectionSource _connections;
     private readonly string _schemaName;
     private readonly ResiliencePipeline _resilience;
 
     private readonly ConcurrentDictionary<string, TenantStorage> _cache = new(StringComparer.Ordinal);
 
     public TenantEventSequenceRegistry(TenantPartitionOrdinalRegistry ordinals,
-        string connectionString, string schemaName, ResiliencePipeline resilience)
+        SqlConnectionSource connections, string schemaName, ResiliencePipeline resilience)
     {
         _ordinals = ordinals;
-        _connectionString = connectionString;
+        _connections = connections;
         _schemaName = schemaName;
         _resilience = resilience;
     }
@@ -104,10 +105,10 @@ internal sealed class TenantEventSequenceRegistry
     {
         await _resilience.ExecuteAsync(static async (state, ct) =>
         {
-            var (connectionString, schema, ordinal) = state;
+            var (connections, schema, ordinal) = state;
             var resource = SequenceFor(schema, ordinal).Identifier.Name;
 
-            await using var conn = new SqlConnection(connectionString);
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             // Weasel's create is guarded so that it can run twice, not so that it can run twice at once.
@@ -130,7 +131,7 @@ internal sealed class TenantEventSequenceRegistry
             {
                 await conn.ReleaseGlobalLock(resource, CancellationToken.None).ConfigureAwait(false);
             }
-        }, (_connectionString, _schemaName, ordinal), token).ConfigureAwait(false);
+        }, (_connections, _schemaName, ordinal), token).ConfigureAwait(false);
     }
 
     // 1 for a sequence that exists already (its start value is never read again) or an ordinal with no events

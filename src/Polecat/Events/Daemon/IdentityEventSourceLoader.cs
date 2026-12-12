@@ -69,7 +69,7 @@ internal sealed class IdentityEventSourceLoader
 
         if (request.IncludeTags || request.Source == IdentityEventSource.Tag)
         {
-            await EventTagHydrator.HydrateAsync(_database.ConnectionString, events, loaded, null, token)
+            await EventTagHydrator.HydrateAsync(_database.Connections, events, loaded, null, token)
                 .ConfigureAwait(false);
         }
 
@@ -85,7 +85,7 @@ internal sealed class IdentityEventSourceLoader
 
         var hydrator = new PolecatEventLoader(events, _store.Options, _database.ConnectionString);
 
-        await using var conn = new SqlConnection(_database.ConnectionString);
+        await using var conn = _database.Connections.Create();
         await conn.OpenAsync(token).ConfigureAwait(false);
 
         var loaded = new List<IEvent>();

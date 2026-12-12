@@ -94,7 +94,7 @@ internal class PolecatEventLoader : EventLoaderBase
 
         if (_includeTags && page.Count > 0)
         {
-            await EventTagHydrator.HydrateAsync(_connectionString, _events, page, _tenantFilter, token)
+            await EventTagHydrator.HydrateAsync(_options.ConnectionSourceFor(_connectionString), _events, page, _tenantFilter, token)
                 .ConfigureAwait(false);
         }
 
@@ -103,7 +103,7 @@ internal class PolecatEventLoader : EventLoaderBase
 
     protected override async ValueTask<DbConnection> OpenConnectionAsync(CancellationToken token)
     {
-        var conn = new SqlConnection(_connectionString);
+        var conn = _options.CreateConnection(_connectionString);
         try
         {
             await conn.OpenAsync(token).ConfigureAwait(false);

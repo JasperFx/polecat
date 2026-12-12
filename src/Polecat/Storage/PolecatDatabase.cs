@@ -84,7 +84,8 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
             options.AutoCreateSchemaObjects,
             new SqlServerMigrator(),
             identifier,
-            connectionString)
+            // #1206: Weasel's migrations open their connections through this, so they get the callback too
+            () => options.CreateConnection(connectionString))
     {
         _options = options;
         _events = options.EventGraph;
@@ -109,6 +110,12 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
     ///     The connection string this database instance uses.
     /// </summary>
     public string ConnectionString => _connectionString;
+
+    /// <summary>
+    ///     #1206: <see cref="ConnectionString" /> with the store's connection callback
+    ///     (<see cref="StoreOptions.ConfigureConnections" />). Every connection this database makes comes from here.
+    /// </summary>
+    internal SqlConnectionSource Connections => _options.ConnectionSourceFor(_connectionString);
 
     /// <summary>
     ///     This database again, for handing to something that makes its own commands and takes no timeout,
@@ -233,8 +240,8 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
             // session), so it wraps the work in the pipeline directly.
             return await executeAsync(static async (state, ct) =>
             {
-                var (connectionString, progressionTable, identity, unicode) = state;
-                await using var conn = new SqlConnection(connectionString);
+                var (connections, progressionTable, identity, unicode) = state;
+                await using var conn = connections.Create();
                 await conn.OpenAsync(ct).ConfigureAwait(false);
 
                 await using var cmd = conn.CreateCommand();
@@ -246,7 +253,7 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
 
                 var result = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
                 return result is long seq ? seq : 0;
-            }, (_connectionString, _events.ProgressionTableName, name.Identity, _events.UnicodeKeys), token).ConfigureAwait(false);
+            }, (Connections, _events.ProgressionTableName, name.Identity, _events.UnicodeKeys), token).ConfigureAwait(false);
         }
         catch (Exception e) when (MissingStorageDetection.IsMissingStorage(e))
         {
@@ -274,15 +281,15 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
         {
             await executeAsync(static async (state, ct) =>
             {
-                var (connectionString, progressionTable, identity, unicode) = state;
-                await using var conn = new SqlConnection(connectionString);
+                var (connections, progressionTable, identity, unicode) = state;
+                await using var conn = connections.Create();
                 await conn.OpenAsync(ct).ConfigureAwait(false);
 
                 await using var cmd = conn.CreateCommand();
                 cmd.CommandText = $"DELETE FROM {progressionTable} WHERE name = @identity;";
                 cmd.Parameters.AddKey("@identity", identity, unicode);
                 await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            }, (_connectionString, _events.ProgressionTableName, shardIdentity, _events.UnicodeKeys), token).ConfigureAwait(false);
+            }, (Connections, _events.ProgressionTableName, shardIdentity, _events.UnicodeKeys), token).ConfigureAwait(false);
         }
         catch (Exception e) when (MissingStorageDetection.IsMissingStorage(e))
         {
@@ -363,8 +370,8 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
 
         await executeAsync(static async (s, ct) =>
         {
-            var (connectionString, progressionTable, shardStates, unicode) = s;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, progressionTable, shardStates, unicode) = s;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             await using var update = conn.CreateCommand();
@@ -409,7 +416,7 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
                     await upsert.DisposeAsync().ConfigureAwait(false);
                 }
             }
-        }, (_connectionString, _events.ProgressionTableName, ordered, _events.UnicodeKeys), token).ConfigureAwait(false);
+        }, (Connections, _events.ProgressionTableName, ordered, _events.UnicodeKeys), token).ConfigureAwait(false);
     }
 
     // The failure_* columns of a state without a failure: written only when @touchFailure says so (#368)
@@ -599,10 +606,10 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
         {
             return await executeAsync(static async (state, ct) =>
             {
-                var (connectionString, events, tenant) = state;
+                var (connections, events, tenant) = state;
                 var list = new List<ShardState>();
 
-                await using var conn = new SqlConnection(connectionString);
+                await using var conn = connections.Create();
                 await conn.OpenAsync(ct).ConfigureAwait(false);
 
                 await using var cmd = conn.CreateCommand();
@@ -679,7 +686,7 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
                 }
 
                 return (IReadOnlyList<ShardState>)list;
-            }, (_connectionString, _events, tenantId), token).ConfigureAwait(false);
+            }, (Connections, _events, tenantId), token).ConfigureAwait(false);
         }
         catch (Exception e) when (MissingStorageDetection.IsMissingStorage(e))
         {
@@ -760,9 +767,9 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
 
             return await executeAsync(static async (state, ct) =>
             {
-                var (connectionString, events, projName, tenant, lookupName) = state;
+                var (connections, events, projName, tenant, lookupName) = state;
 
-                await using var conn = new SqlConnection(connectionString);
+                await using var conn = connections.Create();
                 await conn.OpenAsync(ct).ConfigureAwait(false);
 
                 await using var cmd = conn.CreateCommand();
@@ -797,7 +804,7 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
                 {
                     LastUpdated = lastUpdated
                 };
-            }, (_connectionString, _events, projectionName, tenantId, name), token).ConfigureAwait(false);
+            }, (Connections, _events, projectionName, tenantId, name), token).ConfigureAwait(false);
         }
         catch (Exception e) when (MissingStorageDetection.IsMissingStorage(e))
         {
@@ -820,9 +827,9 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
         {
             return await executeAsync(static async (state, ct) =>
             {
-                var (connectionString, events, shard) = state;
+                var (connections, events, shard) = state;
 
-                await using var conn = new SqlConnection(connectionString);
+                await using var conn = connections.Create();
                 await conn.OpenAsync(ct).ConfigureAwait(false);
 
                 await using var cmd = conn.CreateCommand();
@@ -857,7 +864,7 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
                 {
                     LastUpdated = lastUpdated
                 };
-            }, (_connectionString, _events, name), token).ConfigureAwait(false);
+            }, (Connections, _events, name), token).ConfigureAwait(false);
         }
         catch (Exception e) when (MissingStorageDetection.IsMissingStorage(e))
         {
@@ -873,8 +880,8 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
         {
             return await executeAsync(static async (state, ct) =>
             {
-                var (connectionString, eventsTable) = state;
-                await using var conn = new SqlConnection(connectionString);
+                var (connections, eventsTable) = state;
+                await using var conn = connections.Create();
                 await conn.OpenAsync(ct).ConfigureAwait(false);
 
                 await using var cmd = conn.CreateCommand();
@@ -882,7 +889,7 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
 
                 var result = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
                 return result is long seq ? seq : 0;
-            }, (_connectionString, _events.EventsTableName), token).ConfigureAwait(false);
+            }, (Connections, _events.EventsTableName), token).ConfigureAwait(false);
         }
         catch (Exception e) when (MissingStorageDetection.IsMissingStorage(e))
         {
@@ -897,8 +904,8 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
         {
             return await executeAsync(static async (state, ct) =>
             {
-                var (connectionString, eventsTable, ts) = state;
-                await using var conn = new SqlConnection(connectionString);
+                var (connections, eventsTable, ts) = state;
+                await using var conn = connections.Create();
                 await conn.OpenAsync(ct).ConfigureAwait(false);
 
                 await using var cmd = conn.CreateCommand();
@@ -915,7 +922,7 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
 
                 var result = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
                 return result is long seq ? (long?)seq : null;
-            }, (_connectionString, _events.EventsTableName, timestamp), token).ConfigureAwait(false);
+            }, (Connections, _events.EventsTableName, timestamp), token).ConfigureAwait(false);
         }
         catch (Exception e) when (MissingStorageDetection.IsMissingStorage(e))
         {
@@ -949,8 +956,8 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
         {
             return await executeAsync(static async (state, ct) =>
             {
-                var (connectionString, eventsTable, ts, tenant, unicode) = state;
-                await using var conn = new SqlConnection(connectionString);
+                var (connections, eventsTable, ts, tenant, unicode) = state;
+                await using var conn = connections.Create();
                 await conn.OpenAsync(ct).ConfigureAwait(false);
 
                 await using var cmd = conn.CreateCommand();
@@ -964,7 +971,7 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
 
                 var result = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
                 return result is long seq ? (long?)seq : null;
-            }, (_connectionString, _events.EventsTableName, timestamp, tenantId, _events.UnicodeKeys), token).ConfigureAwait(false);
+            }, (Connections, _events.EventsTableName, timestamp, tenantId, _events.UnicodeKeys), token).ConfigureAwait(false);
         }
         catch (Exception e) when (MissingStorageDetection.IsMissingStorage(e))
         {
@@ -1041,9 +1048,9 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
         {
             await executeAsync(static async (state, ct) =>
             {
-                var (connectionString, events, lookups, timestamps) = state;
+                var (connections, events, lookups, timestamps) = state;
 
-                await using var conn = new SqlConnection(connectionString);
+                await using var conn = connections.Create();
                 await conn.OpenAsync(ct).ConfigureAwait(false);
 
                 await using var cmd = conn.CreateCommand();
@@ -1059,7 +1066,7 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
                     // pc_events.timestamp is datetimeoffset, so the offset it was stamped with comes back as is
                     timestamps[reader.GetInt32(0)] = reader.IsDBNull(1) ? null : reader.GetDateTimeOffset(1);
                 }
-            }, (_connectionString, _events, lookups, timestamps), token).ConfigureAwait(false);
+            }, (Connections, _events, lookups, timestamps), token).ConfigureAwait(false);
         }
         catch (Exception e) when (MissingStorageDetection.IsMissingStorage(e))
         {
@@ -1203,10 +1210,10 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
 
         return await executeAsync(static async (state, ct) =>
         {
-            var (connectionString, tenantPartitionsTable) = state;
+            var (connections, tenantPartitionsTable) = state;
             var tenants = new List<string>();
 
-            await using var conn = new SqlConnection(connectionString);
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             await using var cmd = conn.CreateCommand();
@@ -1222,7 +1229,7 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
             }
 
             return (IReadOnlyList<string>)tenants;
-        }, (_connectionString, _events.TenantPartitionsTableName), token).ConfigureAwait(false);
+        }, (Connections, _events.TenantPartitionsTableName), token).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1424,8 +1431,8 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
         {
             return await executeAsync(static async (state, ct) =>
             {
-                var (connectionString, table, name, tenant, unicode) = state;
-                await using var conn = new SqlConnection(connectionString);
+                var (connections, table, name, tenant, unicode) = state;
+                await using var conn = connections.Create();
                 await conn.OpenAsync(ct).ConfigureAwait(false);
 
                 await using var cmd = conn.CreateCommand();
@@ -1435,7 +1442,7 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
 
                 var result = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
                 return result is long floor ? floor : (long?)null;
-            }, (_connectionString, _events.ProjectionFloorsTableName, projectionName, FloorTenant(tenantId), _events.UnicodeKeys), token).ConfigureAwait(false);
+            }, (Connections, _events.ProjectionFloorsTableName, projectionName, FloorTenant(tenantId), _events.UnicodeKeys), token).ConfigureAwait(false);
         }
         catch (Exception e) when (MissingStorageDetection.IsMissingStorage(e))
         {
@@ -1462,8 +1469,8 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
 
         return await executeAsync(static async (state, ct) =>
         {
-            var (connectionString, table, name, tenant, value, unicode) = state;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, table, name, tenant, value, unicode) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             await using var cmd = conn.CreateCommand();
@@ -1482,7 +1489,7 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
 
             var result = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
             return Convert.ToInt64(result);
-        }, (_connectionString, _events.ProjectionFloorsTableName, projectionName, FloorTenant(tenantId), floor, _events.UnicodeKeys), token).ConfigureAwait(false);
+        }, (Connections, _events.ProjectionFloorsTableName, projectionName, FloorTenant(tenantId), floor, _events.UnicodeKeys), token).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -1494,8 +1501,8 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
 
         await executeAsync(static async (state, ct) =>
         {
-            var (connectionString, table, name, tenant, value, unicode) = state;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, table, name, tenant, value, unicode) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             await using var cmd = conn.CreateCommand();
@@ -1524,7 +1531,7 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
             }
 
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }, (_connectionString, _events.ProjectionFloorsTableName, projectionName, FloorTenant(tenantId), floor, _events.UnicodeKeys), token).ConfigureAwait(false);
+        }, (Connections, _events.ProjectionFloorsTableName, projectionName, FloorTenant(tenantId), floor, _events.UnicodeKeys), token).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1558,8 +1565,8 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
 
         return await executeAsync(static async (state, ct) =>
         {
-            var (connectionString, table, key, tenant, unicode) = state;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, table, key, tenant, unicode) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             await using var cmd = conn.CreateCommand();
@@ -1569,7 +1576,7 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
 
             var result = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
             return result is long mark ? mark : (long?)null;
-        }, (_connectionString, _events.EventRangeMarksTableName, key,
+        }, (Connections, _events.EventRangeMarksTableName, key,
             Polecat.Events.Schema.EventRangeMarksTable.StoredTenant(tenantId), _events.UnicodeKeys), token).ConfigureAwait(false);
     }
 
@@ -1587,8 +1594,8 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
 
         return await executeAsync(static async (state, ct) =>
         {
-            var (connectionString, table, key, tenant, value, unicode) = state;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, table, key, tenant, value, unicode) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             await using var cmd = conn.CreateCommand();
@@ -1607,7 +1614,7 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
 
             var result = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
             return Convert.ToInt64(result);
-        }, (_connectionString, _events.EventRangeMarksTableName, key,
+        }, (Connections, _events.EventRangeMarksTableName, key,
             Polecat.Events.Schema.EventRangeMarksTable.StoredTenant(tenantId), mark, _events.UnicodeKeys), token).ConfigureAwait(false);
     }
 
@@ -1619,8 +1626,8 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
 
         await executeAsync(static async (state, ct) =>
         {
-            var (connectionString, table, key, tenant, value, unicode) = state;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, table, key, tenant, value, unicode) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             await using var cmd = conn.CreateCommand();
@@ -1636,7 +1643,7 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
             }
 
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }, (_connectionString, _events.EventRangeMarksTableName, key,
+        }, (Connections, _events.EventRangeMarksTableName, key,
             Polecat.Events.Schema.EventRangeMarksTable.StoredTenant(tenantId), mark, _events.UnicodeKeys), token).ConfigureAwait(false);
     }
 
@@ -1932,10 +1939,10 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
         {
             return await executeAsync(static async (state, ct) =>
             {
-                var (connectionString, events) = state;
+                var (connections, events) = state;
                 var heights = new Dictionary<string, long>(StringComparer.Ordinal);
 
-                await using var conn = new SqlConnection(connectionString);
+                await using var conn = connections.Create();
                 await conn.OpenAsync(ct).ConfigureAwait(false);
 
                 await using var cmd = conn.CreateCommand();
@@ -1955,7 +1962,7 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
                 }
 
                 return (IReadOnlyDictionary<string, long>)heights;
-            }, (_connectionString, _events), token).ConfigureAwait(false);
+            }, (Connections, _events), token).ConfigureAwait(false);
         }
         catch (Exception e) when (MissingStorageDetection.IsMissingStorage(e))
         {
@@ -2053,7 +2060,7 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
     internal PolecatProjectionDaemon StartProjectionDaemon(DocumentStore store, ILoggerFactory loggerFactory)
     {
         var logger = loggerFactory.CreateLogger<PolecatHighWaterDetector>();
-        var detector = new PolecatHighWaterDetector(_events, _connectionString,
+        var detector = new PolecatHighWaterDetector(_events, Connections,
             _options.DaemonSettings, logger, _options.ResiliencePipeline,
             new LateEventRecovery(store, this, logger));
         return new PolecatProjectionDaemon(store, this, loggerFactory, detector);
@@ -2083,14 +2090,14 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
         // wraps the work in Options.ResiliencePipeline directly.
         return executeAsync(static async (state, token) =>
         {
-            var (connectionString, sqlText) = state;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, sqlText) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(token).ConfigureAwait(false);
 
             await using var cmd = conn.CreateCommand();
             cmd.CommandText = sqlText;
             await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
-        }, (_connectionString, sql), ct).AsTask();
+        }, (Connections, sql), ct).AsTask();
     }
 
     /// <summary>

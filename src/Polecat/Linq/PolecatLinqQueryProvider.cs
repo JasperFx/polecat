@@ -1610,9 +1610,9 @@ internal class PolecatLinqQueryProvider : IPolecatAsyncQueryProvider,
             // the registered async shards have caught up to the high-water mark.
             var nonStale = await options.ResiliencePipeline.ExecuteAsync(static async (state, ct) =>
             {
-                var (connectionString, eventGraph, asyncShardNames, tenantId) = state;
+                var (connections, eventGraph, asyncShardNames, tenantId) = state;
 
-                await using var conn = new SqlConnection(connectionString);
+                await using var conn = connections.Create();
                 await conn.OpenAsync(ct).ConfigureAwait(false);
 
                 // Get high water mark
@@ -1665,7 +1665,7 @@ internal class PolecatLinqQueryProvider : IPolecatAsyncQueryProvider,
                     // All registered shards must exist and be caught up
                     return allCaughtUp && foundShards.SetEquals(asyncShardNames);
                 }
-            }, (options.ConnectionString, eventGraph, asyncShardNames, tenantId), token).ConfigureAwait(false);
+            }, (options.ConnectionSourceFor(options.ConnectionString), eventGraph, asyncShardNames, tenantId), token).ConfigureAwait(false);
 
             if (nonStale) return;
 

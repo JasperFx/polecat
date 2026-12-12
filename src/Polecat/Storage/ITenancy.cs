@@ -207,7 +207,7 @@ public class SeparateDatabaseTenancy : ITenancy
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
 
-        _factories[tenantId] = new ConnectionFactory(connectionString);
+        _factories[tenantId] = new ConnectionFactory(connectionString, _options);
     }
 
     ConnectionFactory ITenancy.GetConnectionFactory(string tenantId)

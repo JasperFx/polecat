@@ -383,8 +383,8 @@ public class AdvancedOperations
         var flatTables = CollectFlatTableNames();
         await _resilience.ExecuteAsync(static async (state, ct) =>
         {
-            var (connectionString, schemaName, flatTableNames) = state;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, schemaName, flatTableNames) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             // Find all pc_doc_* tables in the schema
@@ -416,7 +416,7 @@ public class AdvancedOperations
             }
 
             await DeleteFlatTablesAsync(conn, flatTableNames, ct).ConfigureAwait(false);
-        }, (connStr, schema, flatTables), token).ConfigureAwait(false);
+        }, (_store.Options.ConnectionSourceFor(connStr), schema, flatTables), token).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -504,8 +504,8 @@ public class AdvancedOperations
         var partitionDdl = CollectPartitionDropDdl();
         await _resilience.ExecuteAsync(static async (state, ct) =>
         {
-            var (connectionString, schemaName, flatTableNames, partitionDropDdl) = state;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, schemaName, flatTableNames, partitionDropDdl) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             // Drop every foreign key on pc_* tables first so the tables themselves can be
@@ -568,7 +568,7 @@ public class AdvancedOperations
                 dropPartitions.CommandText = partitionDropDdl;
                 await dropPartitions.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
-        }, (connStr, schema, flatTables, partitionDdl), token).ConfigureAwait(false);
+        }, (_store.Options.ConnectionSourceFor(connStr), schema, flatTables, partitionDdl), token).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -746,7 +746,7 @@ public class AdvancedOperations
         {
             await _store.EnsurerFor(connectionString).EnsureTableAsync(provider, insideTransaction: false, token).ConfigureAwait(false);
 
-            await Storage.FullText.FullTextIndexRebuild.RebuildAsync(connectionString, provider.Mapping, batchSize,
+            await Storage.FullText.FullTextIndexRebuild.RebuildAsync(_store.Options.ConnectionSourceFor(connectionString), provider.Mapping, batchSize,
                 _store.Options.CommandTimeout, _resilience, token).ConfigureAwait(false);
         }
     }
@@ -820,7 +820,7 @@ public class AdvancedOperations
 
         foreach (var connectionString in AllDatabaseConnectionStrings())
         {
-            await DocumentIdAudit.FindAsync(connectionString, mapping, batchSize, _store.Options.CommandTimeout,
+            await DocumentIdAudit.FindAsync(_store.Options.ConnectionSourceFor(connectionString), mapping, batchSize, _store.Options.CommandTimeout,
                 _resilience, found, token).ConfigureAwait(false);
         }
 
@@ -855,15 +855,15 @@ public class AdvancedOperations
         var tableName = provider.Mapping.QualifiedTableName;
         await _resilience.ExecuteAsync(static async (state, ct) =>
         {
-            var (connectionString, qualifiedTableName) = state;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, qualifiedTableName) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             await using var cmd = conn.CreateCommand();
             cmd.CommandText =
                 $"IF OBJECT_ID({SqlEscaping.Literal(qualifiedTableName)}, 'U') IS NOT NULL DELETE FROM {qualifiedTableName};";
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }, (connStr, tableName), token).ConfigureAwait(false);
+        }, (_store.Options.ConnectionSourceFor(connStr), tableName), token).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -947,8 +947,8 @@ public class AdvancedOperations
         {
             await _resilience.ExecuteAsync(static async (state, ct) =>
             {
-                var (connectionString, sqlText, stats) = state;
-                await using var conn = new SqlConnection(connectionString);
+                var (connections, sqlText, stats) = state;
+                await using var conn = connections.Create();
                 await conn.OpenAsync(ct).ConfigureAwait(false);
                 await using var cmd = conn.CreateCommand();
                 cmd.CommandText = sqlText;
@@ -964,7 +964,7 @@ public class AdvancedOperations
                 await reader.NextResultAsync(ct).ConfigureAwait(false);
                 if (await reader.ReadAsync(ct).ConfigureAwait(false))
                     stats.EventSequenceNumber = Convert.ToInt64(reader.GetValue(0));
-            }, (connStr, sql, statistics), token).ConfigureAwait(false);
+            }, (_store.Options.ConnectionSourceFor(connStr), sql, statistics), token).ConfigureAwait(false);
         }
         catch (Exception e) when (Internal.MissingStorageDetection.IsMissingStorage(e))
         {
@@ -1027,8 +1027,8 @@ public class AdvancedOperations
 
         await _resilience.ExecuteAsync(static async (state, ct) =>
         {
-            var (connectionString, schemaName, evtTable, strmTable, progTable, flatTableNames, skipTables) = state;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, schemaName, evtTable, strmTable, progTable, flatTableNames, skipTables) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             // Flat-table projection output is derived from events; clear it alongside the event data
@@ -1100,7 +1100,7 @@ public class AdvancedOperations
                 cmd.CommandText = $"IF OBJECT_ID({SqlEscaping.Literal(table)}, 'U') IS NOT NULL DELETE FROM {table};";
                 await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
-        }, (connStr, schema, eventsTable, streamsTable, progressionTable, flatTables, highWaterTables), token).ConfigureAwait(false);
+        }, (_store.Options.ConnectionSourceFor(connStr), schema, eventsTable, streamsTable, progressionTable, flatTables, highWaterTables), token).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1472,7 +1472,7 @@ public class AdvancedOperations
 
         var cleaner = new Internal.TenantDataCleaner(
             tenantId,
-            connectionString,
+            _store.Options.ConnectionSourceFor(connectionString),
             _store.Options.DatabaseSchemaName,
             _store.Events.ProgressionTableName,
             _store.Options.ResiliencePipeline,
@@ -1826,9 +1826,9 @@ public class AdvancedOperations
     {
         await _resilience.ExecuteAsync(static async (state, ct) =>
         {
-            var (connectionString, schema, progressionTable, tenants, deleteData, unicode, skipTables) = state;
+            var (connections, schema, progressionTable, tenants, deleteData, unicode, skipTables) = state;
 
-            await using var conn = new SqlConnection(connectionString);
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             var tables = new List<string>();
@@ -1890,7 +1890,7 @@ public class AdvancedOperations
             }
 
             await Internal.Sessions.SqlTransactionRequests.CommitAsync(tx, ct).ConfigureAwait(false);
-        }, (_store.Options.ConnectionString, events.DatabaseSchemaName, events.ProgressionTableName, tenantIds,
+        }, (_store.Options.ConnectionSourceFor(_store.Options.ConnectionString), events.DatabaseSchemaName, events.ProgressionTableName, tenantIds,
             behavior == TenantDropBehavior.DeleteData, _store.Options.Advanced.UseUnicodeKeys,
             new[] { events.HighWaterSkipsTableName, events.HighWaterLateEventsTableName,
                     // marten#6003 / #1053: its parked identities and slice index rows hold positions in the sequence
@@ -1910,8 +1910,8 @@ public class AdvancedOperations
 
         await _resilience.ExecuteAsync(static async (state, ct) =>
         {
-            var (connectionString, schemaName, released) = state;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, schemaName, released) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             foreach (var ordinal in released)
@@ -1919,7 +1919,7 @@ public class AdvancedOperations
                 await Events.Schema.TenantEventSequenceRegistry.SequenceFor(schemaName, ordinal).Drop(conn, ct)
                     .ConfigureAwait(false);
             }
-        }, (connStr, schema, ordinals), token).ConfigureAwait(false);
+        }, (_store.Options.ConnectionSourceFor(connStr), schema, ordinals), token).ConfigureAwait(false);
     }
 
     /// <summary>

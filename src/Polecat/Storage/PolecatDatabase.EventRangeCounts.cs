@@ -107,12 +107,12 @@ public partial class PolecatDatabase
         {
             await executeAsync(static async (state, ct) =>
             {
-                var (connectionString, events, lookups, counts) = state;
+                var (connections, events, lookups, counts) = state;
 
                 // A retried attempt starts over
                 Array.Clear(counts);
 
-                await using var conn = new SqlConnection(connectionString);
+                await using var conn = connections.Create();
                 await conn.OpenAsync(ct).ConfigureAwait(false);
 
                 await using var cmd = conn.CreateCommand();
@@ -127,7 +127,7 @@ public partial class PolecatDatabase
                 {
                     counts[reader.GetInt32(0)] = reader.GetInt64(1);
                 }
-            }, (_connectionString, _events, lookups, counts), token).ConfigureAwait(false);
+            }, (Connections, _events, lookups, counts), token).ConfigureAwait(false);
         }
         catch (Exception e) when (MissingStorageDetection.IsMissingStorage(e))
         {
