@@ -80,6 +80,45 @@ public class StoreOptions
     }
 
     /// <summary>
+    ///     #1206: configure every <see cref="Microsoft.Data.SqlClient.SqlConnection" /> Polecat creates from a
+    ///     connection string, before it is opened. That covers the main database, every tenant database, the master
+    ///     table tenancy's own database, the async daemon, and the connections Polecat hands Weasel for schema
+    ///     migrations. Use it for credentials that live on the connection rather than in the string, such as
+    ///     <see cref="Microsoft.Data.SqlClient.SqlConnection.AccessTokenCallback" /> from an Azure
+    ///     <c>TokenCredential</c> for a specific identity.
+    /// </summary>
+    /// <remarks>
+    ///     A second call replaces the first. The <c>Authentication=Active Directory …</c> modes in the connection
+    ///     string get and renew their own tokens, and need none of this.
+    /// </remarks>
+    /// <param name="configure">Applied to each connection right after it is created.</param>
+    public void ConfigureConnections(Action<Microsoft.Data.SqlClient.SqlConnection> configure)
+    {
+        ConnectionConfiguration = configure ?? throw new ArgumentNullException(nameof(configure));
+    }
+
+    /// <summary>
+    ///     #1206: the callback set by <see cref="ConfigureConnections" />, or null. Exposed so that an integration
+    ///     opening its own connections to Polecat's databases, such as Wolverine's message store, can apply the same
+    ///     credentials.
+    /// </summary>
+    public Action<Microsoft.Data.SqlClient.SqlConnection>? ConnectionConfiguration { get; private set; }
+
+    /// <summary>
+    ///     #1206: the one way Polecat makes a connection from a connection string, with
+    ///     <see cref="ConnectionConfiguration" /> applied.
+    /// </summary>
+    internal Microsoft.Data.SqlClient.SqlConnection CreateConnection(string connectionString)
+        => Internal.SqlConnectionSource.Create(connectionString, ConnectionConfiguration);
+
+    /// <summary>
+    ///     #1206: <paramref name="connectionString" /> with this store's connection callback, for state handed to a
+    ///     static callback.
+    /// </summary>
+    internal Internal.SqlConnectionSource ConnectionSourceFor(string connectionString)
+        => new(connectionString, ConnectionConfiguration);
+
+    /// <summary>
     ///     Take the connection string from an existing <see cref="Microsoft.Data.SqlClient.SqlConnection" />,
     ///     such as the one Aspire's <c>AddSqlServerClient</c> registers. The connection is only read, never
     ///     opened, and is not disposed here. Only <see cref="Microsoft.Data.SqlClient.SqlConnection.ConnectionString" />
@@ -98,7 +137,8 @@ public class StoreOptions
     ///             A connection authenticated by a <see cref="Microsoft.Data.SqlClient.SqlCredential" />,
     ///             <c>AccessToken</c> or <c>AccessTokenCallback</c>. Those live on the connection, never in
     ///             the string, and Polecat (and Weasel, for migrations) build every connection from the
-    ///             string alone.
+    ///             string. Pass the string instead and set those on every connection Polecat makes with
+    ///             <see cref="ConfigureConnections" />.
     ///         </item>
     ///     </list>
     ///     Integrated Security, and the <c>Authentication=Active Directory …</c> modes that acquire their
@@ -118,7 +158,8 @@ public class StoreOptions
                 "instead (opts.Connection(string), e.g. from builder.Configuration.GetConnectionString(...)), " +
                 "or use a form of authentication the string carries by itself: a password with " +
                 "Persist Security Info=True, Integrated Security, or Authentication=Active Directory Default / " +
-                "Managed Identity.",
+                "Managed Identity. For an AccessTokenCallback, AccessToken or SqlCredential, pass the string " +
+                "and set it on every connection with opts.ConfigureConnections(...).",
                 nameof(connection));
         }
 
@@ -1059,7 +1100,7 @@ public class StoreOptions
                 "A connection string must be configured. Set StoreOptions.ConnectionString, or configure a tenancy (MultiTenantedDatabases / MultiTenantedMasterTable) that supplies one.");
         }
 
-        return new ConnectionFactory(_connectionString);
+        return new ConnectionFactory(_connectionString, this);
     }
 }
 

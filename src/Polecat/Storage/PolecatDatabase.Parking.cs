@@ -149,8 +149,8 @@ public partial class PolecatDatabase
 
         return await executeAsync(static async (state, ct) =>
         {
-            var (connectionString, text, json, isGuid) = state;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, text, json, isGuid) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             await using var cmd = conn.CreateCommand();
@@ -168,7 +168,7 @@ public partial class PolecatDatabase
             }
 
             return keys;
-        }, (_connectionString, sql, json, isGuid), token).ConfigureAwait(false);
+        }, (Connections, sql, json, isGuid), token).ConfigureAwait(false);
     }
 
     private static string writeStreamPairsAsJson(IEnumerable<(string Tenant, object Stream)> pairs)
@@ -209,8 +209,8 @@ public partial class PolecatDatabase
 
         return await executeAsync(static async (state, ct) =>
         {
-            var (connectionString, table, tenant, unicode) = state;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, table, tenant, unicode) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             await using var cmd = conn.CreateCommand();
@@ -231,7 +231,7 @@ public partial class PolecatDatabase
             }
 
             return (IReadOnlyList<ParkedShardCount>)counts;
-        }, (_connectionString, _events.ParkedIdentitiesTableName, tenantId, _events.UnicodeKeys), token)
+        }, (Connections, _events.ParkedIdentitiesTableName, tenantId, _events.UnicodeKeys), token)
             .ConfigureAwait(false);
     }
 
@@ -290,8 +290,8 @@ public partial class PolecatDatabase
 
         return await executeAsync(static async (state, ct) =>
         {
-            var (connectionString, text, values) = state;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, text, values) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             await using var cmd = conn.CreateCommand();
@@ -299,7 +299,7 @@ public partial class PolecatDatabase
             foreach (var parameter in values) cmd.Parameters.Add(((ICloneable)parameter).Clone());
 
             return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }, (_connectionString, sql, parameters), token).ConfigureAwait(false);
+        }, (Connections, sql, parameters), token).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -343,8 +343,8 @@ public partial class PolecatDatabase
 
         await executeAsync(static async (state, ct) =>
         {
-            var (connectionString, table, key, at, message, unicode) = state;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, table, key, at, message, unicode) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             await using var cmd = conn.CreateCommand();
@@ -362,7 +362,7 @@ public partial class PolecatDatabase
             cmd.Parameters.AddKey("@tenant", key.TenantId, unicode);
             cmd.Parameters.AddKey("@identity", key.IdentityText, unicode);
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }, (_connectionString, _events.ParkedIdentitiesTableName, key, attemptedAt, error, _events.UnicodeKeys), token)
+        }, (Connections, _events.ParkedIdentitiesTableName, key, attemptedAt, error, _events.UnicodeKeys), token)
             .ConfigureAwait(false);
     }
 
@@ -383,8 +383,8 @@ public partial class PolecatDatabase
 
         return await executeAsync(static async (state, ct) =>
         {
-            var (connectionString, table, events, request, partitioned, unicode) = state;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, table, events, request, partitioned, unicode) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             await using var cmd = conn.CreateCommand();
@@ -409,7 +409,7 @@ public partial class PolecatDatabase
 
             var result = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
             return result is long through ? through : (long?)null;
-        }, (_connectionString, table, _events.EventsTableName, request, _events.UseTenantPartitionedEvents,
+        }, (Connections, table, _events.EventsTableName, request, _events.UseTenantPartitionedEvents,
             _events.UnicodeKeys), token).ConfigureAwait(false);
     }
 
@@ -433,8 +433,8 @@ public partial class PolecatDatabase
 
         await executeAsync(static async (state, ct) =>
         {
-            var (connectionString, text, shard, unicode) = state;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, text, shard, unicode) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             await using var cmd = conn.CreateCommand();
@@ -444,7 +444,7 @@ public partial class PolecatDatabase
             cmd.Parameters.AddKey("@shard", shard.ShardKey, unicode);
             if (shard.TenantId != null) cmd.Parameters.AddKey("@tenant", shard.TenantId, unicode);
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }, (_connectionString, sql.ToString(), shard, _events.UnicodeKeys), token).ConfigureAwait(false);
+        }, (Connections, sql.ToString(), shard, _events.UnicodeKeys), token).ConfigureAwait(false);
     }
 
     // The daemons of this process that run against this database, for WaitForNonStaleProjectionDataAsync. Weak, so
@@ -509,8 +509,8 @@ public partial class PolecatDatabase
     {
         return await executeAsync(static async (state, ct) =>
         {
-            var (connectionString, text, values) = state;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, text, values) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             await using var cmd = conn.CreateCommand();
@@ -526,7 +526,7 @@ public partial class PolecatDatabase
             }
 
             return (IReadOnlyList<ParkedIdentity>)rows;
-        }, (_connectionString, sql, parameters), token).ConfigureAwait(false);
+        }, (Connections, sql, parameters), token).ConfigureAwait(false);
     }
 
     internal static ParkedIdentity ReadParkedRow(SqlDataReader reader)

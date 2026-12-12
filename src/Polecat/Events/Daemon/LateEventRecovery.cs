@@ -163,7 +163,7 @@ internal sealed class LateEventRecovery
         var repairable = repairableProjectionNames();
         var window = _events.LateEventDetectionWindow;
 
-        await using (var conn = new SqlConnection(_database.ConnectionString))
+        await using (var conn = _database.Connections.Create())
         {
             await conn.OpenAsync(token).ConfigureAwait(false);
 
@@ -374,7 +374,7 @@ internal sealed class LateEventRecovery
     private async Task markRepairedAsync(IReadOnlyList<(long Sequence, string TenantId, string Projection)> done,
         CancellationToken token)
     {
-        await using var conn = new SqlConnection(_database.ConnectionString);
+        await using var conn = _database.Connections.Create();
         await conn.OpenAsync(token).ConfigureAwait(false);
 
         // repaired_projections is nvarchar(max), never the native json type, so JSON_MODIFY is safe here (#907)

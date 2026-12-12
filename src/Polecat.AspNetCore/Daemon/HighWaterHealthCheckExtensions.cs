@@ -331,7 +331,7 @@ public static class HighWaterHealthCheckExtensions
                 ? polecat.ConnectionString
                 : _store.Options.ConnectionString;
 
-            await using var conn = new SqlConnection(connectionString);
+            await using var conn = _store.Options.CreateConnection(connectionString);
             await conn.OpenAsync(token).ConfigureAwait(false);
 
             await using var cmd = conn.CreateCommand();

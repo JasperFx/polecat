@@ -53,14 +53,14 @@ public partial class PolecatDatabase
         {
             await executeAsync(static async (state, ct) =>
             {
-                var (connectionString, sql, events, request, tenantId, stats, longest) = state;
+                var (connections, sql, events, request, tenantId, stats, longest) = state;
                 var thresholds = request.LengthThresholds;
 
                 // A retried attempt starts over
                 stats.Clear();
                 longest.Clear();
 
-                await using var conn = new SqlConnection(connectionString);
+                await using var conn = connections.Create();
                 await conn.OpenAsync(ct).ConfigureAwait(false);
 
                 await using var cmd = conn.CreateCommand();
@@ -120,7 +120,7 @@ public partial class PolecatDatabase
                         list.Add(stream);
                     }
                 }
-            }, (_connectionString, sql, _events, request, tenantId, stats, longest), token).ConfigureAwait(false);
+            }, (Connections, sql, _events, request, tenantId, stats, longest), token).ConfigureAwait(false);
         }
         catch (Exception e) when (MissingStorageDetection.IsMissingStorage(e))
         {

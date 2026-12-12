@@ -319,7 +319,7 @@ internal class ProjectionCoordinator : ProjectionCoordinatorBase, IProjectionCoo
         var lockOptions = options.Events.BuildAdvisoryLockOptions();
 
         return db => new AdvisoryLock(
-            () => new SqlConnection(CurrentConnectionString(options, (PolecatDatabase)db)),
+            () => options.CreateConnection(CurrentConnectionString(options, (PolecatDatabase)db)),
             lockLogger,
             db.Identifier,
             lockOptions);

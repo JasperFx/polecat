@@ -49,23 +49,23 @@ internal static class DocumentIdAudit
     /// <summary>The last key of a page: where the next one starts.</summary>
     private readonly record struct Key(object Id, object? Tenant);
 
-    internal static async Task FindAsync(string connectionString, DocumentMapping mapping, int batchSize,
+    internal static async Task FindAsync(SqlConnectionSource connections, DocumentMapping mapping, int batchSize,
         int commandTimeout, ResiliencePipeline resilience, List<DocumentIdMismatch> found, CancellationToken token)
     {
         // Read-only, so a table that was never created is an empty answer rather than something to create.
         var exists = await resilience.ExecuteAsync(static async (state, ct) =>
         {
-            await using var conn = new SqlConnection(state.connectionString);
+            await using var conn = state.connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
             await using var cmd = conn.CreateCommand();
             cmd.CommandText = "SELECT OBJECT_ID(@table, 'U');";
             cmd.Parameters.Add(new SqlParameter("@table", SqlDbType.NVarChar, 512) { Value = state.mapping.QualifiedTableName });
             return await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is not (null or DBNull);
-        }, (connectionString, mapping), token).ConfigureAwait(false);
+        }, (connections, mapping), token).ConfigureAwait(false);
 
         if (!exists) return;
 
-        var database = new SqlConnectionStringBuilder(connectionString).InitialCatalog;
+        var database = new SqlConnectionStringBuilder(connections.ConnectionString).InitialCatalog;
         var sql = PageSql(mapping);
 
         Key? last = null;
@@ -75,11 +75,11 @@ internal static class DocumentIdAudit
         {
             var (next, page, unreadable) = await resilience.ExecuteAsync(static async (state, ct) =>
             {
-                await using var conn = new SqlConnection(state.connectionString);
+                await using var conn = state.connections.Create();
                 await conn.OpenAsync(ct).ConfigureAwait(false);
                 return await ReadPageAsync(conn, state.mapping, state.sql, state.size, state.commandTimeout,
                     state.last, state.database, ct).ConfigureAwait(false);
-            }, (connectionString, mapping, sql, size, commandTimeout, last, database), token).ConfigureAwait(false);
+            }, (connections, mapping, sql, size, commandTimeout, last, database), token).ConfigureAwait(false);
 
             if (next is not { } key) return;
 

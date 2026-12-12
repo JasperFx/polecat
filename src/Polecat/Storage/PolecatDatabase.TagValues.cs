@@ -60,7 +60,7 @@ public partial class PolecatDatabase
             {
                 var (database, registration, query) = state;
 
-                await using var conn = new SqlConnection(database._connectionString);
+                await using var conn = database.Connections.Create();
                 await conn.OpenAsync(ct).ConfigureAwait(false);
 
                 await using var cmd = conn.CreateCommand();

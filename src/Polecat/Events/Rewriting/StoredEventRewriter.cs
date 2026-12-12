@@ -145,7 +145,7 @@ internal sealed class StoredEventRewriter
         // The daemon's loader, used only for its row hydration
         var hydrator = new PolecatEventLoader(_events, _store.Options, database.ConnectionString);
 
-        await using var conn = new SqlConnection(database.ConnectionString);
+        await using var conn = database.Connections.Create();
         await conn.OpenAsync(token).ConfigureAwait(false);
 
         while (true)
@@ -202,7 +202,7 @@ internal sealed class StoredEventRewriter
 
         var hydrator = new PolecatEventLoader(_events, _store.Options, database.ConnectionString);
 
-        await using var conn = new SqlConnection(database.ConnectionString);
+        await using var conn = database.Connections.Create();
         await conn.OpenAsync(token).ConfigureAwait(false);
 
         var totals = new List<EventRewriteProgress>(run.Cursors.Count);

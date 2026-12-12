@@ -990,11 +990,6 @@ What this doesn't do:
   current value, doesn't delete rows, and can create a row at 1. Finish the rollout before relying on this.
   A row an older node's tombstone leaves behind stays until you delete it.
 
-::: warning Marten differs here
-Marten keeps `mt_dcb_tag_version` rows through a stream delete, and its counters restart if a row is
-removed. Code moving between the two should not assume a tombstone erases tag values on Marten.
-:::
-
 ::: warning
 Through 5.20.0 this check was an `EXISTS` query over the tag tables. That is a non-locking predicate read:
 concurrent savers each ran it before any of them had committed, so none could see the others, and their

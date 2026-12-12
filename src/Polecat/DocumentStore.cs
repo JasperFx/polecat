@@ -216,7 +216,7 @@ public partial class DocumentStore : IDocumentStore
         AssertTenantIsValid(options);
 
         return options.Database != null
-            ? new ConnectionFactory(options.Database.ConnectionString)
+            ? new ConnectionFactory(options.Database.ConnectionString, Options)
             : ResolveConnectionFactory(options.TenantId);
     }
 
@@ -274,7 +274,7 @@ public partial class DocumentStore : IDocumentStore
 
         return _tableEnsurers.GetOrAdd(connectionString, cs =>
         {
-            var ensurer = new DocumentTableEnsurer(new ConnectionFactory(cs), Options);
+            var ensurer = new DocumentTableEnsurer(new ConnectionFactory(cs, Options), Options);
             ensurer.SetProviderRegistry(_providers);
             return ensurer;
         });

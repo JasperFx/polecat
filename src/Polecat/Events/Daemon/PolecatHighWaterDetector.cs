@@ -72,7 +72,7 @@ internal class PolecatHighWaterDetector : IHighWaterDetector
     private const string PhysicalRows = "WITH (READUNCOMMITTED)";
 
     private readonly EventGraph _events;
-    private readonly string _connectionString;
+    private readonly SqlConnectionSource _connections;
     private readonly DaemonSettings _daemonSettings;
     private readonly ILogger _logger;
     private readonly ResiliencePipeline _resilience;
@@ -95,9 +95,20 @@ internal class PolecatHighWaterDetector : IHighWaterDetector
     public PolecatHighWaterDetector(EventGraph events, string connectionString,
         DaemonSettings daemonSettings, ILogger logger,
         ResiliencePipeline resilience, LateEventRecovery? lateEvents = null)
+        : this(events, new SqlConnectionSource(connectionString, null), daemonSettings, logger, resilience, lateEvents)
     {
+    }
+
+    /// <summary>
+    ///     #1206: a detector whose connections get the store's connection callback.
+    /// </summary>
+    internal PolecatHighWaterDetector(EventGraph events, SqlConnectionSource connections,
+        DaemonSettings daemonSettings, ILogger logger,
+        ResiliencePipeline resilience, LateEventRecovery? lateEvents = null)
+    {
+        var connectionString = connections.ConnectionString;
         _events = events;
-        _connectionString = connectionString;
+        _connections = connections;
         _daemonSettings = daemonSettings;
         _logger = logger;
         _resilience = resilience;
@@ -312,8 +323,8 @@ internal class PolecatHighWaterDetector : IHighWaterDetector
     {
         return await _resilience.ExecuteAsync(static async (state, ct) =>
         {
-            var (connectionString, events) = state;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, events) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             await using var cmd = conn.CreateCommand();
@@ -345,7 +356,7 @@ internal class PolecatHighWaterDetector : IHighWaterDetector
             stats.Timestamp = DateTimeOffset.UtcNow;
 
             return stats;
-        }, (_connectionString, _events), token).ConfigureAwait(false);
+        }, (_connections, _events), token).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -394,12 +405,12 @@ internal class PolecatHighWaterDetector : IHighWaterDetector
     {
         var target = await _resilience.ExecuteAsync(static async (state, ct) =>
         {
-            var (connectionString, events, mark, ceiling) = state;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, events, mark, ceiling) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             return await findHighestCommittedAsync(conn, events, null, mark, ceiling, ct).ConfigureAwait(false);
-        }, (_connectionString, _events, stall.Mark, stall.Ceiling), token).ConfigureAwait(false);
+        }, (_connections, _events, stall.Mark, stall.Ceiling), token).ConfigureAwait(false);
 
         if (!target.HasValue) return null;
 
@@ -497,8 +508,8 @@ internal class PolecatHighWaterDetector : IHighWaterDetector
     {
         return await _resilience.ExecuteAsync(static async (state, ct) =>
         {
-            var (connectionString, events, markValue) = state;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, events, markValue) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             await using var cmd = conn.CreateCommand();
@@ -510,19 +521,19 @@ internal class PolecatHighWaterDetector : IHighWaterDetector
 
             return new ContiguousRun(reader.GetInt64(0), reader.GetInt64(1),
                 reader.IsDBNull(2) ? null : reader.GetInt64(2));
-        }, (_connectionString, _events, mark), token).ConfigureAwait(false);
+        }, (_connections, _events, mark), token).ConfigureAwait(false);
     }
 
     internal async Task<long?> FindSkipTargetAsync(long mark, long ceiling, CancellationToken token)
     {
         return await _resilience.ExecuteAsync(static async (state, ct) =>
         {
-            var (connectionString, events, markValue, ceilingValue) = state;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, events, markValue, ceilingValue) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             return await findSkipTargetAsync(conn, events, null, markValue, ceilingValue, ct).ConfigureAwait(false);
-        }, (_connectionString, _events, mark, ceiling), token).ConfigureAwait(false);
+        }, (_connections, _events, mark, ceiling), token).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -594,8 +605,8 @@ internal class PolecatHighWaterDetector : IHighWaterDetector
 
         await _resilience.ExecuteAsync(static async (state, ct) =>
         {
-            var (connectionString, events, markValue) = state;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, events, markValue) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             await using var cmd = conn.CreateCommand();
@@ -632,7 +643,7 @@ internal class PolecatHighWaterDetector : IHighWaterDetector
 
             cmd.Parameters.AddWithValue("@mark", markValue);
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }, (_connectionString, _events, mark), token).ConfigureAwait(false);
+        }, (_connections, _events, mark), token).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -672,9 +683,9 @@ internal class PolecatHighWaterDetector : IHighWaterDetector
     {
         await _resilience.ExecuteAsync(static async (state, ct) =>
         {
-            var (connectionString, events, name, tenant, markValue, stampValue, pending) = state;
+            var (connections, events, name, tenant, markValue, stampValue, pending) = state;
 
-            await using var conn = new SqlConnection(connectionString);
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             var inScope = pending.Ordinal == null ? "" : partitionScope(events);
@@ -710,7 +721,7 @@ internal class PolecatHighWaterDetector : IHighWaterDetector
             if (pending.Ordinal != null) cmd.Parameters.AddWithValue("@skip_ordinal", pending.Ordinal.Value);
 
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }, (_connectionString, _events, markName, skipTenant, mark, stamp, skip), token).ConfigureAwait(false);
+        }, (_connections, _events, markName, skipTenant, mark, stamp, skip), token).ConfigureAwait(false);
     }
 
     // ── #163 Phase 2: vectorized per-tenant high-water ──────────────────────
@@ -806,9 +817,9 @@ internal class PolecatHighWaterDetector : IHighWaterDetector
 
         await _resilience.ExecuteAsync(static async (state, ct) =>
         {
-            var (connectionString, events, name, markValue, stamp) = state;
+            var (connections, events, name, markValue, stamp) = state;
 
-            await using var conn = new SqlConnection(connectionString);
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             await using var cmd = conn.CreateCommand();
@@ -828,7 +839,7 @@ internal class PolecatHighWaterDetector : IHighWaterDetector
             cmd.Parameters.AddWithValue("@mark", markValue);
             cmd.Parameters.AddWithValue("@stamp", stamp);
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }, (_connectionString, _events, PerTenantHighWaterName(tenantId), sequence, timestamp), token).ConfigureAwait(false);
+        }, (_connections, _events, PerTenantHighWaterName(tenantId), sequence, timestamp), token).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -881,11 +892,11 @@ internal class PolecatHighWaterDetector : IHighWaterDetector
 
         return await _resilience.ExecuteAsync(static async (state, ct) =>
         {
-            var (connectionString, events, tenantsJson, staleThreshold, logger, stalls, pendingSkips) = state;
+            var (connections, events, tenantsJson, staleThreshold, logger, stalls, pendingSkips) = state;
 
             var ordinal = events.TenantPartitionManager.Column;
 
-            await using var conn = new SqlConnection(connectionString);
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             await using var cmd = conn.CreateCommand();
@@ -957,7 +968,7 @@ internal class PolecatHighWaterDetector : IHighWaterDetector
             }
 
             return (IReadOnlyList<HighWaterStatistics>)results;
-        }, (_connectionString, _events, tenantsJson, staleThreshold, logger, _tenantStalls, _pendingTenantSkips), token).ConfigureAwait(false);
+        }, (_connections, _events, tenantsJson, staleThreshold, logger, _tenantStalls, _pendingTenantSkips), token).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1120,8 +1131,8 @@ internal class PolecatHighWaterDetector : IHighWaterDetector
     {
         return _resilience.ExecuteAsync(static async (state, ct) =>
         {
-            var (connectionString, events, database, requested, perMark) = state;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, events, database, requested, perMark) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             // null = the store-global mark; otherwise one mark per tenant, all of them when none are named.
@@ -1148,7 +1159,7 @@ internal class PolecatHighWaterDetector : IHighWaterDetector
             }
 
             return (IReadOnlyList<T>)results;
-        }, (_connectionString, _events, databaseIdentifier, tenantIds, perMark), token).AsTask();
+        }, (_connections, _events, databaseIdentifier, tenantIds, perMark), token).AsTask();
     }
 
     /// <summary>

@@ -35,18 +35,18 @@ namespace Polecat.Internal;
 internal sealed class TenantDataCleaner
 {
     private readonly string _tenantId;
-    private readonly string _connectionString;
+    private readonly SqlConnectionSource _connections;
     private readonly string _schemaName;
     private readonly string _progressionTable;
     private readonly ResiliencePipeline _resilience;
     private readonly bool _unicode; // #935
 
-    public TenantDataCleaner(string tenantId, string connectionString, string schemaName,
+    public TenantDataCleaner(string tenantId, SqlConnectionSource connections, string schemaName,
         string progressionTable, ResiliencePipeline resilience, bool unicode)
     {
         _unicode = unicode;
         _tenantId = tenantId;
-        _connectionString = connectionString;
+        _connections = connections;
         _schemaName = schemaName;
         _progressionTable = progressionTable;
         _resilience = resilience;
@@ -56,9 +56,9 @@ internal sealed class TenantDataCleaner
     {
         return await _resilience.ExecuteAsync(static async (state, ct) =>
         {
-            var (tenantId, connectionString, schemaName, progressionTable, unicode) = state;
+            var (tenantId, connections, schemaName, progressionTable, unicode) = state;
 
-            await using var conn = new SqlConnection(connectionString);
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             var tenanted = await LoadTenantedTablesAsync(conn, schemaName, ct).ConfigureAwait(false);
@@ -115,7 +115,7 @@ internal sealed class TenantDataCleaner
             await SqlTransactionRequests.CommitAsync(tx, ct).ConfigureAwait(false);
 
             return (IReadOnlyDictionary<string, int>)deleted;
-        }, (_tenantId, _connectionString, _schemaName, _progressionTable, _unicode), token).ConfigureAwait(false);
+        }, (_tenantId, _connections, _schemaName, _progressionTable, _unicode), token).ConfigureAwait(false);
     }
 
     /// <summary>

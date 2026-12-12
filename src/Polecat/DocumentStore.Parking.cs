@@ -101,8 +101,8 @@ public partial class DocumentStore
 
         await Options.ResiliencePipeline.ExecuteAsync(static async (state, ct) =>
         {
-            var (connectionString, sql, name, tenant, shard, unicode) = state;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, sql, name, tenant, shard, unicode) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             await using var cmd = conn.CreateCommand();
@@ -117,7 +117,7 @@ public partial class DocumentStore
             }
 
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }, (database.ConnectionString, statements, projectionName, tenantId, shard, Options.Advanced.UseUnicodeKeys),
+        }, (database.Connections, statements, projectionName, tenantId, shard, Options.Advanced.UseUnicodeKeys),
             token).ConfigureAwait(false);
     }
 }

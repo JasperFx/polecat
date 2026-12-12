@@ -47,10 +47,20 @@ public class ConnectionFactory
     ];
 
     private readonly string _connectionString;
+    private readonly StoreOptions? _options;
 
-    public ConnectionFactory(string connectionString)
+    public ConnectionFactory(string connectionString) : this(connectionString, null)
+    {
+    }
+
+    /// <summary>
+    ///     #1206: a factory whose connections get <paramref name="options" />' connection callback
+    ///     (<see cref="StoreOptions.ConfigureConnections" />), read when each connection is made.
+    /// </summary>
+    internal ConnectionFactory(string connectionString, StoreOptions? options)
     {
         _connectionString = connectionString ?? throw new ArgumentNullException(nameof(connectionString));
+        _options = options;
     }
 
     public string ConnectionString => _connectionString;
@@ -107,9 +117,9 @@ public class ConnectionFactory
         return builder.ConnectionString;
     }
 
-    private static SqlConnection create(string connectionString)
+    private SqlConnection create(string connectionString)
     {
-        var connection = new SqlConnection(connectionString);
+        var connection = SqlConnectionSource.Create(connectionString, _options?.ConnectionConfiguration);
 
         var options = new SqlRetryLogicOption()
         {

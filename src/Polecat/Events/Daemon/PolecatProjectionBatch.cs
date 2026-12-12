@@ -317,8 +317,8 @@ internal class PolecatProjectionBatch : ProjectionBatchBase<IDocumentSession>,
 
         await _resilience.ExecuteAsync(static async (state, ct) =>
         {
-            var (connectionString, ops, txParticipants, beforeCommitHook, transforms) = state;
-            await using var conn = new SqlConnection(connectionString);
+            var (connections, ops, txParticipants, beforeCommitHook, transforms) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
             await using var tx = (await SqlTransactionRequests.BeginAsync(conn, ct).ConfigureAwait(false));
 
@@ -410,7 +410,7 @@ internal class PolecatProjectionBatch : ProjectionBatchBase<IDocumentSession>,
 
                 throw;
             }
-        }, (_connectionString, allOps, participants, beforeCommit, _store.Options.ExceptionTransforms), token).ConfigureAwait(false);
+        }, (_store.Options.ConnectionSourceFor(_connectionString), allOps, participants, beforeCommit, _store.Options.ExceptionTransforms), token).ConfigureAwait(false);
 
         _committedParticipants = participants;
     }

@@ -92,7 +92,7 @@ public class MasterTableTenancy : MasterTableTenancyBase<PolecatDatabase, DbData
 
     ConnectionFactory ITenancy.GetConnectionFactory(string tenantId)
     {
-        return new ConnectionFactory(Resolve(tenantId).ConnectionString);
+        return new ConnectionFactory(Resolve(tenantId).ConnectionString, _options);
     }
 
     PolecatDatabase ITenancy.GetDatabase(string tenantId)
@@ -192,7 +192,7 @@ public class MasterTableTenancy : MasterTableTenancyBase<PolecatDatabase, DbData
                 var (connectionString, options, schema, ddl) = state;
 
                 // #1090: without MARS, so this blocking I/O doesn't need a second pool thread to complete
-                using var conn = new SqlConnection(ConnectionFactory.WithoutMars(connectionString));
+                using var conn = options.CreateConnection(ConnectionFactory.WithoutMars(connectionString));
                 conn.Open();
 
                 // Nothing has to worry about a transaction here, as for the asynchronous path: this runs as a
@@ -239,7 +239,7 @@ public class MasterTableTenancy : MasterTableTenancyBase<PolecatDatabase, DbData
     /// </summary>
     protected override DbDataSource BuildDataSource(string connectionString)
     {
-        return new ControlPlaneDataSource(connectionString);
+        return new ControlPlaneDataSource(connectionString, _options);
     }
 
     protected override PolecatDatabase BuildDatabase(string tenantId, string connectionString)
@@ -331,7 +331,7 @@ public class MasterTableTenancy : MasterTableTenancyBase<PolecatDatabase, DbData
             await _resilience.ExecuteAsync(static async (state, ct) =>
             {
                 var (connectionString, options, schema) = state;
-                await using var conn = new SqlConnection(connectionString);
+                await using var conn = options.CreateConnection(connectionString);
                 await conn.OpenAsync(ct).ConfigureAwait(false);
 
                 await using var migrationLock = (await SchemaMigrationLock.HoldForFirstUseAsync(
