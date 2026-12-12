@@ -114,9 +114,8 @@ public class document_index_usage_tests: OneOffConfigurationsContext
         var login = ConnectionSource.Scoped("index_usage_reader");
         var password = "Pc!" + Guid.NewGuid().ToString("N");
 
+        await ServerLogins.DropAsync(login, Ct);
         await execAsync($"""
-                         IF USER_ID(N'{login}') IS NOT NULL DROP USER [{login}];
-                         IF SUSER_ID(N'{login}') IS NOT NULL DROP LOGIN [{login}];
                          CREATE LOGIN [{login}] WITH PASSWORD = N'{password}', CHECK_POLICY = OFF;
                          CREATE USER [{login}] FOR LOGIN [{login}];
                          GRANT SELECT ON SCHEMA::[{schema}] TO [{login}];
@@ -151,10 +150,8 @@ public class document_index_usage_tests: OneOffConfigurationsContext
         }
         finally
         {
-            await execAsync($"""
-                             IF USER_ID(N'{login}') IS NOT NULL DROP USER [{login}];
-                             IF SUSER_ID(N'{login}') IS NOT NULL DROP LOGIN [{login}];
-                             """);
+            // #1202: the restricted login's session can outlive its closed connection on the server
+            await ServerLogins.DropAsync(login, Ct);
         }
 
         static async Task execAsync(string sql)
@@ -165,5 +162,45 @@ public class document_index_usage_tests: OneOffConfigurationsContext
             cmd.CommandText = sql;
             await cmd.ExecuteNonQueryAsync(Ct);
         }
+    }
+
+    /// <summary>
+    ///     #1202: SQL Server refuses <c>DROP LOGIN</c> while the login has a session, and a session can outlive
+    ///     the client's closed connection. The cleanup this class relies on has to drop a login that is still
+    ///     logged in, which this holds open on purpose.
+    /// </summary>
+    [Fact]
+    public async Task the_cleanup_drops_a_login_that_is_still_logged_in()
+    {
+        var login = ConnectionSource.Scoped("index_usage_live_session");
+        var password = "Pc!" + Guid.NewGuid().ToString("N");
+
+        await ServerLogins.DropAsync(login, Ct);
+        await using (var admin = new SqlConnection(ConnectionSource.ConnectionString))
+        {
+            await admin.OpenAsync(Ct);
+            await using var create = admin.CreateCommand();
+            create.CommandText = $"""
+                                  CREATE LOGIN [{login}] WITH PASSWORD = N'{password}', CHECK_POLICY = OFF;
+                                  CREATE USER [{login}] FOR LOGIN [{login}];
+                                  """;
+            await create.ExecuteNonQueryAsync(Ct);
+        }
+
+        await using var live = new SqlConnection(new SqlConnectionStringBuilder(ConnectionSource.ConnectionString)
+        {
+            UserID = login,
+            Password = password,
+            Pooling = false
+        }.ConnectionString);
+        await live.OpenAsync(Ct);
+
+        await ServerLogins.DropAsync(login, Ct);
+
+        await using var check = new SqlConnection(ConnectionSource.ConnectionString);
+        await check.OpenAsync(Ct);
+        await using var cmd = check.CreateCommand();
+        cmd.CommandText = $"SELECT COUNT(*) FROM sys.server_principals WHERE name = N'{login}'";
+        ((int)(await cmd.ExecuteScalarAsync(Ct))!).ShouldBe(0);
     }
 }
