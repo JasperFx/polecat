@@ -256,6 +256,25 @@ streaming calls build a simple one in SQL instead: see
 [Projecting with Select()](/documents/querying/query-json#projecting-with-select). An operator after the
 `Select()` reads what it projected: see [Operators after a Select](/documents/querying/linq/#operators-after-a-select).
 
+### `DateTime.Kind` in what a query returns {#datetime-kind}
+
+A `DateTime` member keeps the `Kind` it was stored with (`Utc`, `Local` or `Unspecified`) whenever Polecat
+deserializes it from the document's JSON: `LoadAsync()`, a query for whole documents, and a projection into an
+anonymous type, a DTO or a record, whether that is built in memory or as JSON in SQL
+([#1208](https://github.com/JasperFx/polecat/issues/1208)).
+
+A `DateTime` read as a **scalar** comes back as `DateTimeKind.Unspecified`, whatever it was stored with. SQL Server
+reads the member as a `datetime2`, which has no kind, and SqlClient returns that as `Unspecified`. That covers:
+
+- `Select(x => x.CreatedAt)`, with `ToListAsync()`, `SingleAsync()`, `FirstAsync()` and the rest;
+- `MinAsync(x => x.CreatedAt)` and `MaxAsync(x => x.CreatedAt)`;
+- a `Min` or `Max` of a `DateTime` inside a `GroupBy(...).Select(...)`.
+
+The value itself is right; only the `Kind` is lost. Marten does the same, and Polecat matches it
+([#1211](https://github.com/JasperFx/polecat/issues/1211)). If you need the kind, project into an object, or set it
+again on the value you read, e.g. `DateTime.SpecifyKind(value, DateTimeKind.Utc)` when you store UTC. A
+`DateTimeOffset` member has no such issue, because the offset is part of the value.
+
 ### Distinct
 
 <!-- snippet: sample_polecat_linq_distinct -->
