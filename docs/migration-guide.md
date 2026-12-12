@@ -1254,9 +1254,10 @@ The route is still `/polecat/mcp` by default, so MCP clients keep their URL, and
 it did. A few things differ. `Polecat.Mcp`'s tools need a CritterWatch license (`JasperFx:LicenseKey` in
 configuration), and without one every tool answers with a message asking for the license instead. Its tools are not
 the three the built-in endpoint had: they describe the event store's configuration, schema and tenancy, and read
-events by stream or by event type and time range. `Polecat.Mcp` has kept an `[Obsolete]` `MapPolecatMcp(this
-WebApplication)` alias, so with `using Polecat.Mcp;` an old `app.MapPolecatMcp()` call may still compile, with a
-warning, against that package's server. Rename it to `MapPolecatMcpServer()`.
+events by stream or by event type and time range. `Polecat.Mcp` 1.x had an `[Obsolete]` `MapPolecatMcp(this
+WebApplication)` alias, so with `using Polecat.Mcp;` an old `app.MapPolecatMcp()` call compiled there, with a warning.
+`Polecat.Mcp` 2.0, which ships with CritterWatch 2.0, removed that alias, so on 2.x the old call doesn't compile.
+Rename it to `MapPolecatMcpServer()`.
 
 ## Upgrading past 5.47.0: DCB tag versions come from a sequence
 
