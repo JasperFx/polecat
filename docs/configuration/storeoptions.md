@@ -40,7 +40,53 @@ throw an `ArgumentException` at configuration time for a connection whose string
 | Is authenticated by a `SqlCredential` | **No** — the credential is not in the string |
 | Is authenticated by an `AccessToken` or `AccessTokenCallback` | **No** — the token is not in the string |
 
-For the unsupported cases, pass the full connection string with `opts.Connection(string)` instead.
+For the unsupported cases, pass the full connection string with `opts.Connection(string)` instead, and set a
+`SqlCredential`, `AccessToken` or `AccessTokenCallback` on every connection with
+[`ConfigureConnections()`](#rotating-credentials-on-connections).
+
+### Rotating credentials on connections <Badge type="tip" text="6.1" /> {#rotating-credentials-on-connections}
+
+SQL Server connections are pooled and short-lived, so a rotating credential works if SqlClient can ask for it each
+time it opens a new physical connection. For the common Entra ID cases, put the authentication mode in the connection
+string (`Authentication=Active Directory Default`, `Active Directory Managed Identity` and so on), and SqlClient gets
+and renews the tokens itself.
+
+When you need something else, such as an Azure `TokenCredential` for a specific identity, use
+`ConfigureConnections()`. Polecat calls it for every `SqlConnection` it creates from a connection string, before the
+connection is opened: sessions, the async daemon, the schema migrations Weasel runs for Polecat, every tenant
+database, and the control database of `MultiTenantedMasterTable()`. This example sets
+`SqlConnection.AccessTokenCallback` from a `TokenCredential`:
+
+```cs
+using Azure.Core;
+using Azure.Identity;
+using Microsoft.Data.SqlClient;
+
+var credential = new ManagedIdentityCredential(ManagedIdentityId.FromUserAssignedClientId("<client id>"));
+var scopes = new TokenRequestContext(["https://database.windows.net/.default"]);
+
+var store = DocumentStore.For(opts =>
+{
+    // No user or password in the connection string
+    opts.Connection("Server=tcp:myserver.database.windows.net;Database=orders;Encrypt=True");
+
+    opts.ConfigureConnections(connection =>
+    {
+        // SqlClient calls this when it opens a new physical connection
+        connection.AccessTokenCallback = async (_, cancellation) =>
+        {
+            var token = await credential.GetTokenAsync(scopes, cancellation);
+            return new SqlAuthenticationToken(token.Token, token.ExpiresOn);
+        };
+    });
+});
+```
+
+A second call replaces the first. `StoreOptions.ConnectionConfiguration` returns the callback, so an integration that
+opens its own connections to Polecat's databases can apply the same credentials.
+
+The callback applies to connections Polecat creates. It doesn't reach a `DbContext` connection that
+Polecat.EntityFrameworkCore makes for a session that isn't one of Polecat's own, or a connection you create yourself.
 
 ## OpenTelemetry
 

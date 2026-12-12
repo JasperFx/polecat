@@ -5,8 +5,8 @@ using Polecat.Internal;
 namespace Polecat.Storage;
 
 /// <summary>
-///     The control-plane data source behind <see cref="MasterTableTenancy" />. Asynchronous opens are exactly what
-///     <c>SqlClientFactory.CreateDataSource</c> gives, on the connection string as configured. A synchronous open,
+///     The control-plane data source behind <see cref="MasterTableTenancy" />. Asynchronous opens use the connection string as
+///     configured, as <c>SqlClientFactory.CreateDataSource</c> would. A synchronous open,
 ///     which is Weasel's <c>TryResolveTenant</c> reading <c>pc_tenants</c> for an uncached tenant, gets a connection
 ///     without MARS.
 /// </summary>
@@ -19,27 +19,35 @@ namespace Polecat.Storage;
 /// </remarks>
 internal sealed class ControlPlaneDataSource : DbDataSource
 {
-    private readonly DbDataSource _inner;
+    private readonly string _connectionString;
     private readonly string _synchronousConnectionString;
+    private readonly StoreOptions? _options;
 
-    public ControlPlaneDataSource(string connectionString)
+    /// <param name="connectionString">The control-plane database.</param>
+    /// <param name="options">
+    ///     #1206: the store whose connection callback (<see cref="StoreOptions.ConfigureConnections" />) every
+    ///     connection gets, read when the connection is made.
+    /// </param>
+    public ControlPlaneDataSource(string connectionString, StoreOptions? options = null)
     {
-        _inner = SqlClientFactory.Instance.CreateDataSource(connectionString);
+        _connectionString = connectionString ?? throw new ArgumentNullException(nameof(connectionString));
         _synchronousConnectionString = ConnectionFactory.WithoutMars(connectionString);
+        _options = options;
     }
 
-    public override string ConnectionString => _inner.ConnectionString;
+    public override string ConnectionString => _connectionString;
 
     /// <summary>
     ///     The connection string a synchronous open uses: <see cref="ConnectionString" /> with MARS off.
     /// </summary>
     internal string SynchronousConnectionString => _synchronousConnectionString;
 
-    protected override DbConnection CreateDbConnection() => _inner.CreateConnection();
+    protected override DbConnection CreateDbConnection()
+        => SqlConnectionSource.Create(_connectionString, _options?.ConnectionConfiguration);
 
     protected override DbConnection OpenDbConnection()
     {
-        var connection = new SqlConnection(_synchronousConnectionString);
+        var connection = SqlConnectionSource.Create(_synchronousConnectionString, _options?.ConnectionConfiguration);
         try
         {
             connection.Open();
@@ -52,18 +60,18 @@ internal sealed class ControlPlaneDataSource : DbDataSource
         }
     }
 
-    protected override ValueTask<DbConnection> OpenDbConnectionAsync(CancellationToken cancellationToken = default)
-        => _inner.OpenConnectionAsync(cancellationToken);
-
-    protected override void Dispose(bool disposing)
+    protected override async ValueTask<DbConnection> OpenDbConnectionAsync(CancellationToken cancellationToken = default)
     {
-        if (disposing) _inner.Dispose();
-        base.Dispose(disposing);
-    }
-
-    protected override async ValueTask DisposeAsyncCore()
-    {
-        await _inner.DisposeAsync().ConfigureAwait(false);
-        await base.DisposeAsyncCore().ConfigureAwait(false);
+        var connection = CreateDbConnection();
+        try
+        {
+            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+            return connection;
+        }
+        catch
+        {
+            await connection.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 }

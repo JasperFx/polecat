@@ -552,7 +552,7 @@ public class EventGraph : EventRegistry, IAggregationSourceFactory<IQuerySession
         LazyInitializer.EnsureInitialized(ref _tenantSequences, ref _tenantPartitionLock, () =>
             new TenantEventSequenceRegistry(
                 TenantOrdinals,
-                _options.ConnectionString, DatabaseSchemaName, _options.ResiliencePipeline));
+                _options.ConnectionSourceFor(_options.ConnectionString), DatabaseSchemaName, _options.ResiliencePipeline));
 
     /// <summary>
     ///     #852: see <see cref="PolecatProjectionOptions.SkipStaleGapsDespiteLiveTransactionsAfter" />.

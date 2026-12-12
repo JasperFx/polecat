@@ -670,14 +670,14 @@ public partial class DocumentStore : IEventStore<IDocumentSession, IQuerySession
             {
                 usage.MaxEventSequence = await Options.ResiliencePipeline.ExecuteAsync(static async (state, ct) =>
                 {
-                    var (connString, eventsTable) = state;
-                    await using var conn = new SqlConnection(connString);
+                    var (connections, eventsTable) = state;
+                    await using var conn = connections.Create();
                     await conn.OpenAsync(ct).ConfigureAwait(false);
                     await using var cmd = conn.CreateCommand();
                     cmd.CommandText = $"SELECT MAX(seq_id) FROM {eventsTable};";
                     var result = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
                     return result is null or DBNull ? (long?)null : (long?)Convert.ToInt64(result);
-                }, (Database.ConnectionString, Events.EventsTableName), token).ConfigureAwait(false);
+                }, (Options.ConnectionSourceFor(Database.ConnectionString), Events.EventsTableName), token).ConfigureAwait(false);
             }
             catch
             {
@@ -762,8 +762,7 @@ public partial class DocumentStore : IEventStore<IDocumentSession, IQuerySession
 
         // #847: the detector shares the daemon's logger. It used to get a LoggerFactory of its own with no
         // providers, so "Skipping stale gap", the only trace a skip leaves, went nowhere on this path.
-        var connStr = db.ConnectionString;
-        var detector = new PolecatHighWaterDetector(Events, connStr,
+        var detector = new PolecatHighWaterDetector(Events, db.Connections,
             Options.DaemonSettings, logger, Options.ResiliencePipeline,
             new LateEventRecovery(this, db, logger));
 
@@ -915,8 +914,8 @@ public partial class DocumentStore : IEventStore<IDocumentSession, IQuerySession
 
         await Options.ResiliencePipeline.ExecuteAsync(static async (state, ct) =>
         {
-            var (connString, progressionTable, names, seqFloor, where, filterParameters, unicode) = state;
-            await using var conn = new SqlConnection(connString);
+            var (connections, progressionTable, names, seqFloor, where, filterParameters, unicode) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             if (seqFloor is null or 0)
@@ -949,7 +948,7 @@ public partial class DocumentStore : IEventStore<IDocumentSession, IQuerySession
                     await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
                 }
             }
-        }, (connStr, Events.ProgressionTableName, identities, sequenceFloor, filter.Where,
+        }, (Options.ConnectionSourceFor(connStr), Events.ProgressionTableName, identities, sequenceFloor, filter.Where,
             filter.Parameters, Options.Advanced.UseUnicodeKeys), token).ConfigureAwait(false);
 
         await deleteDeadLettersBeingReplayedAsync((PolecatDatabase)database, subscriptionName, sequenceFloor ?? 0,
@@ -1051,8 +1050,8 @@ public partial class DocumentStore : IEventStore<IDocumentSession, IQuerySession
         var connStr = ResolveConnectionString(database, Options);
         await Options.ResiliencePipeline.ExecuteAsync(static async (state, ct) =>
         {
-            var (connString, progressionTable, name, seqFloor, unicode) = state;
-            await using var conn = new SqlConnection(connString);
+            var (connections, progressionTable, name, seqFloor, unicode) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             await using var cmd = conn.CreateCommand();
@@ -1067,7 +1066,7 @@ public partial class DocumentStore : IEventStore<IDocumentSession, IQuerySession
             cmd.Parameters.AddKey("@name", name, unicode);
             cmd.Parameters.AddWithValue("@seq", seqFloor);
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }, (connStr, Events.ProgressionTableName, shardName, sequenceFloor, Options.Advanced.UseUnicodeKeys), token).ConfigureAwait(false);
+        }, (Options.ConnectionSourceFor(connStr), Events.ProgressionTableName, shardName, sequenceFloor, Options.Advanced.UseUnicodeKeys), token).ConfigureAwait(false);
 
         // marten#6003 / #1053: as in RewindSubscriptionProgressAsync
         await ClearParkingForRewindAsync((PolecatDatabase)database, ParkingShardsFor(shardName), sequenceFloor, token)
@@ -1091,8 +1090,8 @@ public partial class DocumentStore : IEventStore<IDocumentSession, IQuerySession
         var filter = ProgressionFilterFor(subscriptionName);
         await Options.ResiliencePipeline.ExecuteAsync(static async (state, ct) =>
         {
-            var (connString, progressionTable, where, filterParameters, unicode) = state;
-            await using var conn = new SqlConnection(connString);
+            var (connections, progressionTable, where, filterParameters, unicode) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             await using var cmd = conn.CreateCommand();
@@ -1103,7 +1102,7 @@ public partial class DocumentStore : IEventStore<IDocumentSession, IQuerySession
             }
 
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }, (connStr, Events.ProgressionTableName, filter.Where, filter.Parameters, Options.Advanced.UseUnicodeKeys), token)
+        }, (Options.ConnectionSourceFor(connStr), Events.ProgressionTableName, filter.Where, filter.Parameters, Options.Advanced.UseUnicodeKeys), token)
             .AsTask().TranslatingCancellation("Deleting projection progress", token).ConfigureAwait(false);
     }
 
@@ -1147,8 +1146,8 @@ public partial class DocumentStore : IEventStore<IDocumentSession, IQuerySession
         {
             await Options.ResiliencePipeline.ExecuteAsync(static async (state, ct) =>
             {
-                var (connString, progressionTable, identities, tableNames, tenant, isConjoined, unicode) = state;
-                await using var conn = new SqlConnection(connString);
+                var (connections, progressionTable, identities, tableNames, tenant, isConjoined, unicode) = state;
+                await using var conn = connections.Create();
                 await conn.OpenAsync(ct).ConfigureAwait(false);
 
                 // #180: do the whole tenant teardown in one transaction so a cancellation can only leave
@@ -1184,7 +1183,7 @@ public partial class DocumentStore : IEventStore<IDocumentSession, IQuerySession
                 }
 
                 await SqlTransactionRequests.CommitAsync(tx, ct).ConfigureAwait(false);
-            }, (connStr, Events.ProgressionTableName, shardIdentities, publishedTableNames, tenantId,
+            }, (Options.ConnectionSourceFor(connStr), Events.ProgressionTableName, shardIdentities, publishedTableNames, tenantId,
                 Options.Events.TenancyStyle == TenancyStyle.Conjoined, Options.Advanced.UseUnicodeKeys), token).ConfigureAwait(false);
         }
         catch (Exception ex) when (token.IsCancellationRequested && ex is not OperationCanceledException)
@@ -1391,8 +1390,8 @@ public partial class DocumentStore : IEventStore<IDocumentSession, IQuerySession
 
         await Options.ResiliencePipeline.ExecuteAsync(static async (state, ct) =>
         {
-            var (connString, progressionTable, where, filterParameters, tableNames, unicode) = state;
-            await using var conn = new SqlConnection(connString);
+            var (connections, progressionTable, where, filterParameters, tableNames, unicode) = state;
+            await using var conn = connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
 
             await using var cmd = conn.CreateCommand();
@@ -1418,7 +1417,7 @@ public partial class DocumentStore : IEventStore<IDocumentSession, IQuerySession
                     $"IF OBJECT_ID({SqlEscaping.Literal(tableName)}, 'U') IS NOT NULL DELETE FROM {tableName};";
                 await truncCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
-        }, (connStr, Events.ProgressionTableName, filter.Where, filter.Parameters, publishedTableNames,
+        }, (Options.ConnectionSourceFor(connStr), Events.ProgressionTableName, filter.Where, filter.Parameters, publishedTableNames,
             Options.Advanced.UseUnicodeKeys),
             token).AsTask().TranslatingCancellation("Projection teardown", token).ConfigureAwait(false);
 

@@ -56,26 +56,26 @@ internal static class FullTextIndexRebuild
     ///     <paramref name="resilience" /> by itself, so a transient failure repeats one batch rather than
     ///     the table.
     /// </summary>
-    internal static async Task RebuildAsync(string connectionString, DocumentMapping mapping, int batchSize,
+    internal static async Task RebuildAsync(SqlConnectionSource connections, DocumentMapping mapping, int batchSize,
         int commandTimeout, ResiliencePipeline resilience, CancellationToken token)
     {
         await resilience.ExecuteAsync(static async (state, ct) =>
         {
-            await using var conn = new SqlConnection(state.connectionString);
+            await using var conn = state.connections.Create();
             await conn.OpenAsync(ct).ConfigureAwait(false);
             await AssertTriggerIsCurrentAsync(conn, state.mapping, ct).ConfigureAwait(false);
-        }, (connectionString, mapping), token).ConfigureAwait(false);
+        }, (connections, mapping), token).ConfigureAwait(false);
 
         Key? last = null;
         do
         {
             last = await resilience.ExecuteAsync(static async (state, ct) =>
             {
-                await using var conn = new SqlConnection(state.connectionString);
+                await using var conn = state.connections.Create();
                 await conn.OpenAsync(ct).ConfigureAwait(false);
                 return await RebuildBatchAsync(conn, state.mapping, state.batchSize, state.commandTimeout,
                     state.last, ct).ConfigureAwait(false);
-            }, (connectionString, mapping, batchSize, commandTimeout, last), token).ConfigureAwait(false);
+            }, (connections, mapping, batchSize, commandTimeout, last), token).ConfigureAwait(false);
         } while (last != null);
     }
 

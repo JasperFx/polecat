@@ -94,7 +94,7 @@ public partial class DocumentStore : IDocumentStoreDiagnostics
             return new DocumentQueryResult(Array.Empty<StoredDocument>(), 0, query.PageNumber, query.PageSize);
         }
 
-        await using var conn = new SqlConnection(query.ConnectionString);
+        await using var conn = Options.CreateConnection(query.ConnectionString);
         await conn.OpenAsync(token).ConfigureAwait(false);
 
         long total;
@@ -505,7 +505,7 @@ public partial class DocumentStore : IDocumentStoreDiagnostics
         if (conjoined) conditions.Add("tenant_id = @tenant");
         if (filterByDocType) conditions.Add("doc_type = @doc_type");
 
-        await using var conn = new SqlConnection(ConnectionStringFor(normalized));
+        await using var conn = Options.CreateConnection(ConnectionStringFor(normalized));
         await conn.OpenAsync(token).ConfigureAwait(false);
 
         await using var cmd = conn.CreateCommand();

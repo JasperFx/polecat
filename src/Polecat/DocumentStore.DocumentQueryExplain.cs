@@ -76,7 +76,7 @@ public partial class DocumentStore
 
     private async Task<DocumentQueryPlan> ExplainAsync(DiagnosticsPageQuery query, CancellationToken token)
     {
-        await using var conn = new SqlConnection(query.ConnectionString);
+        await using var conn = Options.CreateConnection(query.ConnectionString);
         await conn.OpenAsync(token).ConfigureAwait(false);
 
         await using var tx = ((SqlTransaction)await conn.BeginTransactionAsync(token).ConfigureAwait(false));

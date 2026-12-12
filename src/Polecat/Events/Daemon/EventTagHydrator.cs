@@ -24,12 +24,12 @@ internal static class EventTagHydrator
 {
     private static readonly ConcurrentDictionary<Type, Func<object, object>> _wrappers = new();
 
-    public static async Task HydrateAsync(string connectionString, EventGraph events, IReadOnlyList<IEvent> loaded,
+    public static async Task HydrateAsync(SqlConnectionSource connections, EventGraph events, IReadOnlyList<IEvent> loaded,
         string? tenantId, CancellationToken token)
     {
         if (loaded.Count == 0 || events.TagTypes.Count == 0) return;
 
-        await using var conn = new SqlConnection(connectionString);
+        await using var conn = connections.Create();
         await conn.OpenAsync(token).ConfigureAwait(false);
 
         await HydrateAsync(conn, events, loaded, tenantId, token).ConfigureAwait(false);
