@@ -160,6 +160,59 @@ public class composite_keep_unchanged_members_tests : OneOffConfigurationsContex
             .ShouldBe("pc_doc_keptchangingtally_2");
     }
 
+    /// <summary>
+    ///     #490: the strict half of the refusal. In a composite of more than one stage, a later member can read what
+    ///     an earlier one produces as it replays, so keeping either would leave a stale read model rather than raise
+    ///     an error. With the setting on, a bump of such a composite still tears down and replays every member: the
+    ///     member whose own version did not change gets no kept documents, and its replay starts from nothing.
+    /// </summary>
+    [Fact]
+    public async Task a_bump_of_a_composite_of_more_than_one_stage_replays_every_member()
+    {
+        var streamId = Guid.NewGuid();
+
+        void configureStages(uint compositeVersion, uint changingVersion) =>
+            ConfigureStore(opts => opts.Projections.CompositeProjectionFor(CompositeName, composite =>
+            {
+                composite.Version = compositeVersion;
+                composite.Add(new KeptStableTallyProjection());
+                composite.Add(new KeptChangingTallyProjection { Version = changingVersion }, stageNumber: 2);
+                composite.KeepUnchangedMembers = true;
+            }));
+
+        configureStages(compositeVersion: 1, changingVersion: 1);
+        var blue = theStore;
+        Disposables.Add(blue);
+
+        await using (var session = blue.LightweightSession())
+        {
+            session.Events.StartStream(streamId, new KeptIncrement(), new KeptIncrement(), new KeptIncrement());
+            await session.SaveChangesAsync(Ct);
+        }
+
+        await blue.WaitForProjectionAsync();
+
+        await using (var session = blue.LightweightSession())
+        {
+            session.Store(new KeptStableTally { Id = streamId, Count = Marked });
+            await session.SaveChangesAsync(Ct);
+        }
+
+        configureStages(compositeVersion: 2, changingVersion: 2);
+        var green = theStore;
+
+        using (var daemon = await green.BuildProjectionDaemonAsync())
+        {
+            await daemon.RebuildProjectionAsync(CompositeName, Ct);
+        }
+
+        await using var query = green.QuerySession();
+
+        // Not kept: replayed from the first event, so the marked document is nowhere in what it reads
+        (await query.LoadAsync<KeptStableTally>(streamId, Ct))!.Count.ShouldBe(3);
+        (await query.LoadAsync<KeptChangingTally>(streamId, Ct))!.Count.ShouldBe(3);
+    }
+
     [Fact]
     public void a_composite_of_more_than_one_stage_gives_its_members_its_own_version()
     {
