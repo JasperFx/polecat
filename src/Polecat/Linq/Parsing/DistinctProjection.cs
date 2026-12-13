@@ -105,22 +105,47 @@ internal static class DistinctProjection
     /// </summary>
     public static ISqlFragment ReadColumns(Statement statement, IReadOnlyList<SimpleProjectionColumn> columns)
     {
+        var sorted = new SortedSet<int>();
         for (var i = 0; i < statement.OrderBys.Count; i++)
         {
             var ordering = statement.OrderBys[i];
             var position = columns.ToList().FindIndex(x => x.OrderLocator == ordering.Literal);
             if (position < 0) throw Refuse(ordering);
 
-            statement.OrderBys[i] = ($"{Column}{position}", ordering.Descending);
+            statement.OrderBys[i] = (SortColumn(columns, position, Column, sorted), ordering.Descending);
         }
 
-        statement.DistinctColumns = string.Join(", ", columns.Select((x, i) => $"{x.Locator} AS {Column}{i}"));
+        statement.DistinctColumns = DerivedColumns(columns, Column, sorted);
 
         var members = columns.Select((x, i) =>
             new JsonObjectMember(x.JsonKey, new LiteralSqlFragment($"{Column}{i}"), x.MemberType, x.SqlType));
 
         return new CompositeSqlFragment(new JsonObjectFragment(members), " AS data");
     }
+
+    /// <summary>
+    ///     The column of the derived table an ordering over <paramref name="columns" />[<paramref name="position" />]
+    ///     names. That is the value itself unless the value does not sort as the member does
+    ///     (<see cref="SimpleProjectionColumn.LocatorSorts" />), when the derived table carries the member's
+    ///     ordering locator as well, which <paramref name="sorted" /> records.
+    /// </summary>
+    /// <remarks>
+    ///     The extra column is a function of the value beside it, so it cannot make two rows distinct that were not.
+    /// </remarks>
+    internal static string SortColumn(IReadOnlyList<SimpleProjectionColumn> columns, int position, string prefix,
+        ISet<int> sorted)
+    {
+        if (columns[position].LocatorSorts) return $"{prefix}{position}";
+
+        sorted.Add(position);
+        return $"{prefix}s{position}";
+    }
+
+    /// <summary>The select list of the derived table: every value, then what <see cref="SortColumn" /> asked for.</summary>
+    internal static string DerivedColumns(IReadOnlyList<SimpleProjectionColumn> columns, string prefix,
+        IEnumerable<int> sorted)
+        => string.Join(", ", columns.Select((x, i) => $"{x.Locator} AS {prefix}{i}")
+            .Concat(sorted.Select(i => $"{columns[i].OrderLocator} AS {prefix}s{i}")));
 
     private static void ApplyToScalar(Statement statement, IQueryableMember member, bool counts)
     {

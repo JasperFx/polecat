@@ -160,10 +160,20 @@ internal class GroupBySelectBuilder
     {
         var sql = new LiteralSqlFragment(member.ValueLocator());
 
+        // #1208: what JSON holds for the key when that is not the typed value, such as a DateTime's stored text,
+        // which keeps its Z where the datetime2 the group is keyed on has lost it. That need not be built from
+        // the GROUP BY column, so it is read through MIN. The key is one value per group, so MIN changes nothing
+        // unless one instant was stored as two texts, and then it picks one of them. Grouping on the text as
+        // well would split that group where .NET, which compares a DateTime without its Kind, would not.
+        if (member.JsonLocator != null)
+        {
+            return new GroupedValue(sql, new LiteralSqlFragment($"MIN({member.JsonLocator})"), member.LocatorSqlType,
+                member, JsonIsText: true);
+        }
+
         // A bool's locator yields the text 'true'. It stays that way for GROUP BY and for comparing
         // against the member's converted value, but in JSON it has to be the literal.
-        ISqlFragment json = member.JsonLocator != null ? new LiteralSqlFragment(member.JsonLocator)
-            : member.IsBoolean ? new LiteralSqlFragment($"CAST({member.TypedLocator} AS bit)") : sql;
+        ISqlFragment json = member.IsBoolean ? new LiteralSqlFragment($"CAST({member.TypedLocator} AS bit)") : sql;
 
         return new GroupedValue(sql, json, member.LocatorSqlType, member);
     }
@@ -243,7 +253,7 @@ internal class GroupBySelectBuilder
 
         // The argument's own type rather than the value's: (int?)g.Max(...) says it can hold a null
         // even though what is inside the convert cannot.
-        return new JsonObjectMember(key, value.Json, argument.Type, value.SqlType);
+        return new JsonObjectMember(key, value.Json, argument.Type, value.JsonIsText ? null : value.SqlType);
     }
 
     /// <summary>
@@ -605,8 +615,13 @@ internal class GroupBySelectBuilder
     ///     A value over the group. <see cref="Json" /> is what it is written into a JSON object as, which
     ///     differs from <paramref name="Sql" /> only for a bool key.
     /// </summary>
+    /// <param name="JsonIsText">
+    ///     Whether <see cref="Json" /> is text whatever <paramref name="SqlType" /> says, so a projection writes it
+    ///     as it is (#1208).
+    /// </param>
     private sealed record GroupedValue(
-        ISqlFragment Sql, ISqlFragment? JsonOverride = null, string? SqlType = null, IQueryableMember? Member = null)
+        ISqlFragment Sql, ISqlFragment? JsonOverride = null, string? SqlType = null, IQueryableMember? Member = null,
+        bool JsonIsText = false)
     {
         public ISqlFragment Json => JsonOverride ?? Sql;
     }
