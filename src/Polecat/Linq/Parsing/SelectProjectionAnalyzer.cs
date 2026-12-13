@@ -14,8 +14,14 @@ namespace Polecat.Linq.Parsing;
 /// <param name="MemberType">The CLR type of the member.</param>
 /// <param name="SqlType">The SQL type of <paramref name="Locator" />, or null for nvarchar or a number.</param>
 /// <param name="OrderLocator">What an ordering over this member is written as.</param>
+/// <param name="LocatorSorts">
+///     Whether ordering by <paramref name="Locator" /> orders as <paramref name="OrderLocator" /> does. Not for a
+///     member written as its <see cref="IQueryableMember.JsonLocator" />, such as a <see cref="DateTime" />'s
+///     stored text, where <c>10:00:00Z</c> sorts after <c>10:00:00.5Z</c> (#1208). A derived table that has to be
+///     ordered carries <paramref name="OrderLocator" /> beside it.
+/// </param>
 internal sealed record SimpleProjectionColumn(
-    string JsonKey, string Locator, Type MemberType, string? SqlType, string OrderLocator);
+    string JsonKey, string Locator, Type MemberType, string? SqlType, string OrderLocator, bool LocatorSorts = true);
 
 /// <summary>
 ///     Detects whether a <c>Select()</c> projection is "simple" — composed only of (optionally
@@ -107,8 +113,14 @@ internal static class SelectProjectionAnalyzer
         // A bool's locator is the bare JSON_VALUE, which yields the text 'true'. Compared against a
         // string that is what a predicate wants; written into a JSON object it would be a quoted string
         // that no bool member can read back. As a bit it is written as the JSON literal.
-        var locator = member.JsonLocator
-                      ?? (member.IsBoolean ? $"CAST({member.TypedLocator} AS bit)" : member.ValueLocator());
+        if (member.JsonLocator is { } json)
+        {
+            // Text or a number, whatever the member's SQL type, so nothing for JSON_MODIFY to refuse (#1208)
+            return new SimpleProjectionColumn(key, json, member.MemberType, null, member.TypedLocator,
+                LocatorSorts: false);
+        }
+
+        var locator = member.IsBoolean ? $"CAST({member.TypedLocator} AS bit)" : member.ValueLocator();
 
         return new SimpleProjectionColumn(key, locator, member.MemberType, member.LocatorSqlType, member.TypedLocator);
     }

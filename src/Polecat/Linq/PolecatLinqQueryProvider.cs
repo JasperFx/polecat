@@ -1608,6 +1608,8 @@ internal class PolecatLinqQueryProvider : IPolecatAsyncQueryProvider,
             // but route each probe through Options.ResiliencePipeline so the staleness
             // check is covered like the rest of the database access. Returns true once
             // the registered async shards have caught up to the high-water mark.
+            // #1209: to the session's own database. Under database-per-tenant tenancy the store's connection
+            // string is another tenant's database (#514), or the control database, which has no event tables.
             var nonStale = await options.ResiliencePipeline.ExecuteAsync(static async (state, ct) =>
             {
                 var (connections, eventGraph, asyncShardNames, tenantId) = state;
@@ -1665,7 +1667,7 @@ internal class PolecatLinqQueryProvider : IPolecatAsyncQueryProvider,
                     // All registered shards must exist and be caught up
                     return allCaughtUp && foundShards.SetEquals(asyncShardNames);
                 }
-            }, (options.ConnectionSourceFor(options.ConnectionString), eventGraph, asyncShardNames, tenantId), token).ConfigureAwait(false);
+            }, (_session.ConnectionFactory, eventGraph, asyncShardNames, tenantId), token).ConfigureAwait(false);
 
             if (nonStale) return;
 
