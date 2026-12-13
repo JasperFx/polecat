@@ -70,20 +70,20 @@
 
     <!--
       Runtime-async (#970; mirrors JasperFx's JasperFxRuntimeAsync, Marten's MartenRuntimeAsync and Wolverine's
-      WolverineRuntimeAsync). Off by default for the .NET 11 release: crossgen2 (ReadyToRun) crashes on some
-      runtime-async code (https://github.com/dotnet/runtime/issues/137734), which is why JasperFx (jasperfx#1338) and
-      Marten (marten#6222) already turned their own defaults off. A net11.0 app that references Polecat and publishes
-      with PublishReadyToRun=true must not trip over Polecat's assemblies. The default is re-evaluated, together with
-      the rest of the Critter Stack, in https://github.com/JasperFx/polecat/issues/1189 once a .NET 11 servicing
-      release fixes crossgen2.
+      WolverineRuntimeAsync). ON by default for net11.0 since 6.1 (#1189). It was off for the 6.0 release because
+      crossgen2 (ReadyToRun) crashed on some runtime-async code (https://github.com/dotnet/runtime/issues/137734,
+      jasperfx#1338, marten#6222). Each store now decides on its own ReadyToRun result: Polecat's assemblies publish
+      with PublishReadyToRun=true and run, and the ready-to-run-smoke workflow (src/Polecat.ReadyToRunSmoke, the
+      ReadyToRunSmoke Nuke target) checks that on every change, so a crossgen2 that rejects one of them fails CI
+      rather than a consumer's publish.
 
-      Opt in with -p:PolecatRuntimeAsync=true to compile the net11.0 assemblies with the C# compiler's runtime-async
-      feature; it also defines POLECAT_RUNTIME_ASYNC, which runtime_async_defaults_970 reads. net11.0 only: on
-      net10.0 the compiler refuses it (SYSLIB5007) and the runtime will not load it. Needs Roslyn 5.x (the .NET 11
-      SDK's). Changing it does not trigger a recompile, so build into a separate artifacts path (or clean bin/ and
-      obj/) when you compare the two.
+      Opt out with -p:PolecatRuntimeAsync=false to compile the net11.0 assemblies as state machines, as net10.0 is.
+      When on, it also defines POLECAT_RUNTIME_ASYNC, which runtime_async_defaults_970 and the ReadyToRun smoke read.
+      net11.0 only: on net10.0 the compiler refuses it (SYSLIB5007) and the runtime will not load it. Needs Roslyn 5.x
+      (the .NET 11 SDK's). Changing it does not trigger a recompile, so build into a separate artifacts path (or clean
+      bin/ and obj/) when you compare the two.
     -->
-    <PropertyGroup Condition="'$(PolecatRuntimeAsync)' == 'true' And '$(TargetFramework)' == 'net11.0'">
+    <PropertyGroup Condition="'$(PolecatRuntimeAsync)' != 'false' And '$(TargetFramework)' == 'net11.0'">
         <Features>$(Features);runtime-async=on</Features>
         <DefineConstants>$(DefineConstants);POLECAT_RUNTIME_ASYNC</DefineConstants>
     </PropertyGroup>

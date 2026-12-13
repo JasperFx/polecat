@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <IsPackable>false</IsPackable>
+
+        <!--
+        #1189. ReadyToRun smoke for runtime-async, the same check Wolverine added under GH-6393 (wolverine#6468).
+
+        Polecat's net11.0 assemblies are compiled with the C# runtime-async feature (Directory.Build.props,
+        PolecatRuntimeAsync). It was off for the 6.0 release because crossgen2 crashed on some runtime-async code
+        during PublishReadyToRun (dotnet/runtime#137734, jasperfx#1338, marten#6222). This lane is what keeps it safe
+        to leave on: the ready-to-run-smoke workflow (the ReadyToRunSmoke Nuke target, build/LocalGate.cs) publishes
+        this project for net11.0 with PublishReadyToRun=true, so a crossgen2 failure on any Polecat assembly referenced
+        below fails the publish. Then it runs the binary with expect-ready-to-run, which asserts the assemblies really
+        are ReadyToRun images with runtime-async methods in them, and drives documents, LINQ and events against SQL
+        Server.
+
+        Inherits net10.0;net11.0 from Directory.Build.props so the solution builds on either framework; only the
+        net11.0 publish is the check. The references beyond Polecat are here so crossgen2 compiles them too.
+        -->
+        <InvariantGlobalization>false</InvariantGlobalization>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Polecat\Polecat.csproj" />
+        <ProjectReference Include="..\Polecat.AspNetCore\Polecat.AspNetCore.csproj" />
+        <ProjectReference Include="..\Polecat.EntityFrameworkCore\Polecat.EntityFrameworkCore.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="JasperFx.Events.SourceGenerator" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    </ItemGroup>
+
+</Project>

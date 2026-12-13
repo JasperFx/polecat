@@ -4,10 +4,11 @@ using System.Runtime.CompilerServices;
 namespace Polecat.Tests.Compilation;
 
 /// <summary>
-///     #970: Polecat's own net11.0 assemblies are compiled with runtime-async only when a build opts in with
-///     -p:PolecatRuntimeAsync=true, which also defines POLECAT_RUNTIME_ASYNC. It is off by default for the .NET 11
-///     release because crossgen2 (ReadyToRun) crashes on some runtime-async code (dotnet/runtime#137734,
-///     jasperfx#1338); #1189 re-evaluates the default. net10.0 cannot load runtime-async code, so it stays off there.
+///     #970: Polecat's own net11.0 assemblies are compiled with runtime-async unless a build opts out with
+///     -p:PolecatRuntimeAsync=false; when on, it also defines POLECAT_RUNTIME_ASYNC. It was off for the 6.0 release
+///     because crossgen2 (ReadyToRun) crashed on some runtime-async code (dotnet/runtime#137734, jasperfx#1338), and came
+///     back on in 6.1 once a ReadyToRun publish of Polecat passed (#1189, src/Polecat.ReadyToRunSmoke). net10.0 cannot
+///     load runtime-async code, so it stays off there.
 ///     Polecat has no runtime code generation, so there is no GenerationRules switch to pin. Modelled on Marten's
 ///     CoreTests.runtime_async_defaults_5886 and Wolverine's CoreTests.Compilation.runtime_async_defaults_5150.
 /// </summary>
@@ -17,7 +18,7 @@ public class runtime_async_defaults_970
     private const MethodImplAttributes AsyncFlag = (MethodImplAttributes)0x2000;
 
     [Fact]
-    public void the_polecat_assembly_is_compiled_with_runtime_async_only_when_opted_in_on_net11()
+    public void the_polecat_assembly_is_compiled_with_runtime_async_on_net11_unless_opted_out()
     {
         var types = typeof(DocumentStore).Assembly.GetTypes();
 

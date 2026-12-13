@@ -44,6 +44,7 @@
         "NpmInstall",
         "Pack",
         "PublishDocs",
+        "ReadyToRunSmoke",
         "RebuildDb",
         "Restore",
         "TakeLocalUpstream",
@@ -126,7 +127,7 @@
       "properties": {
         "Aot": {
           "type": "boolean",
-          "description": "LocalGate: also run the aot-smoke and aot-runtime-smoke units after the test suites"
+          "description": "LocalGate: also run the aot-smoke, aot-runtime-smoke and ready-to-run-smoke units after the test suites"
         },
         "AotRuntime": {
           "type": "string",

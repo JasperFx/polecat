@@ -1,0 +1,62 @@
+name: ready-to-run-smoke
+
+# ReadyToRun smoke for runtime-async (#1189), the same check Wolverine added under GH-6393 (wolverine#6468).
+#
+# Polecat's net11.0 assemblies are compiled with the C# runtime-async feature (Directory.Build.props,
+# PolecatRuntimeAsync). crossgen2 crashed on some runtime-async code during PublishReadyToRun
+# (dotnet/runtime#137734, jasperfx#1338, marten#6222), which is why 6.0 shipped with it off. This lane publishes
+# src/Polecat.ReadyToRunSmoke for net11.0 with PublishReadyToRun=true, so the publish fails the moment crossgen2
+# rejects a Polecat assembly. Then it runs the binary against SQL Server: it asserts Polecat, Polecat.AspNetCore and
+# Polecat.EntityFrameworkCore really are ReadyToRun images with runtime-async methods in them, and drives documents,
+# LINQ and events through them.
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 1
+
+jobs:
+  publish-and-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Start SQL Server
+        run: docker compose up -d
+
+      - name: Wait for SQL Server to be healthy
+        run: |
+          for i in {1..30}; do
+            STATUS=$(docker inspect --format='{{.State.Health.Status}}' polecat-sqlserver)
+            if [ "$STATUS" == "healthy" ]; then
+              echo "SQL Server is ready!"
+              exit 0
+            fi
+            echo "Waiting for SQL Server... ($i)"
+            sleep 5
+          done
+          echo "SQL Server failed to become healthy"
+          exit 1
+
+      # The ReadyToRunSmoke Nuke target (build/LocalGate.cs), which `./build.sh LocalGate --aot` also runs locally
+      - name: Publish ReadyToRun (net11.0) and run against SQL Server
+        run: ./build.sh ReadyToRunSmoke
+
+      - name: Stop SQL Server
+        if: always()
+        run: docker compose down

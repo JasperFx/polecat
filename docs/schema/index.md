@@ -31,7 +31,37 @@ Polecat manages these SQL Server objects:
 ### Document Tables
 
 - `pc_doc_{typename}` -- One table per document type
+- `pc_doc_{typename}_{version}` -- An aggregate whose projection is above version 1
 - Created on first use (first `Store()`, `Query()`, or `LoadAsync()`)
+
+### Checking Whether a Document Table Exists <Badge type="tip" text="6.1" />
+
+`PolecatDatabase.ExistingTableForAsync(Type)` returns the qualified name of a document type's table as it exists
+in that database, or `null` when the table is not there. It never creates or changes anything, whatever
+`AutoCreateSchemaObjects` is set to, so it is safe to call before a query that would otherwise create the table
+under `CreateOrUpdate`, or fail on a missing one under `None`. It is Polecat's version of Marten's
+`IMartenDatabase.ExistingTableFor(Type)`.
+
+```cs
+DbObjectName? table = await store.Database.ExistingTableForAsync(typeof(Invoice));
+
+if (table is null)
+{
+    // No pc_doc_invoice table in this database yet
+}
+```
+
+The name is the real one, including the `_{version}` suffix of a versioned aggregate, so you never have to rebuild
+Polecat's naming rule yourself. A subclass in a document hierarchy answers with its parent's table.
+
+`store.Database` is the default tenant's database. With a database per tenant, ask the tenant's own database, which
+you reach through the tenancy, as Marten's `store.Storage.FindOrCreateDatabase(tenantId)` reaches it.
+`FindDatabaseAsync` is a read-only lookup that never provisions a tenant:
+
+```cs
+var database = await store.Options.Tenancy!.FindDatabaseAsync("tenant-a");
+var table = database is null ? null : await database.ExistingTableForAsync(typeof(Invoice));
+```
 
 ### Event Store Tables
 

@@ -5,9 +5,9 @@
 Polecat 6.0 is Polecat's part of the Critter Stack's .NET 11 release, beside JasperFx 3, Weasel 10, Marten 10,
 Fisher 2 and Wolverine 7.
 
-- **Targets `net10.0` and `net11.0`.** `net9.0` is dropped. The `net11.0` build uses the .NET 11 GA packages. Polecat's
-  own assemblies are not compiled with runtime-async for now, so that ReadyToRun publishing works (see
-  [below](#runtime-async-on-net11-0)).
+- **Targets `net10.0` and `net11.0`.** `net9.0` is dropped. The `net11.0` build uses the .NET 11 GA packages. Polecat
+  6.0's own assemblies are not compiled with runtime-async, so that ReadyToRun publishing works; 6.1 turns it back on
+  (see [below](#runtime-async-on-net11-0)).
   <!-- Jeremy to review -->
 - **Dependencies:** JasperFx 3.23.0, Weasel 10.0.1, `Microsoft.Data.SqlClient` 7.1.2, and EF Core 10 or 11 by framework
   for `Polecat.EntityFrameworkCore`.
@@ -240,27 +240,41 @@ for version `0`, which still means "the latest".
 event it walks back over. It folds forward once to find the last event that leaves an aggregate, then builds that
 prefix once, so it returns the same aggregate as before without the quadratic cost of a long trailing run of deletes.
 
-## Upgrading to 6.0: the net11.0 build does not use runtime-async (yet) {#runtime-async-on-net11-0}
+## Runtime-async on `net11.0` {#runtime-async-on-net11-0}
 
-<!-- Jeremy to review -->
-The `net11.0` packages of Polecat are **not** compiled with the C# compiler's **runtime-async** feature. The 6.0
-prereleases from 6.0.0-alpha.2 through 6.0.0-rc.5 were ([#970](https://github.com/JasperFx/polecat/issues/970)), but crossgen2 (ReadyToRun) crashes on
-some runtime-async code ([dotnet/runtime#137734](https://github.com/dotnet/runtime/issues/137734)), so a `net11.0`
-application that publishes with `PublishReadyToRun=true` could fail on them. JasperFx
-([jasperfx#1338](https://github.com/JasperFx/jasperfx/issues/1338)) and Marten
-([marten#6222](https://github.com/JasperFx/marten/issues/6222)) turned their own runtime-async builds off for the same
-reason. Polecat's async methods therefore run as compiler-built state machines on `net11.0`, as they do on `net10.0`.
-The default is re-evaluated, together with the rest of the Critter Stack, once a .NET 11 servicing release fixes
-crossgen2 ([#1189](https://github.com/JasperFx/polecat/issues/1189)).
+**From 6.1**, the `net11.0` packages of Polecat are compiled with the C# compiler's **runtime-async** feature, so
+Polecat's async methods run as runtime-async methods on .NET 11 instead of compiler-built state machines. Nothing
+changes on `net10.0`, and nothing in Polecat's API depends on it either way.
 
-Nothing in Polecat's API depends on it either way. Polecat has no runtime code generation, so there is no
-generated-code switch to set. The JasperFx.Events source generator's output, such as aggregate evolvers, compiles as
-part of **your** project, so your project's compiler settings decide whether that code uses runtime-async.
+**Polecat 6.0** shipped without it. The 6.0 prereleases from 6.0.0-alpha.2 through 6.0.0-rc.5 had it
+([#970](https://github.com/JasperFx/polecat/issues/970)), but crossgen2 (ReadyToRun) crashed on some runtime-async code
+([dotnet/runtime#137734](https://github.com/dotnet/runtime/issues/137734)), so JasperFx
+([jasperfx#1338](https://github.com/JasperFx/jasperfx/issues/1338)), Marten
+([marten#6222](https://github.com/JasperFx/marten/issues/6222)) and Polecat turned it off for the .NET 11 release. For
+6.1 each store decides on its own ReadyToRun result ([#1189](https://github.com/JasperFx/polecat/issues/1189)):
+a `net11.0` application referencing Polecat, Polecat.AspNetCore and Polecat.EntityFrameworkCore publishes with
+`PublishReadyToRun=true`, crossgen2 compiles every one of them, and the application runs against SQL Server. Polecat's
+CI publishes that application on every change (the `ready-to-run-smoke` workflow), so a crossgen2 that rejects a
+Polecat assembly fails Polecat's build rather than yours.
 
-To build Polecat from source with runtime-async, opt in with a build property:
+If a future SDK's crossgen2 does reject one, your publish fails with an error that names a method in it. Leave that
+one assembly out of ReadyToRun compilation; it is still JIT compiled at runtime and works as before:
+
+```xml
+<ItemGroup>
+  <!-- Leave one assembly out of ReadyToRun if crossgen2 fails on it -->
+  <PublishReadyToRunExclude Include="Polecat.dll" />
+</ItemGroup>
+```
+
+Polecat has no runtime code generation, so there is no generated-code switch to set. The JasperFx.Events source
+generator's output, such as aggregate evolvers, compiles as part of **your** project, so your project's compiler
+settings decide whether that code uses runtime-async.
+
+To build Polecat from source without runtime-async, opt out with a build property:
 
 ```bash
-dotnet build -p:PolecatRuntimeAsync=true
+dotnet build -p:PolecatRuntimeAsync=false
 ```
 
 Changing the switch does not trigger a recompile; clean `bin/` and `obj/` first. It only affects the `net11.0` build:
