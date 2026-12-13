@@ -22,7 +22,7 @@ using static Nuke.Common.Tools.DotNet.DotNetTasks;
 //
 //   ./build.sh LocalGate                        newest framework (net10.0), default storage
 //   ./build.sh LocalGate --framework all        net10.0 and net11.0
-//   ./build.sh LocalGate --aot                  plus aot-smoke and aot-runtime-smoke afterwards
+//   ./build.sh LocalGate --aot                  plus aot-smoke, aot-runtime-smoke and ready-to-run-smoke afterwards
 //   ./build.sh LocalGate --storage edge         against SQL Server 2022 (docker-compose.edge.yml)
 //
 // Why there is no shared `sqlserver` track: a track is exclusive, so one held by all three suites
@@ -48,11 +48,11 @@ partial class Build
     readonly int? WorkerBudget;
 
     /// <summary>
-    ///     Also run <see cref="AotSmoke" /> and <see cref="AotRuntimeSmoke" /> as units of the gate,
+    ///     Also run <see cref="AotSmoke" />, <see cref="AotRuntimeSmoke" /> and <see cref="ReadyToRunSmoke" /> as units of the gate,
     ///     after the test suites. Off by default: they build and natively publish rather than test, so
     ///     they are worth their ~minutes before a push that touches annotations or the AOT surface.
     /// </summary>
-    [Parameter("LocalGate: also run the aot-smoke and aot-runtime-smoke units after the test suites")]
+    [Parameter("LocalGate: also run the aot-smoke, aot-runtime-smoke and ready-to-run-smoke units after the test suites")]
     readonly bool Aot;
 
     /// <summary>
@@ -160,6 +160,7 @@ partial class Build
             {
                 optional.Add(runOptionalUnit("aot-smoke", runAotSmoke));
                 optional.Add(runOptionalUnit("aot-runtime-smoke", runAotRuntimeSmoke));
+                optional.Add(runOptionalUnit("ready-to-run-smoke", runReadyToRunSmoke));
 
                 Console.WriteLine();
                 Console.WriteLine($"AOT units ({optional.Count}), after the test suites:");
@@ -203,6 +204,16 @@ partial class Build
     Target AotRuntimeSmoke => _ => _
         .Executes(runAotRuntimeSmoke);
 
+    /// <summary>
+    ///     #1189 (the same check as Wolverine's GH-6393 lane, wolverine#6468): publish Polecat.ReadyToRunSmoke for
+    ///     net11.0 with PublishReadyToRun, then run it against SQL Server in a catalog of its own,
+    ///     <c>{lane prefix}_r2r</c>. The publish fails if crossgen2 rejects a Polecat assembly compiled with
+    ///     runtime-async (dotnet/runtime#137734); the run asserts the images really are ReadyToRun with runtime-async
+    ///     methods in them, and drives documents, LINQ and events. The ready-to-run-smoke workflow runs this target.
+    /// </summary>
+    Target ReadyToRunSmoke => _ => _
+        .Executes(runReadyToRunSmoke);
+
     void runAotSmoke()
     {
         DotNetBuild(s => s
@@ -225,23 +236,8 @@ partial class Build
             .SetOutput(output)
             .SetProcessEnvironmentVariable("MSBUILDDISABLENODEREUSE", "1"));
 
-        // A catalog of its own, recreated, so it neither sees a previous run's tables nor touches
-        // anything a test suite running beside it owns.
-        // Under the lane prefix, so two gates with --aot and their own prefixes don't drop each other's (marten#6069)
         var catalog = $"{LanePrefix}_aot";
-        lock (LaneProvisioning)
-        {
-            using var connection = new SqlConnection(serverConnectionString());
-            connection.Open();
-            recreateDatabase(connection, catalog);
-        }
-
-        var connectionString = new SqlConnectionStringBuilder(serverConnectionString())
-        {
-            InitialCatalog = catalog,
-            ConnectTimeout = 30
-        }.ConnectionString;
-
+        var connectionString = recreateSmokeCatalog(catalog);
         var environment = new Dictionary<string, string>(EnvironmentInfo.Variables)
         {
             ["POLECAT_TESTING_DATABASE"] = connectionString
@@ -253,6 +249,59 @@ partial class Build
 
         ProcessTasks.StartProcess(binary, environmentVariables: environment, workingDirectory: output)
             .AssertZeroExitCode();
+    }
+
+    void runReadyToRunSmoke()
+    {
+        const string projectName = "Polecat.ReadyToRunSmoke";
+        var output = RootDirectory / "artifacts" / "ready-to-run-smoke";
+
+        // The project's own Release build of Polecat for net11.0, so runtime-async is whatever
+        // Directory.Build.props says (on unless -p:PolecatRuntimeAsync=false). crossgen2 runs on every assembly
+        // in the app, so a runtime-async method it cannot compile fails this publish.
+        DotNetPublish(s => s
+            .SetProject(RootDirectory / "src" / projectName / $"{projectName}.csproj")
+            .SetConfiguration(Configuration.Release)
+            .SetFramework("net11.0")
+            .SetProperty("PublishReadyToRun", "true")
+            .SetRuntime(RuntimeInformation.RuntimeIdentifier)
+            .DisableSelfContained()
+            .SetOutput(output)
+            .SetProcessEnvironmentVariable("MSBUILDDISABLENODEREUSE", "1"));
+
+        var catalog = $"{LanePrefix}_r2r";
+        var environment = new Dictionary<string, string>(EnvironmentInfo.Variables)
+        {
+            ["POLECAT_TESTING_DATABASE"] = recreateSmokeCatalog(catalog)
+        };
+
+        var binary = output / (OperatingSystem.IsWindows() ? $"{projectName}.exe" : projectName);
+        Log.Information("Running {Binary} against {Catalog}", binary, catalog);
+
+        ProcessTasks.StartProcess(binary, "expect-ready-to-run", environmentVariables: environment,
+                workingDirectory: output)
+            .AssertZeroExitCode();
+    }
+
+    /// <summary>
+    ///     A catalog of a smoke unit's own, recreated, so it neither sees a previous run's tables nor touches anything
+    ///     a test suite running beside it owns. Named under the lane prefix, so two gates with --aot and their own
+    ///     prefixes don't drop each other's (marten#6069). Returns its connection string.
+    /// </summary>
+    string recreateSmokeCatalog(string catalog)
+    {
+        lock (LaneProvisioning)
+        {
+            using var connection = new SqlConnection(serverConnectionString());
+            connection.Open();
+            recreateDatabase(connection, catalog);
+        }
+
+        return new SqlConnectionStringBuilder(serverConnectionString())
+        {
+            InitialCatalog = catalog,
+            ConnectTimeout = 30
+        }.ConnectionString;
     }
 
     static (string Name, TimeSpan Duration, Exception Error) runOptionalUnit(string name, Action run)
