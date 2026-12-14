@@ -326,7 +326,12 @@ public class PolecatProjectionOptions
 
         // Resolve the Id type the same way DocumentMapping does
         var identityType = new DocumentMapping(typeof(T), _storeOptions!).AggregateIdType;
-        var source = typeof(SingleStreamProjection<,>).CloseAndBuildAs<ProjectionBase>(typeof(T), identityType);
+
+        // jasperfx#1420: an [AggregateByTag] document is a single-tag projection over its identity member, folding every
+        // event carrying its tag rather than one stream's
+        var source = AggregateByTagProjections.FindAttribute(typeof(T)) is { } byTag
+            ? AggregateByTagProjections.Build(typeof(T), byTag.TagType, identityType)
+            : typeof(SingleStreamProjection<,>).CloseAndBuildAs<ProjectionBase>(typeof(T), identityType);
         source.Lifecycle = lifecycle;
         source.AssembleAndAssertValidity();
 

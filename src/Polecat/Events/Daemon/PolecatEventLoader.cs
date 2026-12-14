@@ -76,9 +76,18 @@ internal class PolecatEventLoader : EventLoaderBase
         _options = options;
         _connectionString = connectionString;
         _metadataSlots = Internal.MetadataSlots.Compute(options.Events);
-        _includeTags = filtering?.IncludeEventTags == true;
+        _includeTags = includeEventTags(filtering);
         _tenantFilter = tenantFilter;
     }
+
+    // A composite loads the events once for all of its members, so it reads the stored tags back when any member
+    // groups by them (IdentityFromTag, a SingleTagProjection, an [AggregateByTag] snapshot, jasperfx#1420). The
+    // composite itself never sets IncludeEventTags, so its tag-sliced members used to see no tags and build nothing.
+    private static bool includeEventTags(EventFilterable? filtering)
+        => filtering is not null
+           && (filtering.IncludeEventTags
+               || filtering is JasperFx.Events.Projections.Composite.CompositeProjection<IDocumentSession, IQuerySession> composite
+               && composite.AllProjections().OfType<EventFilterable>().Any(x => x.IncludeEventTags));
 
     /// <summary>
     ///     The base's load, plus the events' tags for a projection that slices by DCB tag (marten#6003, #1053).
