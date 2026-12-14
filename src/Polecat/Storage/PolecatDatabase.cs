@@ -80,7 +80,9 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
 
     internal PolecatDatabase(StoreOptions options, string connectionString, string identifier)
         : base(
-            new DefaultMigrationLogger(),
+            // #1215: the store's logger, so every database the store builds, tenant databases included, writes its
+            // DDL to the same place
+            options.MigrationLogger,
             options.AutoCreateSchemaObjects,
             new SqlServerMigrator(),
             identifier,
@@ -131,7 +133,8 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
             builder.CommandTimeout = seconds;
         }
 
-        return new PolecatDatabase(_options, builder.ConnectionString, Identifier);
+        // The same database, so the same logger, including one set on this database alone
+        return new PolecatDatabase(_options, builder.ConnectionString, Identifier) { MigrationLogger = MigrationLogger };
     }
 
     /// <summary>
@@ -1753,7 +1756,14 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
         var lookedAtTheSchema = globalLock is SchemaMigrationLock { Attained: true }
                                 || ResourceMigrationFailureMode != ResourceMigrationFailureMode.ContinueOnFailures;
 
-        if (lookedAtTheSchema)
+        // #1215 (fisher#759): Weasel rethrows a failed statement only for a DefaultMigrationLogger. Any other logger
+        // gets OnFailure, and if that returns, the apply carries on and returns as if it had worked. An explicit apply
+        // keeps that contract, but its result is then no evidence that the schema exists, so when it changed anything
+        // under such a logger, the first-use ensures check for themselves, where a failure always throws (#1214).
+        // With StoreOptions.MigrationLogger every tenant database's apply runs under the application's logger.
+        var trustTheApply = MigrationLogger is DefaultMigrationLogger || difference == SchemaPatchDifference.None;
+
+        if (lookedAtTheSchema && trustTheApply)
         {
             _storageEnsured = true;
             _options.Store?.MarkEventStoreSchemaApplied(_connectionString);

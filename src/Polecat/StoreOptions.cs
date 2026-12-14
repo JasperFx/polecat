@@ -19,6 +19,7 @@ using Polecat.Logging;
 using Polecat.Metadata;
 using Polecat.Storage;
 using Weasel.Core;
+using Weasel.Core.Migrations;
 
 namespace Polecat;
 
@@ -267,6 +268,35 @@ public class StoreOptions
 
             _eventModelName = value;
         }
+    }
+
+    private IMigrationLogger _migrationLogger = new DefaultMigrationLogger();
+
+    /// <summary>
+    ///     #1215 (fisher#757): the Weasel migration logger of every database this store builds: the store's own,
+    ///     every database-per-tenant database, and the database of a tenant first resolved at runtime. Each one
+    ///     writes the DDL it applies here, whether from an explicit apply or on first use. Defaults to Weasel's
+    ///     <see cref="DefaultMigrationLogger" /> over the console. Null is refused.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Set it while configuring the store. A database takes the logger when it is built, and the store's own
+    ///         database is built with the store. A database's own <c>MigrationLogger</c> can still be replaced
+    ///         afterwards, for that database only.
+    ///     </para>
+    ///     <para>
+    ///         Marten's <c>StoreOptions</c> is itself the logger it hands every database. Polecat holds the logger
+    ///         instead, so that the default stays a <see cref="DefaultMigrationLogger" />: Weasel rethrows a failed
+    ///         statement only for that type, and with any other logger it calls <c>OnFailure</c> and carries on. On
+    ///         first use Polecat throws the failure whatever the logger does (#1214), but an explicit apply keeps
+    ///         Weasel's contract, so a logger that only records failures lets an explicit apply finish.
+    ///     </para>
+    /// </remarks>
+    /// <exception cref="ArgumentNullException">When set to null.</exception>
+    public IMigrationLogger MigrationLogger
+    {
+        get => _migrationLogger;
+        set => _migrationLogger = value ?? throw new ArgumentNullException(nameof(value));
     }
 
     /// <summary>
