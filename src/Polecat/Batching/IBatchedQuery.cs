@@ -99,6 +99,20 @@ public interface IBatchedQuery
     Task<bool> EventsExist(EventTagQuery query);
 
     /// <summary>
+    ///     #1227: read-only, the events matching a tag query in sequence order. The same call as
+    ///     <see cref="IBatchEvents.QueryByTags" /> (Marten's <c>batch.Events.QueryByTags</c>); nothing is checked at
+    ///     SaveChangesAsync time, and it works from a query session.
+    /// </summary>
+    Task<IReadOnlyList<JasperFx.Events.IEvent>> QueryByTags(EventTagQuery query) => Events.QueryByTags(query);
+
+    /// <summary>
+    ///     #1227: read-only, the events matching a tag query aggregated into <typeparamref name="T" />, or null when
+    ///     no event matches. The same call as <see cref="IBatchEvents.AggregateByTags{T}" />; nothing is checked at
+    ///     SaveChangesAsync time, and it works from a query session.
+    /// </summary>
+    Task<T?> AggregateByTags<T>(EventTagQuery query) where T : class => Events.AggregateByTags<T>(query);
+
+    /// <summary>
     ///     Fetch events matching a tag query and aggregate them into type T with a DCB consistency boundary.
     ///     At SaveChangesAsync time, will throw DcbConcurrencyException if new matching events were appended.
     /// </summary>
