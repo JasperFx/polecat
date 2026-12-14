@@ -103,6 +103,35 @@ opts.ResourceMigrationFailureMode = ResourceMigrationFailureMode.ContinueOnFailu
 A session with a transaction open never waits, because a migration waiting on that transaction's locks would then wait on the session forever, with nothing SQL Server can detect. If the lock is taken it skips the check, so a table that exists is used as normal and a table that does not fails the statement straight away. A HiLo sequence used outside a session behaves the same way, because it can't tell whether its caller has a transaction open.
 
 
+## Where the DDL Goes
+
+Every statement Polecat applies, from an explicit apply or on first use, is written to the database's Weasel
+`IMigrationLogger`. By default that is Weasel's `DefaultMigrationLogger` over the console.
+`StoreOptions.MigrationLogger` <Badge type="tip" text="6.2" /> sets it for every database the store builds, as Marten's
+`StoreOptions` does. Under database-per-tenant that includes the database of a tenant resolved at runtime:
+
+<!-- snippet: sample_polecat_store_level_migration_logger -->
+<a id='snippet-sample_polecat_store_level_migration_logger'></a>
+```cs
+options.MultiTenantedMasterTable(connectionString);
+
+// Every database this store builds writes its migration DDL here, including the database of a tenant added
+// at runtime
+options.MigrationLogger = new DefaultMigrationLogger(ddl);
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.MultiTenancyTests/MultiTenancy/store_level_migration_logger.cs#L130-L138' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_store_level_migration_logger' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Set it while configuring the store: a database takes the logger when it is built. A database's own `MigrationLogger`
+can still be replaced afterwards, for that database only.
+
+::: warning A logger that swallows failures
+Weasel rethrows a failed statement only for a `DefaultMigrationLogger`. Any other logger gets `OnFailure`, and if that
+returns, an explicit apply carries on. Polecat keeps that for an explicit apply, but then does not treat the schema as
+known to exist. On first use a failed statement always throws, with SQL Server's own error, after the logger has seen
+it, so a table that was never created is never remembered as created and the next use tries again.
+:::
+
 ## Weasel.SqlServer
 
 All schema management is delegated to Weasel.SqlServer, which provides:
