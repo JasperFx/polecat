@@ -187,9 +187,13 @@ public class MasterTableTenancy : MasterTableTenancyBase<PolecatDatabase, DbData
             if (_masterTableEnsured) return true;
 
             var sql = Dialect.CreateControlTable(Options.SchemaName, TableName, QualifiedTableName);
+
+            // #1214: as on the asynchronous path, the DDL goes to the store database's MigrationLogger
+            var logger = _options.Store?.Database.MigrationLogger;
+
             _resilience.Execute(static state =>
             {
-                var (connectionString, options, schema, ddl) = state;
+                var (connectionString, options, schema, ddl, table, migrationLogger) = state;
 
                 // #1090: without MARS, so this blocking I/O doesn't need a second pool thread to complete
                 using var conn = options.CreateConnection(ConnectionFactory.WithoutMars(connectionString));
@@ -197,8 +201,9 @@ public class MasterTableTenancy : MasterTableTenancyBase<PolecatDatabase, DbData
 
                 // Nothing has to worry about a transaction here, as for the asynchronous path: this runs as a
                 // session is being opened
-                SchemaMigrationLock.TryRunForFirstUse(options, conn, insideTransaction: false, ddl, schema);
-            }, (Options.ConnectionString!, _options, Options.SchemaName, sql));
+                SchemaMigrationLock.TryRunForFirstUse(options, conn, insideTransaction: false, ddl, schema,
+                    createsTable: table, logger: migrationLogger);
+            }, (Options.ConnectionString!, _options, Options.SchemaName, sql, QualifiedTableName, logger));
 
             _masterTableEnsured = true;
             return true;
@@ -328,9 +333,13 @@ public class MasterTableTenancy : MasterTableTenancyBase<PolecatDatabase, DbData
         {
             if (_masterTableEnsured) return;
 
+            // #1214: the control table's DDL goes to the store database's MigrationLogger, read now. That is
+            // the master database itself unless StoreOptions.ConnectionString names another one.
+            var logger = FirstUseMigrationLogger.For(_options.Store?.Database);
+
             await _resilience.ExecuteAsync(static async (state, ct) =>
             {
-                var (connectionString, options, schema) = state;
+                var (connectionString, options, schema, migrationLogger) = state;
                 await using var conn = options.CreateConnection(connectionString);
                 await conn.OpenAsync(ct).ConfigureAwait(false);
 
@@ -339,9 +348,10 @@ public class MasterTableTenancy : MasterTableTenancyBase<PolecatDatabase, DbData
 
                 var migration = await SchemaMigration.DetermineAsync(conn, ct, new TenantsTable(schema))
                     .ConfigureAwait(false);
-                await new SqlServerMigrator().ApplyAllAsync(conn, migration, AutoCreate.CreateOrUpdate, ct: ct)
+                await new SqlServerMigrator()
+                    .ApplyAllAsync(conn, migration, AutoCreate.CreateOrUpdate, migrationLogger, ct)
                     .ConfigureAwait(false);
-            }, (Options.ConnectionString!, _options, Options.SchemaName), token).ConfigureAwait(false);
+            }, (Options.ConnectionString!, _options, Options.SchemaName, logger), token).ConfigureAwait(false);
 
             _masterTableEnsured = true;
         }

@@ -28,7 +28,7 @@ public class hilo_advance_contention_tests : OneOffConfigurationsContext
 
     private HiloSequence NewSequence(string entity, int maxLo = 1000) =>
         new(new ConnectionFactory(ConnectionSource.ConnectionString), theStore.Options, entity,
-            new HiloSettings { MaxAdvanceToNextHiAttempts = 1, MaxLo = maxLo });
+            new HiloSettings { MaxAdvanceToNextHiAttempts = 1, MaxLo = maxLo }, theStore.Database);
 
     [Fact]
     public async Task every_concurrent_async_advance_secures_a_hi_on_its_first_attempt()

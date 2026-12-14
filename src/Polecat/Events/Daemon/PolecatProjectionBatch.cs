@@ -216,7 +216,7 @@ internal class PolecatProjectionBatch : ProjectionBatchBase<IDocumentSession>,
         // re-ran the full schema check for every projected document type on every single daemon
         // batch — the same bug class as marten#4946. The store cache is keyed per connection string,
         // so scoping stays correct under database-per-tenant tenancy.
-        var tableEnsurer = _store.EnsurerFor(_connectionString);
+        var tableEnsurer = _store.EnsurerFor(_connectionString, _database);
 
         foreach (var session in Sessions)
         {

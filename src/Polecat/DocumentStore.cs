@@ -43,14 +43,15 @@ public partial class DocumentStore : IDocumentStore
 
         _connectionFactory = options.CreateConnectionFactory();
         _providers = new DocumentProviderRegistry(options);
-        _tableEnsurer = new DocumentTableEnsurer(_connectionFactory, options);
-        _tableEnsurer.SetProviderRegistry(_providers);
         Database = new PolecatDatabase(options);
+        // #1214: first-use DDL on the store's own connection goes to this database's MigrationLogger
+        _tableEnsurer = new DocumentTableEnsurer(_connectionFactory, options, Database);
+        _tableEnsurer.SetProviderRegistry(_providers);
         // #273: sessions surface the database through Weasel.Storage.IStorageSession.Database.
         options.StorageDatabase = Database;
 
         // Wire up sequence factory for HiLo ID generation
-        Sequences = new SequenceFactory(options, _connectionFactory);
+        Sequences = new SequenceFactory(options, _connectionFactory, Database);
         _providers.SetSequenceFactory(Sequences);
         options.Providers = _providers;
 
@@ -223,7 +224,7 @@ public partial class DocumentStore : IDocumentStore
     private DocumentTableEnsurer ResolveTableEnsurer(SessionOptions options) =>
         options.Database == null
             ? ResolveTableEnsurer(options.TenantId)
-            : EnsurerFor(options.Database.ConnectionString);
+            : EnsurerFor(options.Database.ConnectionString, options.Database);
 
     /// <summary>
     ///     Mirrors Marten's <c>DocumentStore.AssertTenantOrDatabaseIdentifierIsValid</c> and the
@@ -252,7 +253,17 @@ public partial class DocumentStore : IDocumentStore
         var factory = ResolveConnectionFactory(tenantId);
         // For default tenancy, the factory is the same so we reuse the shared ensurer
         if (ReferenceEquals(factory, _connectionFactory)) return _tableEnsurer;
-        return EnsurerFor(factory.ConnectionString);
+
+        var ensurer = EnsurerFor(factory.ConnectionString);
+
+        // #1214: the tenant's database, whose MigrationLogger gets this ensurer's DDL. Resolving the tenant's
+        // connection just now put it in the tenancy's cache, so this is a lookup, and only on first use.
+        if (!ensurer.HasDatabase)
+        {
+            ensurer.AttachDatabase(Options.Tenancy!.GetDatabase(tenantId));
+        }
+
+        return ensurer;
     }
 
     /// <summary>
@@ -264,7 +275,13 @@ public partial class DocumentStore : IDocumentStore
     ///     memoization. Internal so <see cref="Events.Daemon.PolecatProjectionBatch" /> can resolve
     ///     the ensurer for the database it is bound to instead of constructing one per batch.
     /// </summary>
-    internal DocumentTableEnsurer EnsurerFor(string connectionString)
+    /// <param name="connectionString"></param>
+    /// <param name="database">
+    ///     #1214: the database behind <paramref name="connectionString" />, when the caller knows it, so the
+    ///     ensurer's DDL goes to its <c>MigrationLogger</c>. The default database's ensurer always uses
+    ///     <see cref="Database" />.
+    /// </param>
+    internal DocumentTableEnsurer EnsurerFor(string connectionString, PolecatDatabase? database = null)
     {
         if (string.Equals(connectionString, _connectionFactory.ConnectionString,
                 StringComparison.OrdinalIgnoreCase))
@@ -272,12 +289,19 @@ public partial class DocumentStore : IDocumentStore
             return _tableEnsurer;
         }
 
-        return _tableEnsurers.GetOrAdd(connectionString, cs =>
+        var ensurer = _tableEnsurers.GetOrAdd(connectionString, cs =>
         {
-            var ensurer = new DocumentTableEnsurer(new ConnectionFactory(cs, Options), Options);
-            ensurer.SetProviderRegistry(_providers);
-            return ensurer;
+            var created = new DocumentTableEnsurer(new ConnectionFactory(cs, Options), Options);
+            created.SetProviderRegistry(_providers);
+            return created;
         });
+
+        if (database != null)
+        {
+            ensurer.AttachDatabase(database);
+        }
+
+        return ensurer;
     }
 
     /// <summary>

@@ -1,6 +1,7 @@
 using Polecat.Internal;
 using Polecat.Schema.Identity.Sequences;
 using Polecat.Tests.Harness;
+using Weasel.Core.Migrations;
 using Weasel.Core.Sequences;
 
 namespace Polecat.Tests.HiLo;
@@ -17,7 +18,7 @@ public class hilo_set_floor_never_steps_back_tests : OneOffConfigurationsContext
 
     private FloorHeldSequence NewSequence(long? floor) =>
         new(new ConnectionFactory(ConnectionSource.ConnectionString), theStore.Options,
-            "never_steps_back_" + Guid.NewGuid().ToString("N"), 2, floor);
+            "never_steps_back_" + Guid.NewGuid().ToString("N"), 2, floor, theStore.Database);
 
     [Fact]
     public async Task an_advance_that_installs_a_higher_block_first_is_not_replaced_by_the_floors_block()
@@ -74,8 +75,8 @@ public class hilo_set_floor_never_steps_back_tests : OneOffConfigurationsContext
         private int _held;
 
         public FloorHeldSequence(ConnectionFactory connectionFactory, StoreOptions options, string entityName,
-            int maxLo, long? floor)
-            : base(connectionFactory, options, entityName, new HiloSettings { MaxLo = maxLo })
+            int maxLo, long? floor, IDatabaseWithMigrationLogger database)
+            : base(connectionFactory, options, entityName, new HiloSettings { MaxLo = maxLo }, database)
         {
             _holdAbovePages = floor / maxLo;
         }

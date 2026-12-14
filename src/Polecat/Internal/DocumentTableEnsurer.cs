@@ -4,6 +4,7 @@ using Microsoft.Data.SqlClient;
 using Polecat.Schema.Identity.Sequences;
 using Polecat.Storage;
 using Weasel.Core;
+using Weasel.Core.Migrations;
 using Weasel.SqlServer;
 
 namespace Polecat.Internal;
@@ -42,11 +43,42 @@ internal class DocumentTableEnsurer
     private readonly StoreOptions _options;
     private DocumentProviderRegistry? _providerRegistry;
 
-    public DocumentTableEnsurer(ConnectionFactory connectionFactory, StoreOptions options)
+    /// <summary>
+    ///     #1214: the database these tables belong to, whose <c>MigrationLogger</c> receives the DDL this
+    ///     ensurer applies. Its logger is read each time DDL is applied rather than once here, because an
+    ///     application can replace it after the store is built. Null until a caller that knows the database
+    ///     attaches it (see <see cref="AttachDatabase" />), and Weasel's console default until then.
+    /// </summary>
+    private IDatabaseWithMigrationLogger? _database;
+
+    public DocumentTableEnsurer(ConnectionFactory connectionFactory, StoreOptions options,
+        IDatabaseWithMigrationLogger? database = null)
     {
         _connectionFactory = connectionFactory;
         _options = options;
+        _database = database;
     }
+
+    /// <summary>
+    ///     Whether this ensurer knows which database's logger its DDL goes to yet.
+    /// </summary>
+    internal bool HasDatabase => Volatile.Read(ref _database) is not null;
+
+    /// <summary>
+    ///     #1214: name the database this ensurer's tables belong to, for an ensurer that was created from a
+    ///     connection string alone. The first one attached is kept: an ensurer is shared by everything that
+    ///     uses its connection string.
+    /// </summary>
+    internal void AttachDatabase(IDatabaseWithMigrationLogger database)
+    {
+        Interlocked.CompareExchange(ref _database, database, null);
+    }
+
+    /// <summary>
+    ///     The logger first-use DDL is applied with: the database's, read now. See
+    ///     <see cref="FirstUseMigrationLogger" />.
+    /// </summary>
+    private IMigrationLogger? migrationLogger() => FirstUseMigrationLogger.For(Volatile.Read(ref _database));
 
     internal void SetProviderRegistry(DocumentProviderRegistry registry)
     {
@@ -152,7 +184,7 @@ internal class DocumentTableEnsurer
             {
                 var hiloTable = new HiloTable(provider.Mapping.DatabaseSchemaName);
                 var hiloMigration = await SchemaMigration.DetermineAsync(conn, token, hiloTable).ConfigureAwait(false);
-                await migrator.ApplyAllAsync(conn, hiloMigration, AutoCreate.CreateOrUpdate, ct: token).ConfigureAwait(false);
+                await migrator.ApplyAllAsync(conn, hiloMigration, AutoCreate.CreateOrUpdate, migrationLogger(), token).ConfigureAwait(false);
                 _hiloTableEnsured = true;
             }
 
@@ -201,7 +233,7 @@ internal class DocumentTableEnsurer
             // per-statement catch had to work with anyway.
             try
             {
-                await migrator.ApplyAllAsync(conn, migration, autoCreate, ct: token).ConfigureAwait(false);
+                await migrator.ApplyAllAsync(conn, migration, autoCreate, migrationLogger(), token).ConfigureAwait(false);
             }
             catch (SqlException e) when (IsMissingVectorType(e) && provider.Mapping.VectorIndexes.Count > 0)
             {
@@ -242,11 +274,11 @@ internal class DocumentTableEnsurer
                 var tokenTableMigration = await SchemaMigration.DetermineAsync(conn, token, tokenTables).ConfigureAwait(false);
                 if (tokenTableMigration.Difference == SchemaPatchDifference.Create)
                 {
-                    await migrator.ApplyAllAsync(conn, tokenTableMigration, AutoCreate.CreateOrUpdate, ct: token).ConfigureAwait(false);
+                    await migrator.ApplyAllAsync(conn, tokenTableMigration, AutoCreate.CreateOrUpdate, migrationLogger(), token).ConfigureAwait(false);
                 }
 
                 var ftMigration = await SchemaMigration.DetermineAsync(conn, token, ftObjects.Except(tokenTables).ToArray()).ConfigureAwait(false);
-                await migrator.ApplyAllAsync(conn, ftMigration, AutoCreate.CreateOrUpdate, ct: token).ConfigureAwait(false);
+                await migrator.ApplyAllAsync(conn, ftMigration, AutoCreate.CreateOrUpdate, migrationLogger(), token).ConfigureAwait(false);
 
                 // The backfill is a DATA migration and deliberately not a schema object: a trigger only
                 // fires on writes made after it exists, so a declaration against a store that already
@@ -327,7 +359,7 @@ internal class DocumentTableEnsurer
 
             var migrator = new SqlServerMigrator();
             var migration = await SchemaMigration.DetermineAsync(conn, token, table).ConfigureAwait(false);
-            await migrator.ApplyAllAsync(conn, migration, autoCreate, ct: token).ConfigureAwait(false);
+            await migrator.ApplyAllAsync(conn, migration, autoCreate, migrationLogger(), token).ConfigureAwait(false);
 
             _fksEnsured.TryAdd(provider.Mapping.DocumentType, true);
         }
@@ -568,7 +600,7 @@ internal class DocumentTableEnsurer
 
             var eventSchema = new Events.Schema.EventStoreFeatureSchema(_options);
             var migration = await SchemaMigration.DetermineAsync(conn, token, eventSchema.Objects).ConfigureAwait(false);
-            await migrator.ApplyAllAsync(conn, migration, AutoCreate.CreateOrUpdate, ct: token).ConfigureAwait(false);
+            await migrator.ApplyAllAsync(conn, migration, AutoCreate.CreateOrUpdate, migrationLogger(), token).ConfigureAwait(false);
 
             _eventStoreEnsured = true;
         }

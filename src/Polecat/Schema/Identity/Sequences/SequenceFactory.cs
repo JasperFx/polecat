@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Polecat.Internal;
+using Weasel.Core.Migrations;
 using Weasel.Core.Sequences;
 
 namespace Polecat.Schema.Identity.Sequences;
@@ -10,12 +11,15 @@ internal class SequenceFactory : ISequenceSource
 {
     private readonly ConcurrentDictionary<string, ISequence> _sequences = new();
     private readonly ConnectionFactory _connectionFactory;
+    private readonly IDatabaseWithMigrationLogger _database;
     private readonly StoreOptions _options;
 
-    public SequenceFactory(StoreOptions options, ConnectionFactory connectionFactory)
+    public SequenceFactory(StoreOptions options, ConnectionFactory connectionFactory,
+        IDatabaseWithMigrationLogger database)
     {
         _options = options;
         _connectionFactory = connectionFactory;
+        _database = database;
     }
 
     public ISequence SequenceFor(Type documentType)
@@ -29,7 +33,7 @@ internal class SequenceFactory : ISequenceSource
     {
         var name = GetSequenceName(documentType, settings);
         return _sequences.GetOrAdd(name,
-            sequenceName => new HiloSequence(_connectionFactory, _options, sequenceName, settings));
+            sequenceName => new HiloSequence(_connectionFactory, _options, sequenceName, settings, _database));
     }
 
     /// <summary>

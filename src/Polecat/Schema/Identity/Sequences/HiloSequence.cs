@@ -3,6 +3,7 @@ using Microsoft.Data.SqlClient;
 using Polly;
 using Polecat.Internal;
 using Weasel.Core;
+using Weasel.Core.Migrations;
 using Weasel.Core.Sequences;
 using Weasel.SqlServer;
 
@@ -26,14 +27,22 @@ internal class HiloSequence : HiloSequenceBase
     private readonly ResiliencePipeline _resilience;
     private volatile bool _tableEnsured;
 
+    /// <summary>
+    ///     #1214: the database whose <c>MigrationLogger</c> gets the DDL that creates <c>pc_hilo</c>. Its logger
+    ///     is read each time the table is ensured rather than once here, because an application can replace it
+    ///     after the store is built.
+    /// </summary>
+    private readonly IDatabaseWithMigrationLogger _database;
+
     // #1088: serializes the synchronous ensure of pc_hilo, so a burst of cold callers runs it once
     private readonly Lock _synchronousEnsure = new();
 
     public HiloSequence(ConnectionFactory connectionFactory, StoreOptions options, string entityName,
-        HiloSettings settings)
+        HiloSettings settings, IDatabaseWithMigrationLogger database)
         : base(entityName, settings)
     {
         _connectionFactory = connectionFactory;
+        _database = database;
         _options = options;
         _schemaName = options.DatabaseSchemaName;
         _hiloTable = Polecat.Internal.SqlEscaping.QualifiedName(_schemaName, HiloTable.TableName);
@@ -118,7 +127,9 @@ internal class HiloSequence : HiloSequenceBase
 
     private void ensureHiloTableOn(SqlConnection conn, bool insideTransaction)
     {
-        if (SchemaMigrationLock.TryRunForFirstUse(_options, conn, insideTransaction, hiloTableDdl()))
+        // #1214: the DDL goes to the database's MigrationLogger when it creates the table
+        if (SchemaMigrationLock.TryRunForFirstUse(_options, conn, insideTransaction, hiloTableDdl(),
+                createsTable: _hiloTable, logger: _database.MigrationLogger))
         {
             _tableEnsured = true;
         }
@@ -271,7 +282,8 @@ internal class HiloSequence : HiloSequenceBase
         var table = new HiloTable(_schemaName);
         var migrator = new SqlServerMigrator();
         var migration = await SchemaMigration.DetermineAsync(conn, ct, table).ConfigureAwait(false);
-        await migrator.ApplyAllAsync(conn, migration, AutoCreate.CreateOrUpdate, ct: ct).ConfigureAwait(false);
+        await migrator.ApplyAllAsync(conn, migration, AutoCreate.CreateOrUpdate,
+            FirstUseMigrationLogger.For(_database), ct).ConfigureAwait(false);
         _tableEnsured = true;
     }
 

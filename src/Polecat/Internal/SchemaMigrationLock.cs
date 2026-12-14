@@ -265,9 +265,21 @@ internal sealed class SchemaMigrationLock : IGlobalLock<SqlConnection>
     ///     <see cref="HoldForFirstUseAsync" />: a caller inside a transaction doesn't, and one that is not throws
     ///     when the lock times out.
     ///     </para>
+    ///     <para>
+    ///     #1214: with <paramref name="createsTable" /> and <paramref name="logger" />, the DDL goes to the logger
+    ///     when, and only when, that table is missing once the lock is held, as Weasel's migrations only log a
+    ///     difference they are about to apply. The guarded DDL runs either way.
+    ///     </para>
     /// </remarks>
+    /// <param name="options"></param>
+    /// <param name="conn"></param>
+    /// <param name="insideTransaction"></param>
+    /// <param name="ddl"></param>
+    /// <param name="schemaName"></param>
+    /// <param name="createsTable">The qualified name of the table <paramref name="ddl" /> creates.</param>
+    /// <param name="logger">The owning database's migration logger.</param>
     internal static bool TryRunForFirstUse(StoreOptions options, SqlConnection conn, bool insideTransaction,
-        string ddl, string? schemaName = null)
+        string ddl, string? schemaName = null, string? createsTable = null, IMigrationLogger? logger = null)
     {
         var resource = ResourceFor(schemaName ?? options.DatabaseSchemaName);
         var timeout = insideTransaction ? TimeSpan.Zero : options.StartupMigrationLockTimeout;
@@ -299,6 +311,19 @@ internal sealed class SchemaMigrationLock : IGlobalLock<SqlConnection>
                 }
 
                 return false;
+            }
+        }
+
+        if (createsTable != null && logger != null)
+        {
+            using var existsCmd = conn.CreateCommand();
+            existsCmd.Transaction = tx;
+            existsCmd.CommandText = "SELECT OBJECT_ID(@table, 'U');";
+            existsCmd.Parameters.AddWithValue("@table", createsTable);
+
+            if (existsCmd.ExecuteScalar() is null or DBNull)
+            {
+                logger.SchemaChange(ddl);
             }
         }
 
