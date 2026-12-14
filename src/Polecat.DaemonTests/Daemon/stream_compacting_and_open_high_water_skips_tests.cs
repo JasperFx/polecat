@@ -63,7 +63,7 @@ public partial class stream_compacting_and_open_high_water_skips_tests : OneOffC
         ConfigureStore(opts =>
         {
             opts.Events.StreamIdentity = identity;
-            opts.Events.EnableLateEventDetection = lateEventDetection;
+            opts.Projections.EnableLateEventDetection = lateEventDetection;
             opts.Projections.Add(new TallyProjection(), ProjectionLifecycle.Async);
         });
         await theDatabase.ApplyAllConfiguredChangesToDatabaseAsync(ct: Ct);
@@ -199,6 +199,22 @@ public partial class stream_compacting_and_open_high_water_skips_tests : OneOffC
         // The range covers the events, but they had committed when it was skipped: only the numbers above them
         // were missing, so the projection read them
         await recordSkip(stream.First - 1, stream.Last + 5, stream.Last + 1, stream.Last + 5);
+
+        await compact(stream);
+        (await countedEventsIn(stream)).ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData(StreamIdentity.AsGuid)]
+    [InlineData(StreamIdentity.AsString)]
+    public async Task open_skips_are_not_checked_without_late_event_detection(StreamIdentity identity)
+    {
+        // #1226 (marten#6309): detection is off by default. Skips are still recorded, but nothing closes them and no
+        // recovery looks for the late event, so the guard would refuse compaction forever and help nobody.
+        await configure(identity, lateEventDetection: false);
+        var stream = await threeCountedEventsAllProcessed(identity);
+
+        await recordSkip(stream.First - 1, stream.Last + 5, stream.First, stream.Last + 5);
 
         await compact(stream);
         (await countedEventsIn(stream)).ShouldBe(0);

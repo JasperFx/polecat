@@ -44,6 +44,7 @@ public class StoreOptions
         Events.EventGraph = EventGraph;
         Projections = new PolecatProjectionOptions(EventGraph);
         Projections.SetStoreOptions(this);
+        Events.ProjectionOptions = Projections;
 
         // marten#6003 / #1053: Polecat 6 parks a failing identity of an async projection instead of skipping the
         // event. A projection that can't park (an event or flat table projection, a composite, a multi-stream
@@ -654,7 +655,9 @@ public class StoreOptions
     ///       are left as you set them.</item>
     ///       <item><see cref="EventStoreOptions.EnableSideEffectsOnInlineProjections" /> &rarr; <c>false</c></item>
     ///       <item><see cref="EventStoreOptions.DcbConflictScope" /> &rarr; <c>DcbConflictScope.TagValue</c></item>
-    ///       <item><see cref="EventStoreOptions.EnableLateEventDetection" /> &rarr; <c>false</c></item>
+    ///       <item><see cref="EventStoreOptions.EnableHighWaterSkipTracking" /> &rarr; <c>false</c> (late event
+    ///       detection, <see cref="Polecat.Projections.PolecatProjectionOptions.EnableLateEventDetection" />, is
+    ///       already off by default since Polecat 6.2)</item>
     ///       <item><see cref="EventStoreOptions.EnableEventRangeMarks" /> &rarr; <c>false</c></item>
     ///       <item><see cref="EventStoreOptions.EnableProjectionFloors" /> &rarr; <c>false</c></item>
     ///       <item><see cref="EventStoreOptions.EnableExtendedProgressionTracking" /> &rarr; <c>false</c>. The
@@ -688,7 +691,8 @@ public class StoreOptions
 
         Events.DcbConflictScope = Polecat.Events.DcbConflictScope.TagValue;
 
-        Events.EnableLateEventDetection = false;
+        Events.EnableHighWaterSkipTracking = false;
+        Projections.EnableLateEventDetection = false;
 
         Events.EnableEventRangeMarks = false;
 
@@ -1259,16 +1263,41 @@ public class EventStoreOptions : IEventStoreInstrumentation
     public bool EnableProjectionFloors { get; set; } = true;
 
     /// <summary>
-    ///     #1054 (marten#6007): record every sequence range the async daemon's high water mark skips, and check
-    ///     the numbers in it that had no committed event for events that commit late. Such an event is recorded
-    ///     in <c>pc_high_water_late_events</c>, logged as a warning and counted in the
-    ///     <c>polecat.daemon.late_events</c> metric, and the async single-stream projections that handle it
-    ///     rebuild its stream. On by default since Polecat 6, which adds <c>pc_high_water_skips</c> and
-    ///     <c>pc_high_water_late_events</c> to the schema. <see cref="StoreOptions.RestoreV5Defaults" /> turns
-    ///     it off, and the two tables are left out with it. See
-    ///     <see cref="Polecat.Projections.PolecatProjectionOptions.LateEventDetectionWindow" />.
+    ///     #1054 (marten#6007): record every sequence range the async daemon's high water mark skips in
+    ///     <c>pc_high_water_skips</c>, with the numbers in it that had no committed event. On by default since
+    ///     Polecat 6, which adds <c>pc_high_water_skips</c> and <c>pc_high_water_late_events</c> to the schema.
+    ///     <see cref="StoreOptions.RestoreV5Defaults" /> turns it off, and the two tables are left out with it.
     /// </summary>
-    public bool EnableLateEventDetection { get; set; } = true;
+    /// <remarks>
+    ///     #1226 (marten#6309): recording a skip is all this does. Checking the recorded gaps for events that
+    ///     commit late is <see cref="Polecat.Projections.PolecatProjectionOptions.EnableLateEventDetection" />,
+    ///     off by default since Polecat 6.2. The rows are purged after
+    ///     <see cref="Polecat.Projections.PolecatProjectionOptions.HighWaterSkipRetention" /> (marten#6312).
+    /// </remarks>
+    public bool EnableHighWaterSkipTracking { get; set; } = true;
+
+    /// <summary>
+    ///     Polecat 6.0 and 6.1's single switch for skip tracking and late event detection. Polecat 6.2 (#1226)
+    ///     splits it in two: <see cref="EnableHighWaterSkipTracking" /> records the skips (on by default) and
+    ///     <see cref="Polecat.Projections.PolecatProjectionOptions.EnableLateEventDetection" /> checks them for
+    ///     late events (off by default).
+    /// </summary>
+    /// <remarks>
+    ///     Setting this sets both. Reading it is true only when both are on.
+    /// </remarks>
+    [Obsolete("Use Events.EnableHighWaterSkipTracking to record skipped high water ranges and Projections.EnableLateEventDetection to check them for late events (#1226).")]
+    public bool EnableLateEventDetection
+    {
+        get => EnableHighWaterSkipTracking && (ProjectionOptions?.EnableLateEventDetection ?? false);
+        set
+        {
+            EnableHighWaterSkipTracking = value;
+            if (ProjectionOptions != null) ProjectionOptions.EnableLateEventDetection = value;
+        }
+    }
+
+    // #1226: what the obsolete EnableLateEventDetection forwards to
+    internal Polecat.Projections.PolecatProjectionOptions? ProjectionOptions { get; set; }
 
     /// <summary>
     ///     jasperfx#1215 / #1222: keep the event-range marks in <c>pc_event_range_marks</c>, where a stored-event

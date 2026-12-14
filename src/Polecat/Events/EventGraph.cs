@@ -114,10 +114,24 @@ public class EventGraph : EventRegistry, IAggregationSourceFactory<IQuerySession
     public bool EnableProjectionFloors => _options.Events.EnableProjectionFloors;
 
     /// <summary>
-    ///     #1054: whether skipped high water ranges are recorded and checked for late events. See
-    ///     <see cref="EventStoreOptions.EnableLateEventDetection" />.
+    ///     #1054: whether skipped high water ranges are recorded, and pc_high_water_skips and pc_high_water_late_events
+    ///     are part of the schema. See <see cref="EventStoreOptions.EnableHighWaterSkipTracking" />.
     /// </summary>
-    public bool EnableLateEventDetection => _options.Events.EnableLateEventDetection;
+    public bool EnableHighWaterSkipTracking => _options.Events.EnableHighWaterSkipTracking;
+
+    /// <summary>
+    ///     #1226 (marten#6309): whether the daemon checks the recorded skips for events that commit late. Needs the
+    ///     skips recorded too. See <see cref="Polecat.Projections.PolecatProjectionOptions.EnableLateEventDetection" />.
+    /// </summary>
+    public bool EnableLateEventDetection =>
+        _options.Events.EnableHighWaterSkipTracking && _options.Projections.EnableLateEventDetection;
+
+    /// <summary>#1226 (marten#6312): see <see cref="Polecat.Projections.PolecatProjectionOptions.HighWaterSkipRetention" />.</summary>
+    internal TimeSpan? HighWaterSkipRetention => _options.Projections.HighWaterSkipRetention;
+
+    /// <summary>The store's async shards, for the lead shard of late event detection (#1226).</summary>
+    internal IReadOnlyList<JasperFx.Events.Projections.AsyncShard<IDocumentSession, IQuerySession>> AllAsyncShards()
+        => _options.Projections.AllShards();
 
     /// <summary>
     ///     jasperfx#1215 / #1222: whether pc_event_range_marks is part of the schema. See

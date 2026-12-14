@@ -93,8 +93,8 @@ internal class EventStoreFeatureSchema : FeatureSchemaBase
         }
 
         // #1054 (marten#6007): the skipped high water ranges and the late events found in them, on by default
-        // in Polecat 6 (Events.EnableLateEventDetection) and left out under RestoreV5Defaults()
-        if (_events.EnableLateEventDetection)
+        // in Polecat 6 (Events.EnableHighWaterSkipTracking) and left out under RestoreV5Defaults()
+        if (_events.EnableHighWaterSkipTracking)
         {
             yield return new HighWaterSkipsTable(_events);
             yield return new HighWaterLateEventsTable(_events);

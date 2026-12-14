@@ -67,7 +67,10 @@ public class polecat_6_default_tests
         options.Events.EnableSideEffectsOnInlineProjections.ShouldBeTrue();
         options.OpenTelemetry.EventCountersEnabled.ShouldBeTrue();
         ((Serializer)options.Serializer).Options.AllowOutOfOrderMetadataProperties.ShouldBeTrue();
-        options.Events.EnableLateEventDetection.ShouldBeTrue();
+        options.Events.EnableHighWaterSkipTracking.ShouldBeTrue();
+
+        // #1226 (marten#6309): skips are recorded, but late event detection is opt-in since Polecat 6.2
+        options.Projections.EnableLateEventDetection.ShouldBeFalse();
         options.Events.EnableEventRangeMarks.ShouldBeTrue();
         options.Events.EnableProjectionFloors.ShouldBeTrue();
         options.Events.EnableParkedIdentities.ShouldBeTrue();
@@ -129,7 +132,8 @@ public class polecat_6_default_tests
         options.OpenTelemetry.EventCountersEnabled.ShouldBeFalse();
         options.Events.DcbConflictScope.ShouldBe(Polecat.Events.DcbConflictScope.TagValue);
         options.EventGraph.UseArchivedStreamPartitioning.ShouldBeFalse();
-        options.Events.EnableLateEventDetection.ShouldBeFalse();
+        options.Events.EnableHighWaterSkipTracking.ShouldBeFalse();
+        options.Projections.EnableLateEventDetection.ShouldBeFalse();
         options.Events.EnableEventRangeMarks.ShouldBeFalse();
         options.Events.EnableProjectionFloors.ShouldBeFalse();
         options.Events.EnableParkedIdentities.ShouldBeFalse();
@@ -199,10 +203,31 @@ public class polecat_6_default_tests
     {
         var options = new StoreOptions();
         options.RestoreV5Defaults();
-        options.Events.EnableLateEventDetection = true;
+        options.Events.EnableHighWaterSkipTracking = true;
 
-        options.Events.EnableLateEventDetection.ShouldBeTrue();
+        options.Events.EnableHighWaterSkipTracking.ShouldBeTrue();
         options.Events.EnableEventRangeMarks.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void the_polecat_6_0_switch_sets_skip_tracking_and_late_event_detection_together()
+    {
+        // #1226: Events.EnableLateEventDetection was one switch for both until Polecat 6.2
+        var options = new StoreOptions();
+        options.RestoreV5Defaults();
+
+#pragma warning disable CS0618
+        options.Events.EnableLateEventDetection = true;
+        options.Events.EnableLateEventDetection.ShouldBeTrue();
+#pragma warning restore CS0618
+        options.Events.EnableHighWaterSkipTracking.ShouldBeTrue();
+        options.Projections.EnableLateEventDetection.ShouldBeTrue();
+
+#pragma warning disable CS0618
+        options.Events.EnableLateEventDetection = false;
+#pragma warning restore CS0618
+        options.Events.EnableHighWaterSkipTracking.ShouldBeFalse();
+        options.Projections.EnableLateEventDetection.ShouldBeFalse();
     }
 }
 

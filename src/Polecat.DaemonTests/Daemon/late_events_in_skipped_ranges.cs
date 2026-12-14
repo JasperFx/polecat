@@ -80,9 +80,11 @@ public class late_events_in_skipped_ranges(LateEventDatabases databases)
 
     private readonly LateEventLogs _logs = new();
 
+    // #1226: late event detection is opt-in since Polecat 6.2
     private Task<DocumentStore> storeAsync(Action<StoreOptions>? configure = null) => CreateStoreAsync(Locking, opts =>
     {
         opts.DaemonSettings.StaleSequenceThreshold = Threshold;
+        opts.Projections.EnableLateEventDetection = true;
         configure?.Invoke(opts);
     });
 
@@ -93,10 +95,14 @@ public class late_events_in_skipped_ranges(LateEventDatabases databases)
     private static string TickAlias(DocumentStore store) => store.Options.EventGraph.EventMappingFor(typeof(Tick)).EventTypeName;
 
     [Fact]
-    public void late_event_detection_is_on_by_default_and_restore_v5_defaults_turns_it_off()
+    public void skips_are_recorded_by_default_detection_is_opt_in_and_restore_v5_defaults_turns_both_off()
     {
         var options = new StoreOptions();
-        options.Events.EnableLateEventDetection.ShouldBeTrue();
+        options.Events.EnableHighWaterSkipTracking.ShouldBeTrue();
+
+        // #1226 (marten#6309): off by default since Polecat 6.2
+        options.Projections.EnableLateEventDetection.ShouldBeFalse();
+        options.EventGraph.EnableLateEventDetection.ShouldBeFalse();
         options.Projections.LateEventDetectionWindow.ShouldBe(TimeSpan.FromHours(1));
         options.Projections.LateEventProbeInterval.ShouldBe(TimeSpan.FromSeconds(10));
 
@@ -105,7 +111,8 @@ public class late_events_in_skipped_ranges(LateEventDatabases databases)
 
         // Off, the two tables are left out of the configuration, so a database without them still matches it
         options.RestoreV5Defaults();
-        options.Events.EnableLateEventDetection.ShouldBeFalse();
+        options.Events.EnableHighWaterSkipTracking.ShouldBeFalse();
+        options.Projections.EnableLateEventDetection.ShouldBeFalse();
         tableNames(options).ShouldNotContain(HighWaterSkipsTable.TableName);
         tableNames(options).ShouldNotContain(HighWaterLateEventsTable.TableName);
 

@@ -176,15 +176,73 @@ public class PolecatProjectionOptions
     ///     skipped for events that commit late. Such an event is recorded in <c>pc_high_water_late_events</c>,
     ///     logged as a warning and counted in the <c>polecat.daemon.late_events</c> metric, and the async
     ///     single-stream projections that handle it rebuild its stream. A range that is still empty after this
-    ///     long is not checked again. Requires <c>Events.EnableLateEventDetection</c>. Default is one hour.
+    ///     long is not checked again. Requires <see cref="EnableLateEventDetection" /> and
+    ///     <c>Events.EnableHighWaterSkipTracking</c>. Default is one hour.
     /// </summary>
     public TimeSpan LateEventDetectionWindow { get; set; } = TimeSpan.FromHours(1);
 
     /// <summary>
     ///     #1054: how often the async daemon checks the skipped ranges described in
-    ///     <see cref="LateEventDetectionWindow" />. Default is 10 seconds.
+    ///     <see cref="LateEventDetectionWindow" />, when <see cref="EnableLateEventDetection" /> is on. Default is
+    ///     10 seconds.
     /// </summary>
     public TimeSpan LateEventProbeInterval { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    ///     #1226 (marten#6309): check the sequence ranges the high water mark skipped for events that commit late,
+    ///     as described in <see cref="LateEventDetectionWindow" />. <b>Off by default since Polecat 6.2.</b> Skips are
+    ///     recorded in <c>pc_high_water_skips</c> either way (<c>Events.EnableHighWaterSkipTracking</c>, which this
+    ///     also requires).
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         An opt-in safety net. Turn it on when an async projection or subscription must not miss an event whose
+    ///         append committed after the high water mark gave up waiting for it, typically a long transaction that
+    ///         outlived <c>SkipStaleGapsDespiteLiveTransactionsAfter</c>.
+    ///     </para>
+    ///     <para>
+    ///         When it is on, only the node whose daemon runs the database's lead shard (the first of the store's async
+    ///         shards by identity) records late events and closes skips; the probe reads <c>pc_events</c> only while an
+    ///         open skip still has gaps to check; and each database probes at its own place in
+    ///         <see cref="LateEventProbeInterval" />. Stream compaction waits on open skips only while this is on,
+    ///         because nothing closes a skip otherwise.
+    ///     </para>
+    /// </remarks>
+    public bool EnableLateEventDetection { get; set; }
+
+    private TimeSpan? _highWaterSkipRetention = TimeSpan.FromDays(7);
+
+    /// <summary>
+    ///     #1226 (marten#6312): how long the rows of <c>pc_high_water_skips</c> and <c>pc_high_water_late_events</c>
+    ///     are kept. Default is 7 days. Set it to null to keep every row, as before Polecat 6.2.
+    /// </summary>
+    /// <remarks>
+    ///     The node that runs the database's lead shard (the same node that owns late event detection) deletes, about
+    ///     once an hour:
+    ///     <list type="bullet">
+    ///         <item>the skips closed longer ago than this. With <see cref="EnableLateEventDetection" /> off nothing
+    ///         ever closes a skip or reads an open one, so skips recorded longer ago than this go too;</item>
+    ///         <item>the late events detected longer ago than this, once every async single-stream projection of the
+    ///         store has taken them in, and while no open skip still covers them.</item>
+    ///     </list>
+    ///     An open skip is never deleted while detection is on, so the compaction guard and the probe always see it.
+    ///     A retention shorter than <see cref="LateEventDetectionWindow" /> is treated as the window. Requires
+    ///     <c>Events.EnableHighWaterSkipTracking</c>, without which nothing is recorded.
+    /// </remarks>
+    public TimeSpan? HighWaterSkipRetention
+    {
+        get => _highWaterSkipRetention;
+        set
+        {
+            if (value <= TimeSpan.Zero)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value,
+                    "HighWaterSkipRetention must be positive, or null to keep every row.");
+            }
+
+            _highWaterSkipRetention = value;
+        }
+    }
 
     /// <summary>
     ///     Every flat table projection in the store, including the members of a composite, which

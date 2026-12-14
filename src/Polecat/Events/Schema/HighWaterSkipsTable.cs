@@ -1,4 +1,5 @@
 using Weasel.SqlServer;
+using Weasel.SqlServer.Tables;
 
 namespace Polecat.Events.Schema;
 
@@ -43,7 +44,19 @@ internal class HighWaterSkipsTable : Polecat.Storage.KeyedTable
         AddColumn("reason", "varchar(50)").AllowNulls();
         AddColumn("gaps", "nvarchar(max)").AllowNulls();
         AddColumn("closed_at", "datetimeoffset").AllowNulls();
+
+        // #1226 (marten#6309): closed skips are only purged after HighWaterSkipRetention (marten#6312), so the probe
+        // and the compaction guard, which only read open skips, find them through a filtered index rather than the
+        // whole skip history. Declared the way SQL Server stores a filter definition, so the delta comes out None.
+        Indexes.Add(new IndexDefinition(OpenSkipsIndexName)
+        {
+            Columns = ["closed_at"],
+            Predicate = "[closed_at] IS NULL"
+        });
     }
+
+    /// <summary>#1226: the filtered index on the open skips.</summary>
+    public const string OpenSkipsIndexName = "ix_pc_high_water_skips_open";
 }
 
 /// <summary>
