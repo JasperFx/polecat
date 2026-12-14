@@ -381,9 +381,19 @@ These are stricter about the tenant than the `Advanced` convenience methods are:
 ### Events that commit late {#events-that-commit-late}
 
 Every skip is recorded in `pc_high_water_skips`, with the reason for it and the sequence numbers inside the skipped
-range that had no committed event yet. For an hour after a skip, the daemon checks those sequence numbers every 10
-seconds. An event that turns up there is one that async projections and subscriptions already past it did not see. For
-each one the daemon:
+range that had no committed event yet.
+
+Late event detection is an opt-in safety net, **off by default since Polecat 6.2**
+([#1226](https://github.com/JasperFx/polecat/issues/1226)):
+
+```cs
+opts.Projections.EnableLateEventDetection = true;
+```
+
+Turn it on when an async projection or subscription must not miss an event whose append committed after the high water
+mark gave up waiting for it, typically because you set `SkipStaleGapsDespiteLiveTransactionsAfter` or advance the mark
+by hand. With it on, for an hour after a skip the daemon checks those sequence numbers every 10 seconds. An event that
+turns up there is one that async projections and subscriptions already past it did not see. For each one the daemon:
 
 * records it in `pc_high_water_late_events` with its sequence, tenant, stream and event type,
 * logs a warning and counts it in the `polecat.daemon.late_events` metric, tagged by event type, tenant and skip
@@ -397,6 +407,16 @@ ledger to decide whether to rebuild them.
 A range skipped because no append that could fill it was in flight should never fill. If one does, the daemon logs it
 as an error, because that is a bug in Polecat's high water detection. Please report it.
 
+What a probe costs is bounded:
+
+* Only the node whose daemon runs the database's **lead shard** (the first of the store's async shards by name) records
+  late events and closes skips. Other nodes only read the repairs they owe for the projections they run. If the lead
+  shard is stopped or paused, nobody records late events or closes skips until it runs again.
+* The probe reads `pc_events` only while an open skip still has gaps to check, and then seeks it once per gap, so an
+  idle database costs two small statements and a tenant-partitioned one never scans a tenant's partition.
+* Each database probes at its own place in the interval, so a node that owns many databases does not probe them all at
+  once.
+
 The window and the interval are configurable:
 
 ```cs
@@ -404,8 +424,27 @@ opts.Projections.LateEventDetectionWindow = TimeSpan.FromHours(1);
 opts.Projections.LateEventProbeInterval = TimeSpan.FromSeconds(10);
 ```
 
-`opts.Events.EnableLateEventDetection = false` (or `RestoreV5Defaults()`) turns all of this off and leaves the two
-tables out of the schema.
+`opts.Events.EnableHighWaterSkipTracking = false` (or `RestoreV5Defaults()`) stops recording skips and leaves the two
+tables out of the schema. `opts.Events.EnableLateEventDetection` from Polecat 6.0 and 6.1 is obsolete: setting it sets
+both switches.
+
+#### Skip retention
+
+The rows of `pc_high_water_skips` and `pc_high_water_late_events` are diagnostics, and since Polecat 6.2 they are kept
+for **7 days** by default ([#1226](https://github.com/JasperFx/polecat/issues/1226), marten#6312). About once an hour,
+the node running the lead shard deletes:
+
+* the skips closed longer ago than the retention. With late event detection off nothing ever closes a skip, so skips
+  recorded longer ago than the retention go too. With it on, an open skip is never deleted;
+* the late events detected longer ago than the retention, once every async single-stream projection has taken them
+  in, and while no open skip still covers them.
+
+A retention shorter than `LateEventDetectionWindow` is treated as the window. Set it to null to keep every row:
+
+```cs
+opts.Projections.HighWaterSkipRetention = TimeSpan.FromDays(30);
+opts.Projections.HighWaterSkipRetention = null; // keep everything, as before 6.2
+```
 
 ### Health Check
 

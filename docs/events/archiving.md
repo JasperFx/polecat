@@ -264,8 +264,9 @@ range, an event can still commit late inside that range, after every projection 
 event recovery checks a skipped range for such events for `LateEventDetectionWindow` (one hour by default) after the
 skip. Until it's done, Polecat also refuses to compact a stream whose events sit in the gaps of that range, and the
 exception names the skip, its range, and when recovery will close it
-([#1099](https://github.com/JasperFx/polecat/issues/1099)). This needs `EnableLateEventDetection`, which is on by
-default.
+([#1099](https://github.com/JasperFx/polecat/issues/1099)). This only applies with `Projections.EnableLateEventDetection`
+on, which is off by default since Polecat 6.2: without it nothing closes a skip and nothing looks for the late event, so
+waiting could not help ([#1226](https://github.com/JasperFx/polecat/issues/1226)).
 
 An archiver can be closed over either `IDocumentOperations` or `IDocumentSession`. If you set one that
 Polecat cannot call, `CompactStreamAsync` throws an `InvalidOperationException` and nothing is
