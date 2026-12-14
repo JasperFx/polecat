@@ -56,6 +56,24 @@ internal class BatchEvents : IBatchEvents
 
     private EventGraph EventGraph() => _session.Options.EventGraph;
 
+    // ---- #1227 (marten#6310): the read-only DCB tag queries ----
+
+    public Task<IReadOnlyList<IEvent>> QueryByTags(JasperFx.Events.Tags.EventTagQuery query)
+    {
+        var item = new QueryByTagsBatchItem(EventGraph(), query, _session);
+        _parent.RequireEventStore();
+        _parent.AddItem(item);
+        return item.Result;
+    }
+
+    public Task<T?> AggregateByTags<T>(JasperFx.Events.Tags.EventTagQuery query) where T : class
+    {
+        var item = new AggregateByTagsBatchItem<T>(EventGraph(), query, _session);
+        _parent.RequireEventStore();
+        _parent.AddItem(item);
+        return item.Result;
+    }
+
     // ---- #1131 / #1050 (marten#6150): aggregates, by stream id and by natural key ----
 
     public Task<T?> FetchLatest<T>(Guid id) where T : class => FetchLatest<T, Guid>(id);

@@ -489,6 +489,35 @@ var aggregate = await session2.Events.AggregateByTagsAsync<StudentCourseEnrollme
 
 Returns `null` if no matching events are found.
 
+### In a Batch Query <Badge type="tip" text="6.2" /> {#batch-tag-queries}
+
+The read-only tag queries are in the batch API too, so a tag read shares one round trip with the batch's other loads
+and queries. `batch.Events.QueryByTags(query)` returns the matching events in sequence order, and
+`batch.Events.AggregateByTags<T>(query)` folds them into `T`, or returns `null` when nothing matches. They read the
+same events as `QueryByTagsAsync` and `AggregateByTagsAsync`: the session's tenant under conjoined tenancy, and no
+archived events. Both work from a plain `IQuerySession`, and both are on the batch itself as well
+(`batch.QueryByTags(query)`).
+
+<!-- snippet: sample_polecat_dcb_tag_queries_in_a_batch -->
+<a id='snippet-sample_polecat_dcb_tag_queries_in_a_batch'></a>
+```cs
+await using IQuerySession query = theStore.QuerySession();
+var batch = query.CreateBatchQuery();
+
+var loaded = batch.Load<Gh1227Note>(note.Id);
+var queried = batch.Events.QueryByTags(new EventTagQuery().Or<StudentId>(studentId));
+var aggregated = batch.Events.AggregateByTags<StudentCourseEnrollment>(
+    new EventTagQuery().Or<StudentId>(studentId).Or<CourseId>(courseId));
+
+await batch.Execute(TestContext.Current.CancellationToken);
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/dcb_tag_queries_in_a_batch.cs#L84-L96' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_dcb_tag_queries_in_a_batch' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Unlike [`FetchForWritingByTags`](#fetch-for-writing-consistency-boundary), these reads capture no consistency
+boundary: `SaveChangesAsync` checks nothing for them. A query with no conditions is refused with an
+`ArgumentException` when it is added to the batch.
+
 ### A Projected Document per Tag Value <Badge type="tip" text="6.0" /> {#projecting-by-tag}
 
 `AggregateByTagsAsync()` builds the aggregate from scratch every time you ask for it. If you'd rather keep that view
