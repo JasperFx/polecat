@@ -383,7 +383,7 @@ public static class HighWaterHealthCheckExtensions
             if (_tracker.Restarts.TryGetValue(databaseIdentifier, out var lastRestart) &&
                 now - lastRestart < _staleThreshold)
             {
-                return " An auto-restart was already attempted within the current staleness window.";
+                return AlreadyRestarted;
             }
 
             var coordinator = resolveCoordinator(_services);
@@ -392,16 +392,45 @@ public static class HighWaterHealthCheckExtensions
                 return " (autoRestart is enabled but no IProjectionCoordinator is registered to restart the agent.)";
             }
 
+            // #1219 (marten#6294 item 3): claim the window before restarting, atomically, so that probes running at
+            // the same time restart the agent once between them. Checking and then recording after the restart let
+            // every concurrent probe through.
+            if (!tryClaimRestart(databaseIdentifier, now))
+            {
+                return AlreadyRestarted;
+            }
+
             try
             {
                 var daemon = await coordinator.DaemonForDatabase(databaseIdentifier).ConfigureAwait(false);
                 await daemon.RestartHighWaterAgentAsync(token).ConfigureAwait(false);
-                _tracker.Restarts[databaseIdentifier] = now;
                 return " An auto-restart of the high-water agent was triggered (the mark was NOT advanced).";
             }
             catch (Exception e)
             {
+                // As before, a failed attempt does not use up the window, so the next probe tries again. Only this
+                // probe's own claim is released.
+                _tracker.Restarts.TryRemove(new KeyValuePair<string, DateTimeOffset>(databaseIdentifier, now));
                 return $" An auto-restart of the high-water agent was attempted but failed: {e.Message}.";
+            }
+        }
+
+        private const string AlreadyRestarted =
+            " An auto-restart was already attempted within the current staleness window.";
+
+        private bool tryClaimRestart(string databaseIdentifier, DateTimeOffset now)
+        {
+            while (true)
+            {
+                if (_tracker.Restarts.TryGetValue(databaseIdentifier, out var lastRestart))
+                {
+                    if (now - lastRestart < _staleThreshold) return false;
+                    if (_tracker.Restarts.TryUpdate(databaseIdentifier, now, lastRestart)) return true;
+                }
+                else if (_tracker.Restarts.TryAdd(databaseIdentifier, now))
+                {
+                    return true;
+                }
             }
         }
     }

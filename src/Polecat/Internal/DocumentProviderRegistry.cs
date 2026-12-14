@@ -19,13 +19,16 @@ internal class DocumentProviderRegistry
     private readonly StoreOptions _options;
     private SequenceFactory? _sequenceFactory;
     private Storage.ClosedShape.PolecatProviderGraph? _closedShapeGraph;
+    private object? _closedShapeGraphLock;
 
     /// <summary>
     ///     #273 phase E1: the shared-runtime IProviderGraph over this registry — lazily builds
     ///     closed-shape DocumentProvider&lt;T&gt; per document type.
     /// </summary>
     internal Storage.ClosedShape.PolecatProviderGraph ClosedShapeGraph
-        => _closedShapeGraph ??= new Storage.ClosedShape.PolecatProviderGraph(this);
+        // #1219: built once, even when two threads ask first at the same time
+        => LazyInitializer.EnsureInitialized(ref _closedShapeGraph, ref _closedShapeGraphLock,
+            () => new Storage.ClosedShape.PolecatProviderGraph(this));
 
     public DocumentProviderRegistry(StoreOptions options)
     {
@@ -116,8 +119,14 @@ internal class DocumentProviderRegistry
             var indexesField = exprType.GetField("Indexes", BindingFlags.NonPublic | BindingFlags.Instance);
             if (indexesField?.GetValue(expr) is IEnumerable<Storage.DocumentIndex> indexes)
             {
-                foreach (var index in indexes)
+                foreach (var configured in indexes)
                 {
+                    // #1219: a copy per mapping. The configured index belongs to the shared schema
+                    // configuration, and GetOrAdd can run this factory twice for one type at once, so
+                    // re-rendering it in place re-keyed one SqlTypeByPath dictionary from two threads
+                    // while a mapping already handed out read it.
+                    var index = configured.CloneForMapping();
+
                     // #510: the paths were rendered with the CamelCase default back in
                     // DocumentMappingExpression, which holds no StoreOptions. This is the first point
                     // where the store's serializer policy is reachable, so re-render before the

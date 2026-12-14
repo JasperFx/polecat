@@ -465,6 +465,82 @@ public class HighWaterHealthCheckTests: IAsyncLifetime
         await daemon.DidNotReceive().RestartHighWaterAgentAsync(Arg.Any<CancellationToken>());
     }
 
+    /// <remarks>
+    ///     #1219 (marten#6294 item 3): the once-per-window cap was a check, then the restart, then a record of it, so
+    ///     probes running at the same time all passed the check and all restarted the agent. The coordinator here
+    ///     holds every caller until as many probes as are running have reached it, or for two seconds, which makes
+    ///     every probe that got past the cap restart the agent.
+    /// </remarks>
+    [Fact]
+    public async Task concurrent_stale_probes_restart_the_agent_once()
+    {
+        configure(opts =>
+        {
+            opts.Projections.Add<HwFakeProjection>(ProjectionLifecycle.Async);
+            opts.DaemonSettings.AsyncMode = DaemonMode.Solo;
+            opts.Events.EnableExtendedProgressionTracking = true;
+        });
+        await _store!.Database.ApplyAllConfiguredChangesToDatabaseAsync(ct: TestContext.Current.CancellationToken);
+        await appendEventsAsync(20);
+        await seedHighWaterMarkAsync(1);
+
+        const int probes = 8;
+        var daemon = Substitute.For<IProjectionDaemon>();
+        var coordinator = new GatedCoordinator(daemon, probes);
+        var check = buildCheck(TimeSpan.FromSeconds(30), autoRestart: true, coordinator: coordinator);
+
+        // Record the stuck mark, then move past the staleness threshold
+        (await check.CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken)).Status
+            .ShouldBe(HealthStatus.Healthy);
+        _timeProvider.Now = _now.AddSeconds(60);
+
+        using var barrier = new Barrier(probes);
+        var results = await Task.WhenAll(Enumerable.Range(0, probes).Select(_ => Task.Run(async () =>
+        {
+            barrier.SignalAndWait(TestContext.Current.CancellationToken);
+            return await check.CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
+        }, TestContext.Current.CancellationToken)));
+
+        results.ShouldAllBe(x => x.Status == HealthStatus.Unhealthy);
+        await daemon.Received(1).RestartHighWaterAgentAsync(Arg.Any<CancellationToken>());
+        results.Count(x => x.Description!.Contains("was triggered")).ShouldBe(1);
+    }
+
+    // Holds each caller of DaemonForDatabase until `expected` callers have arrived, or for two seconds
+    private sealed class GatedCoordinator: IProjectionCoordinator
+    {
+        private readonly IProjectionDaemon _daemon;
+        private readonly int _expected;
+        private readonly TaskCompletionSource _allArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _arrived;
+
+        public GatedCoordinator(IProjectionDaemon daemon, int expected)
+        {
+            _daemon = daemon;
+            _expected = expected;
+        }
+
+        public IProjectionDaemon DaemonForMainDatabase() => _daemon;
+
+        public async ValueTask<IProjectionDaemon> DaemonForDatabase(string databaseIdentifier)
+        {
+            if (Interlocked.Increment(ref _arrived) >= _expected) _allArrived.TrySetResult();
+
+            await Task.WhenAny(_allArrived.Task, Task.Delay(TimeSpan.FromSeconds(2)));
+            return _daemon;
+        }
+
+        public ValueTask<IReadOnlyList<IProjectionDaemon>> AllDaemonsAsync() => new(new[] { _daemon });
+
+        public Task PauseAsync() => Task.CompletedTask;
+
+        public Task ResumeAsync() => Task.CompletedTask;
+
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
     // Minimal IProjectionCoordinator that hands back a single daemon — avoids mocking a ValueTask-returning
     // member (CA2012) while letting the daemon itself stay an NSubstitute for Received(...) assertions.
     private sealed class FakeCoordinator: IProjectionCoordinator
