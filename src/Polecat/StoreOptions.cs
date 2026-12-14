@@ -438,8 +438,15 @@ public class StoreOptions
     ///         <em>single</em>-tenanted inside a conjoined event store, because that would retype a
     ///         primary key for stores that never asked for it.
     ///     </para>
+    ///     <para>
+    ///         Public since 6.2 (#1221) so that an integration such as Wolverine.Polecat can ask whether a
+    ///         document type, a saga for example, is stored conjoined, instead of reading this by reflection
+    ///         or falling back to <c>Events.TenancyStyle</c>, which misses a per-type opt-in.
+    ///     </para>
     /// </remarks>
-    internal TenancyStyle TenancyStyleFor(Type documentType)
+    /// <param name="documentType">The document type, which need not have been registered with <c>Schema.For&lt;T&gt;()</c>.</param>
+    /// <returns><see cref="TenancyStyle.Conjoined" /> when the type's table is keyed by tenant, otherwise <see cref="TenancyStyle.Single" />.</returns>
+    public TenancyStyle TenancyStyleFor(Type documentType)
     {
         if (Policies.IsMultiTenanted(documentType)) return TenancyStyle.Conjoined;
 
