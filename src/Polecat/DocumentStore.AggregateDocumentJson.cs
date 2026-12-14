@@ -121,7 +121,7 @@ public partial class DocumentStore
     /// </summary>
     private JasperFx.Events.Projections.IProjectionSource<IDocumentSession, IQuerySession>? SingleStreamProjectionFor(
         Type documentType)
-        => Options.Projections.All.FirstOrDefault(source =>
+        => Options.Projections.AllIncludingRegisteredAfterBuild().FirstOrDefault(source =>
             source is IAggregateProjection { Scope: AggregationScope.SingleStream } aggregate
             && aggregate.AggregateType == documentType);
 }

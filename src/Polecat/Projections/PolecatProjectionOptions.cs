@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using ImTools;
 using JasperFx.Core.Reflection;
 using JasperFx.Events;
 using JasperFx.Events.Aggregation;
@@ -23,7 +24,21 @@ public class PolecatProjectionOptions
 {
     private readonly EventGraph _events;
     private StoreOptions? _storeOptions;
-    private IInlineProjection<IDocumentSession>[]? _inlineProjections;
+
+    // #1217: the only writes to projection registration after the store is built are the #1131 auto-registrations,
+    // and they all happen under this lock, as does every build of the inline projection set.
+    private readonly object _registrationLock = new();
+
+    // #1217: projections registered after the store was built, by aggregate type. Never added to
+    // ProjectionGraph.All, which is a plain List that JasperFx and Polecat read without a lock, so All is not written
+    // after bootstrap. Copy-on-write: replaced under _registrationLock, read lock-free.
+    private ImHashMap<Type, IProjectionSource<IDocumentSession, IQuerySession>> _registeredAfterBuild =
+        ImHashMap<Type, IProjectionSource<IDocumentSession, IQuerySession>>.Empty;
+
+    // #1217: bumped under _registrationLock by every registration after the store was built. A cached inline set or
+    // provider list from an earlier generation is stale.
+    private int _registrationGeneration;
+    private InlineProjectionSet? _inlineProjections;
     private Lazy<DocumentProvider[]> _inlineProjectedProviders;
 
     internal PolecatProjectionOptions(EventGraph events) : base(events, "polecat")
@@ -33,27 +48,95 @@ public class PolecatProjectionOptions
         // #548: see InlineProjectedProviders. Lazy, not eager, because registration is still open when
         // this runs — StoreOptions constructs the graph before any Projections.Add call, and wires
         // StoreOptions.Providers later still, when the DocumentStore is built.
-        _inlineProjectedProviders = inlineProjectedProviders();
+        _inlineProjectedProviders = inlineProjectedProviders(_registeredAfterBuild);
     }
 
-    private Lazy<DocumentProvider[]> inlineProjectedProviders() => new(() => All
-        .Where(x => x.Lifecycle == ProjectionLifecycle.Inline)
-        .SelectMany(x => x.PublishedTypes())
-        .Distinct()
-        .Where(t => !_storeOptions!.CustomProjectionStorageProviders.ContainsKey(t))
-        .Select(t => _storeOptions!.Providers.GetProvider(t))
-        .ToArray());
+    private sealed record InlineProjectionSet(int Generation, IInlineProjection<IDocumentSession>[] Projections);
+
+    // Built over one snapshot of the late registrations, so a list computed while a registration is published cannot
+    // be cached without it
+    private Lazy<DocumentProvider[]> inlineProjectedProviders(
+        ImHashMap<Type, IProjectionSource<IDocumentSession, IQuerySession>> registeredAfterBuild) =>
+        new(() => sourcesIncluding(registeredAfterBuild)
+            .Where(x => x.Lifecycle == ProjectionLifecycle.Inline)
+            .SelectMany(x => x.PublishedTypes())
+            .Distinct()
+            .Where(t => !_storeOptions!.CustomProjectionStorageProviders.ContainsKey(t))
+            .Select(t => _storeOptions!.Providers.GetProvider(t))
+            .ToArray());
+
+    private IEnumerable<IProjectionSource<IDocumentSession, IQuerySession>> sourcesIncluding(
+        ImHashMap<Type, IProjectionSource<IDocumentSession, IQuerySession>> registeredAfterBuild) =>
+        registeredAfterBuild.IsEmpty ? All : All.Concat(registeredAfterBuild.Enumerate().Select(x => x.Value));
+
+    /// <summary>
+    ///     #1217: every registered projection source: <see cref="ProjectionGraph{TProjection,TOperations,TQuerySession}.All" />
+    ///     and the Inline projections a first fetch by natural key registered after the store was built (#1131).
+    /// </summary>
+    /// <remarks>
+    ///     <c>All</c> is a plain <c>List</c> in JasperFx 3.23 and is read without a lock, by JasperFx as well as by
+    ///     Polecat, so Polecat no longer appends to it once the store is built. The late registrations live in a
+    ///     copy-on-write map instead, and the Polecat paths that have to see them read through here or through
+    ///     <see cref="TryFindAggregate" />. Once JasperFx makes <c>All</c> copy-on-write (jasperfx#1413), the late
+    ///     registration can go back into <c>All</c> and this can go.
+    /// </remarks>
+    internal IEnumerable<IProjectionSource<IDocumentSession, IQuerySession>> AllIncludingRegisteredAfterBuild() =>
+        sourcesIncluding(Volatile.Read(ref _registeredAfterBuild));
+
+    /// <summary>
+    ///     #1217: the aggregate types of the projections registered after the store was built.
+    /// </summary>
+    internal IEnumerable<Type> AggregateTypesRegisteredAfterBuild() =>
+        Volatile.Read(ref _registeredAfterBuild).Enumerate().Select(x => x.Key);
+
+    /// <summary>
+    ///     Find the aggregate projection for <paramref name="documentType" />, including one registered by a first
+    ///     fetch by natural key after the store was built (#1131, #1217).
+    /// </summary>
+    public new bool TryFindAggregate(Type documentType, [NotNullWhen(true)] out IAggregateProjection? projection)
+    {
+        if (base.TryFindAggregate(documentType, out projection)) return true;
+
+        if (Volatile.Read(ref _registeredAfterBuild).TryFind(documentType, out var late)
+            && late is IAggregateProjection aggregate)
+        {
+            projection = aggregate;
+            return true;
+        }
+
+        projection = null;
+        return false;
+    }
 
     /// <summary>
     ///     #1131: an Inline projection registered after the store was built, which is what a first fetch by an
     ///     owned natural key does for an aggregate with no projection. The inline projections and their published
     ///     types are worked out again on next use, so the next save runs it and keeps its lookup.
     /// </summary>
-    internal void AddInlineProjectionAfterTheStoreWasBuilt(IProjectionSource<IDocumentSession, IQuerySession> projection)
+    /// <remarks>
+    ///     #1217: the check and the add are one step under the registration lock, so two first fetches register one
+    ///     projection between them. <paramref name="build" /> runs under the lock, only when nothing is registered
+    ///     for <paramref name="aggregateType" /> yet. The projection is published to a copy-on-write map rather than
+    ///     appended to <c>All</c> (see <see cref="AllIncludingRegisteredAfterBuild" />), and the generation bump makes
+    ///     every cached inline set stale, so a rebuild that started before this cannot be kept over it.
+    /// </remarks>
+    internal IAggregateProjection RegisterInlineAggregateAfterTheStoreWasBuilt(Type aggregateType,
+        Func<IProjectionSource<IDocumentSession, IQuerySession>> build)
     {
-        All.Add(projection);
-        _inlineProjections = null;
-        _inlineProjectedProviders = inlineProjectedProviders();
+        lock (_registrationLock)
+        {
+            if (TryFindAggregate(aggregateType, out var existing)) return existing;
+
+            var projection = build();
+            var registered = _registeredAfterBuild.AddOrUpdate(aggregateType, projection);
+            var generation = _registrationGeneration + 1;
+
+            Volatile.Write(ref _registeredAfterBuild, registered);
+            Volatile.Write(ref _inlineProjectedProviders, inlineProjectedProviders(registered));
+            Volatile.Write(ref _registrationGeneration, generation);
+
+            return (IAggregateProjection)projection;
+        }
     }
 
     internal void SetStoreOptions(StoreOptions options) => _storeOptions = options;
@@ -361,12 +444,35 @@ public class PolecatProjectionOptions
     /// <summary>
     ///     Build the inline projection instances. Called once at DocumentStore construction.
     /// </summary>
+    /// <remarks>
+    ///     #1217: cached per registration generation. The fast path is a lock-free read. A build runs under the
+    ///     registration lock, so concurrent first saves build one set between them, and a set built from the
+    ///     registrations before a natural-key auto-registration can never be kept after it.
+    /// </remarks>
     internal IInlineProjection<IDocumentSession>[] BuildInlineProjections()
     {
-        if (_inlineProjections != null) return _inlineProjections;
+        var current = Volatile.Read(ref _inlineProjections);
+        if (current != null && current.Generation == Volatile.Read(ref _registrationGeneration))
+        {
+            return current.Projections;
+        }
 
+        lock (_registrationLock)
+        {
+            current = _inlineProjections;
+            if (current != null && current.Generation == _registrationGeneration) return current.Projections;
+
+            var built = buildInlineProjections(sourcesIncluding(_registeredAfterBuild).ToArray());
+            Volatile.Write(ref _inlineProjections, new InlineProjectionSet(_registrationGeneration, built));
+            return built;
+        }
+    }
+
+    private IInlineProjection<IDocumentSession>[] buildInlineProjections(
+        IProjectionSource<IDocumentSession, IQuerySession>[] sources)
+    {
         // Ensure any FlatTableProjections are compiled
-        foreach (var source in All)
+        foreach (var source in sources)
         {
             if (source is FlatTableProjection flatTable)
             {
@@ -374,13 +480,13 @@ public class PolecatProjectionOptions
             }
         }
 
-        var inlineList = All
+        var inlineList = sources
             .Where(x => x.Lifecycle == ProjectionLifecycle.Inline)
             .Select(x => x.BuildForInline())
             .ToList();
 
         // Add natural key inline projections for any aggregate projections with natural keys
-        foreach (var source in All)
+        foreach (var source in sources)
         {
             if (source is IAggregateProjection { NaturalKeyDefinition: not null } aggProjection)
             {
@@ -388,9 +494,7 @@ public class PolecatProjectionOptions
             }
         }
 
-        _inlineProjections = inlineList.ToArray();
-
-        return _inlineProjections;
+        return inlineList.ToArray();
     }
 
     /// <summary>
@@ -420,5 +524,5 @@ public class PolecatProjectionOptions
     ///         could never open.
     ///     </para>
     /// </remarks>
-    internal DocumentProvider[] InlineProjectedProviders => _inlineProjectedProviders.Value;
+    internal DocumentProvider[] InlineProjectedProviders => Volatile.Read(ref _inlineProjectedProviders).Value;
 }

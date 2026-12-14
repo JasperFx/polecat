@@ -376,7 +376,7 @@ public class EventGraph : EventRegistry, IAggregationSourceFactory<IQuerySession
     ///     the two paths cannot drift apart over which tables exist.
     /// </remarks>
     internal IEnumerable<NaturalKeyDefinition> NaturalKeyDefinitions()
-        => _options.Projections.All
+        => _options.Projections.AllIncludingRegisteredAfterBuild()
             .OfType<IAggregateProjection>()
             .Select(x => x.NaturalKeyDefinition)
             .Where(x => x != null)!;
@@ -869,6 +869,7 @@ public class EventGraph : EventRegistry, IAggregationSourceFactory<IQuerySession
     }
 
     private object? _closedShapeEventStorage;
+    private object? _closedShapeEventStorageLock;
 
     /// <summary>
     ///     The shared closed-shape <c>Weasel.Storage.EventStorage&lt;TId&gt;</c> for this event graph
@@ -878,7 +879,9 @@ public class EventGraph : EventRegistry, IAggregationSourceFactory<IQuerySession
     ///     <c>EventStorage&lt;Guid&gt;</c> / <c>EventStorage&lt;string&gt;</c>.
     /// </summary>
     internal object ClosedShapeEventStorage =>
-        _closedShapeEventStorage ??= BuildClosedShapeEventStorage();
+        // #1219: built once, even when two threads ask first at the same time
+        LazyInitializer.EnsureInitialized(ref _closedShapeEventStorage, ref _closedShapeEventStorageLock,
+            BuildClosedShapeEventStorage);
 
     private object BuildClosedShapeEventStorage()
     {
@@ -1136,7 +1139,7 @@ public class EventGraph : EventRegistry, IAggregationSourceFactory<IQuerySession
     /// </summary>
     protected override Type? FindAggregateType(string aggregateTypeName)
     {
-        foreach (var source in _options.Projections.All)
+        foreach (var source in _options.Projections.AllIncludingRegisteredAfterBuild())
         {
             foreach (var published in source.PublishedTypes())
             {

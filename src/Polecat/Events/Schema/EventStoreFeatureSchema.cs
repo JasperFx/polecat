@@ -27,7 +27,8 @@ internal class EventStoreFeatureSchema : FeatureSchemaBase
     {
         _events = options.EventGraph;
 
-        _naturalKeys = options.Projections.All
+        // #1217: with the natural keys of aggregates auto-registered by a first fetch by key (#1131)
+        _naturalKeys = options.Projections.AllIncludingRegisteredAfterBuild()
             .OfType<IAggregateProjection>()
             .Where(p => p.NaturalKeyDefinition != null)
             .Select(p => p.NaturalKeyDefinition!)

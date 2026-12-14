@@ -78,7 +78,10 @@ public partial class DocumentStore : IEventStore<IDocumentSession, IQuerySession
     ///     streams, including types started with no projection registered for them.
     /// </summary>
     IReadOnlyList<Type> IEventStore.RegisteredAggregateTypes() =>
-        Options.Projections.AllAggregateTypes().Distinct().ToList();
+        Options.Projections.AllAggregateTypes()
+            .Concat(Options.Projections.AggregateTypesRegisteredAfterBuild())
+            .Distinct()
+            .ToList();
 
     /// <summary>
     ///     jasperfx#914 — true when this store has an event store: any registered event type, or any
