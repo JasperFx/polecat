@@ -66,6 +66,124 @@ Identity<OrderCreated>(e => e.CustomerId);
 Identity<OrderCreated>(e => e.CustomerKey);
 ```
 
+## A Single Global Document {#a-single-global-document}
+
+A sales report, a dashboard total, or any other read model that exists exactly once is a `MultiStreamProjection` whose
+identity rules all return the same well-known id. No special projection type is needed, and a dedicated one wouldn't be
+any faster.
+
+Two events contribute to the report:
+
+<!-- snippet: sample_polecat_global_document_events -->
+<a id='snippet-sample_polecat_global_document_events'></a>
+```cs
+public record FolioSettled(Guid BookingId, decimal TotalCharges);
+
+public record FolioRefunded(Guid BookingId, decimal Amount);
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Projections/global_document_projection_tests.cs#L12-L18' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_global_document_events' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+The document carries its own well-known id, and every `Identity()` rule returns it. The `Apply()` methods are written
+as usual:
+
+<!-- snippet: sample_polecat_global_document_projection -->
+<a id='snippet-sample_polecat_global_document_projection'></a>
+```cs
+public class SalesReport
+{
+    // The one well-known identity. Every contributing event maps to it
+    public const string TheReport = "sales";
+
+    public string Id { get; set; } = TheReport;
+    public decimal TotalRevenue { get; set; }
+    public int TransactionCount { get; set; }
+    public decimal AverageBookingValue { get; set; }
+}
+
+public partial class SalesReportProjection : MultiStreamProjection<SalesReport, string>
+{
+    public SalesReportProjection()
+    {
+        // One Identity() rule per contributing event type, all naming the same document.
+        // A common interface or base type on the events would need just one rule
+        Identity<FolioSettled>(_ => SalesReport.TheReport);
+        Identity<FolioRefunded>(_ => SalesReport.TheReport);
+    }
+
+    public void Apply(FolioSettled e, SalesReport report)
+    {
+        report.TotalRevenue += e.TotalCharges;
+        report.TransactionCount++;
+        report.AverageBookingValue = Math.Round(report.TotalRevenue / report.TransactionCount, 2);
+    }
+
+    public void Apply(FolioRefunded e, SalesReport report)
+    {
+        report.TotalRevenue -= e.Amount;
+        report.AverageBookingValue = Math.Round(report.TotalRevenue / report.TransactionCount, 2);
+    }
+}
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Projections/global_document_projection_tests.cs#L20-L57' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_global_document_projection' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Register it as `Async`:
+
+<!-- snippet: sample_polecat_registering_global_document_projection -->
+<a id='snippet-sample_polecat_registering_global_document_projection'></a>
+```cs
+// Async: the daemon is the only writer of the one row every contributing event updates
+opts.Projections.Add<SalesReportProjection>(ProjectionLifecycle.Async);
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Projections/global_document_projection_tests.cs#L87-L92' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_registering_global_document_projection' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Every contributing event updates the same row. An `Inline` registration would have each transaction that appends one of
+those events read the row and write it back, so concurrent transactions would overwrite each other's totals. The async
+daemon is the only writer of an `Async` projection's documents, and it folds a whole batch of events into the document in
+one update.
+
+Read it by its id:
+
+<!-- snippet: sample_polecat_reading_global_document -->
+<a id='snippet-sample_polecat_reading_global_document'></a>
+```cs
+var report = await session.LoadAsync<SalesReport>(SalesReport.TheReport, cancellation);
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Projections/global_document_projection_tests.cs#L70-L74' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_reading_global_document' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+From an HTTP endpoint, `StreamOne<T>` from [Polecat.AspNetCore](/documents/aspnetcore) writes the stored JSON to the
+response without deserializing it. Wolverine HTTP endpoints can return it too, and Wolverine's `[Entity]` attribute loads
+the document as an argument when the request carries its id, for example from a `/reports/{id}` route.
+
+<!-- snippet: sample_polecat_streaming_global_document -->
+<a id='snippet-sample_polecat_streaming_global_document'></a>
+```cs
+// The report's stored JSON goes straight to the response, with a 404 if it doesn't exist yet
+app.MapGet("/sales-report", (IQuerySession session) =>
+    new StreamOne<SalesReport>(session.Query<SalesReport>().Where(x => x.Id == SalesReport.TheReport)));
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.AspNetCore.Testing/global_document_streaming_sample.cs#L8-L14' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_streaming_global_document' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+### Under Conjoined Tenancy
+
+With conjoined tenancy on the events, the projected documents are conjoined too, and each tenant gets its own copy of
+the global document. Every tenant has a `"sales"` report, made from that tenant's events and read through a session
+opened for that tenant:
+
+<!-- snippet: sample_polecat_global_document_under_conjoined_tenancy -->
+<a id='snippet-sample_polecat_global_document_under_conjoined_tenancy'></a>
+```cs
+// The projected documents follow the events: each tenant gets its own "sales" report
+opts.Events.TenancyStyle = TenancyStyle.Conjoined;
+opts.Projections.Add<SalesReportProjection>(ProjectionLifecycle.Async);
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Projections/global_document_projection_tests.cs#L149-L155' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_global_document_under_conjoined_tenancy' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
 ## Time-Based Segmentation
 
 Multi-stream projections can segment a single event stream by time period. This is useful for monthly reports, daily summaries, billing periods, or any scenario where you need per-period aggregations of a single stream's events.

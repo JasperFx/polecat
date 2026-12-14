@@ -86,6 +86,26 @@ public class per_document_type_tenancy_tests : OneOffConfigurationsContext
         (await blue.Query<PerTypeTenantedInvoice>().AnyAsync(x => x.Amount == 1, token)).ShouldBeFalse();
     }
 
+    /// <summary>
+    ///     #1221: public, so Wolverine.Polecat can ask it directly instead of by reflection. Answered from the
+    ///     configuration alone, before any store exists, with the event store's style as the fallback.
+    /// </summary>
+    [Fact]
+    public void tenancy_style_for_is_public_and_answers_from_the_configuration()
+    {
+        typeof(StoreOptions).GetMethod(nameof(StoreOptions.TenancyStyleFor), [typeof(Type)])
+            .ShouldNotBeNull("StoreOptions.TenancyStyleFor(Type) has to stay public for Wolverine.Polecat");
+
+        var options = new StoreOptions();
+        options.Schema.For<PerTypeTenantedInvoice>().MultiTenanted();
+
+        options.TenancyStyleFor(typeof(PerTypeTenantedInvoice)).ShouldBe(TenancyStyle.Conjoined);
+        options.TenancyStyleFor(typeof(PerTypeSharedCurrency)).ShouldBe(TenancyStyle.Single);
+
+        options.Events.TenancyStyle = TenancyStyle.Conjoined;
+        options.TenancyStyleFor(typeof(PerTypeSharedCurrency)).ShouldBe(TenancyStyle.Conjoined);
+    }
+
     [Fact]
     public async Task a_type_that_did_not_opt_in_stays_single_tenanted_beside_one_that_did()
     {

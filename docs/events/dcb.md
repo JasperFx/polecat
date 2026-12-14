@@ -679,12 +679,17 @@ public partial class CourseEnrollmentSummary
 }
 ```
 
-Register it exactly like any other DCB aggregate -- the registration API is unchanged:
+Register its tag types as usual. `ForAggregate<T>()` is optional here:
 
 ```csharp
 opts.Events.RegisterTagType<CourseId>("course")
     .ForAggregate<CourseEnrollmentSummary>();
 ```
+
+`AggregateByTagsAsync<T>` and `FetchForWritingByTags<T>` take the aggregate type as their type argument, so they work
+against the boundary aggregate whether or not any tag type names it. What `ForAggregate<T>()` decides is which stream an
+event appended through the boundary lands on: the stream named by the first `ForAggregate` tag, or a new stream for
+every event when no tag has one. See [Tag Routing](#tag-routing).
 
 **Why the marker is required.** Without a single-stream identity the source generator can't infer a `TId`, so it *intentionally* emits nothing. A bare no-`Id` aggregate is far more often a forgotten `Id` property than a deliberate boundary aggregate, and silently generating an evolver would mask that mistake -- so `[BoundaryAggregate]` is the explicit opt-in. Without it, the DCB fetch/aggregate path fails fast at runtime:
 
@@ -731,6 +736,9 @@ await session2.SaveChangesAsync(TestContext.Current.CancellationToken);
 ```
 <sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/dcb_documentation_samples.cs#L167-L184' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_dcb_fetch_for_writing_by_tags' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
+
+The appended event goes to a stream that Polecat picks from its tags. Here that is the student's stream, because
+`StudentId` was registered with `ForAggregate`. See [Tag Routing](#tag-routing).
 
 ### Handling Concurrency Violations
 
@@ -998,6 +1006,27 @@ committed. If you rely on DCB boundaries under concurrent load, upgrade — and 
 created by the ordinary schema migration, with no data migration needed.
 :::
 
-### Tag Routing
+### Tag Routing {#tag-routing}
 
-Events appended via `IEventBoundary.AppendOne()` are automatically routed to streams based on their tags. Each tag value becomes the stream identity, so events with the same tag value end up in the same stream.
+An event appended through `IEventBoundary.AppendOne()` or `AppendMany()` belongs to exactly one stream, although all of
+its tags are written. Polecat picks that stream from the event's tags, in the order they were added:
+
+- **The first tag whose tag type was registered with `ForAggregate<T>()` names the stream.** The tag's value is the
+  stream identity, and the event is appended to that stream, which is created if it doesn't exist yet with `T` as its
+  aggregate type. Every event carrying the same value of that tag ends up in the same stream. In the
+  [Fetch for Writing](#fetch-for-writing-consistency-boundary) sample, `StudentId` is registered with `ForAggregate`,
+  so the assignment lands on the student's stream.
+- **A tag value has to fit the store's stream identity.** With `StreamIdentity.AsString`, any value can name a stream.
+  With the default Guid identity, only a `Guid` value can, so a `ForAggregate` tag type that wraps a `string`, `int` or
+  `long` is passed over.
+- **When no tag names a stream, the event starts a new stream of its own**, with a new id, every time it is appended.
+
+Without `ForAggregate`, the tag reads behave exactly the same: `QueryByTagsAsync`, `AggregateByTagsAsync` and
+`FetchForWritingByTags` find the events by their tags, and the consistency check covers them. What changes is the
+stream view. Nothing gathers those events into one stream, so `FetchStreamAsync`, `AggregateStreamAsync` and
+single-stream projections see one event per stream. Register `ForAggregate<T>()` when you want the boundary's appends
+to build up a stream per tag value, such as a stream per student, and leave it off when the events only need to be
+found by their tags.
+
+A tag type that Polecat [discovers from a projection's identity](#tag-type-discovery) gets `ForAggregate()` pointing at
+the projected document type, so it names streams too.
