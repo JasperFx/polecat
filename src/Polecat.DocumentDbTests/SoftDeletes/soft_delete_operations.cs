@@ -217,6 +217,50 @@ public class soft_delete_operations : IntegrationContext
     ///     on the already-deleted row and asserts the second call leaves it alone.
     ///     </para>
     /// </summary>
+    /// <summary>
+    ///     marten#6313 parity check: deleting an already soft-deleted document again, by document or
+    ///     by id, is a no-op and keeps the instant it was first deleted. Polecat's by-id soft delete has
+    ///     carried <c>AND is_deleted = 0</c> since #419; this pins it the way the <c>DeleteWhere</c> test
+    ///     below pins the bulk form.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task a_second_soft_delete_does_not_restamp_deleted_at(bool byDocument)
+    {
+        var planted = new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var doc = new SoftDeletedDoc { Id = Guid.NewGuid(), Name = "second-delete", Number = 51 };
+
+        theSession.Store(doc);
+        await theSession.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        await using (var session2 = theStore.LightweightSession())
+        {
+            session2.Delete(doc);
+            await session2.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await PlantDeletedAtAsync(doc.Id, planted);
+
+        await using (var session3 = theStore.LightweightSession())
+        {
+            if (byDocument)
+            {
+                session3.Delete(doc);
+            }
+            else
+            {
+                session3.Delete<SoftDeletedDoc>(doc.Id);
+            }
+
+            await session3.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        var deletedAt = await ReadDeletedAtAsync(doc.Id);
+        deletedAt.ShouldNotBeNull();
+        deletedAt.Value.ToUniversalTime().ShouldBe(planted.ToUniversalTime());
+    }
+
     [Fact]
     public async Task delete_where_does_not_restamp_deleted_at_on_already_deleted_rows()
     {

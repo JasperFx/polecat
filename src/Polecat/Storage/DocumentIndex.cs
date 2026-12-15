@@ -41,6 +41,33 @@ public class DocumentIndex
     internal MemberInfo[][]? IncludeMemberChains { get; set; }
 
     /// <summary>
+    ///     #1219: a copy of this index for one document mapping, so that <see cref="ApplyNamingPolicy" /> re-renders
+    ///     the copy and never the configured index, which the schema configuration shares.
+    /// </summary>
+    internal DocumentIndex CloneForMapping()
+    {
+        var clone = new DocumentIndex(JsonPaths, IndexName)
+        {
+            MemberChains = MemberChains,
+            IncludeMemberChains = IncludeMemberChains,
+            IsUnique = IsUnique,
+            TenancyScope = TenancyScope,
+            Predicate = Predicate,
+            SqlType = SqlType,
+            IncludeColumns = IncludeColumns,
+            SortOrder = SortOrder,
+            Casing = Casing
+        };
+
+        foreach (var (path, sqlType) in SqlTypeByPath)
+        {
+            clone.SqlTypeByPath[path] = sqlType;
+        }
+
+        return clone;
+    }
+
+    /// <summary>
     ///     #510: re-render the paths under the store's serializer naming policy.
     /// </summary>
     /// <remarks>

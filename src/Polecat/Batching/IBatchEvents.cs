@@ -118,6 +118,26 @@ public interface IBatchEvents
     Task<IEventStream<T>> FetchForExclusiveWriting<T, TId>(TId id) where T : class where TId : notnull
         => throw notSupported();
 
+    // ---- #1227 (marten#6310): the read-only DCB tag queries ----
+
+    /// <summary>
+    ///     Read-only: the events matching a tag query, in sequence order, as
+    ///     <c>IQuerySession.Events.QueryByTagsAsync()</c> reads them. Unlike
+    ///     <see cref="IBatchedQuery.FetchForWritingByTags{T}" />, nothing is checked at SaveChangesAsync time, and it
+    ///     works in a batch from a query session too. A query with no conditions is refused with an
+    ///     <see cref="ArgumentException" />.
+    /// </summary>
+    Task<IReadOnlyList<IEvent>> QueryByTags(JasperFx.Events.Tags.EventTagQuery query) => throw notSupported();
+
+    /// <summary>
+    ///     Read-only: the events matching a tag query aggregated into <typeparamref name="T" />, or null when no
+    ///     event matches, as <c>IQuerySession.Events.AggregateByTagsAsync&lt;T&gt;()</c> builds it. Unlike
+    ///     <see cref="IBatchedQuery.FetchForWritingByTags{T}" />, nothing is checked at SaveChangesAsync time, and it
+    ///     works in a batch from a query session too. A query with no conditions is refused with an
+    ///     <see cref="ArgumentException" />.
+    /// </summary>
+    Task<T?> AggregateByTags<T>(JasperFx.Events.Tags.EventTagQuery query) where T : class => throw notSupported();
+
     private static NotSupportedException notSupported()
         => new("This IBatchEvents implementation does not fetch aggregates. Polecat's own batched query does.");
 }

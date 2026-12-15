@@ -374,7 +374,7 @@ costs and what it buys.
 | `Events.EnableSideEffectsOnInlineProjections` | off | on, with a startup warning per `Inline` projection that overrides `RaiseSideEffects()` | None. **See the callout above** | `opts.Events.EnableSideEffectsOnInlineProjections = false` |
 | `Projections.Errors.ApplyErrors` and `SerializationErrors`: what an async projection does when it fails on an event | skip | park the failing identity, or pause where a projection can't park. See below | Adds `pc_parked_identities` (`Events.EnableParkedIdentities`), and a `pc_slice_index_*` table for each projection that calls `UseSliceIndex()` | `opts.Projections.Errors.SkipApplyErrors = true` and `SkipSerializationErrors = true`; `opts.Events.EnableParkedIdentities = false` leaves the table out |
 | Transient failures while the async daemon builds a projection batch: a connection pool timeout, a deadlock, a dropped connection | the shard paused, except several slices failing together under skip, which were built again without limit | the batch is built again up to 3 times with a short backoff, under every error setting, then the shard pauses with `ShardFailure.IsTransient = true`. See JasperFx's [Key Changes in 3.11.0](https://shared-libs.jasperfx.net/migration-guide#key-changes-in-3-11-0) and [the async daemon's pipeline](/configuration/retries#the-async-daemon-s-pipeline) | None | `opts.ConfigureDaemonPolly(_ => { })` pauses on the first transient failure. To add to the default rather than replace it, end the builder with the public `AddPolecatDaemonDefaults()` ([#1111](https://github.com/JasperFx/polecat/issues/1111)) |
-| `Events.EnableLateEventDetection`: the daemon records the ranges its high water mark skips and recovers events that commit late in them. See [below](#upgrading-to-6-0-skipped-high-water-ranges-are-recorded-and-late-events-are-recovered) | off (not available) | on | Adds `pc_high_water_skips` and `pc_high_water_late_events` | `opts.Events.EnableLateEventDetection = false` |
+| `Events.EnableHighWaterSkipTracking` (6.0 and 6.1: `Events.EnableLateEventDetection`): the daemon records the ranges its high water mark skips. Recovering events that commit late in them is opt-in since 6.2. See [below](#upgrading-to-6-0-skipped-high-water-ranges-are-recorded-and-late-events-are-recovered) | off (not available) | on | Adds `pc_high_water_skips` and `pc_high_water_late_events` | `opts.Events.EnableHighWaterSkipTracking = false` |
 | `Events.EnableEventRangeMarks`. See [below](#upgrading-to-6-0-a-table-for-the-event-range-marks) | off (not available) | on | Adds `pc_event_range_marks` | `opts.Events.EnableEventRangeMarks = false` |
 | `Events.EnableProjectionFloors`. See [below](#upgrading-to-6-0-projection-start-floors-are-on-by-default) | off | on | Adds `pc_event_projection_floors` | `opts.Events.EnableProjectionFloors = false` |
 | `GateSideEffectsBehindPriorVersion` on every projection (from JasperFx 3.0). See [below](#upgrading-to-6-0-gatesideeffectsbehindpriorversion-is-on-by-default) | off | on | None | `Options.GateSideEffectsBehindPriorVersion = false` in the projection, or `opts.RestoreV5Defaults()` for every projection |
@@ -526,9 +526,25 @@ stream is rebuilt in async single-stream projections ([details](/events/projecti
 [marten#6007](https://github.com/JasperFx/marten/issues/6007)).
 
 - **Schema effect.** The two tables are added by the next schema migration. Nothing existing changes.
-- **Opting out.** `opts.Events.EnableLateEventDetection = false`, or `RestoreV5Defaults()`, turns it off and leaves the
-  tables out.
+- **Opting out.** `opts.Events.EnableHighWaterSkipTracking = false`, or `RestoreV5Defaults()`, turns it off and leaves
+  the tables out.
 - An operator's `AdvanceHighWaterMarkToLatestAsync()` records its skip too, with the reason `Manual`.
+
+**Changed in 6.2** ([#1226](https://github.com/JasperFx/polecat/issues/1226), parity with
+[marten#6309](https://github.com/JasperFx/marten/issues/6309) and [marten#6312](https://github.com/JasperFx/marten/issues/6312)):
+
+- **Late event detection is off by default.** Skips are still recorded. Turn detection back on with
+  `opts.Projections.EnableLateEventDetection = true`. While it is off, stream compaction no longer waits on open skips,
+  because nothing would ever close them. When it is on, only the node running the database's lead shard probes, the
+  probe reads `pc_events` only while an open skip has gaps and seeks it once per gap, and databases probe at different
+  places in the interval.
+- `opts.Events.EnableLateEventDetection` is obsolete. Setting it sets both `Events.EnableHighWaterSkipTracking` and
+  `Projections.EnableLateEventDetection`.
+- **Retention.** Rows of `pc_high_water_skips` and `pc_high_water_late_events` are deleted after
+  `opts.Projections.HighWaterSkipRetention` (7 days by default) by the node running the lead shard. Set it to null to
+  keep every row.
+- **Schema effect.** `pc_high_water_skips` gets a filtered index on its open skips, `ix_pc_high_water_skips_open`. An
+  additive change.
 
 ## Upgrading to 6.0: a table for the event-range marks
 

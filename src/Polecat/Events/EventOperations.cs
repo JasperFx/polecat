@@ -1281,6 +1281,18 @@ internal partial class EventOperations : QueryEventStore, IEventOperations, IEve
         @event.DotNetTypeName = dotNetTypeName!;
         @event.IsArchived = isArchived;
 
+        // #1227: the stream id was selected but never mapped, so every event a batched tag read returned
+        // (FetchForWritingByTags too) carried StreamId == Guid.Empty. Mapped as QueryByTagsAsync maps it.
+        var rawStreamId = reader.GetValue(2);
+        if (eventGraph.StreamIdentity == StreamIdentity.AsGuid && rawStreamId is Guid streamGuid)
+        {
+            @event.StreamId = streamGuid;
+        }
+        else
+        {
+            @event.StreamKey = rawStreamId.ToString();
+        }
+
         // #756: through the shared reader, which also reads user_name -- this copy never did.
         Internal.PcEventsRowReader.ReadMetadata(reader, @event, Internal.MetadataSlots.Compute(eventOptions),
             serializer);

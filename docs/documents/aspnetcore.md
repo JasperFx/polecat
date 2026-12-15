@@ -75,7 +75,9 @@ streamed straight into `items` with no deserialize/reserialize:
 ```
 
 The envelope key names and shape are byte-for-byte identical to Marten's `StreamPaged`, so
-clients are interchangeable across the two stores. Include an `OrderBy` on the query for a
+clients are interchangeable across the two stores. OpenAPI describes the `200` response as `PagedResult<T>`, a
+type with exactly this shape that clients can deserialize the page into (the endpoint itself never
+builds one). Include an `OrderBy` on the query for a
 stable page order (SQL Server requires an `ORDER BY` for `OFFSET/FETCH` paging).
 
 `pageNumber` is 1-based; both `pageNumber` and `pageSize` must be `>= 1` (otherwise an
@@ -113,7 +115,7 @@ the continuation cursor in a `Polecat-Continuation` response header:
 {"items":[...],"nextCursor":"v1:..."}
 ```
 
-`nextCursor` is `null` at the end of the set. The wrapped query must order so its terminal key
+`nextCursor` is `null` at the end of the set. OpenAPI describes the `200` response as `CursorPagedResult<T>`. The wrapped query must order so its terminal key
 is the document identity (e.g. `OrderBy(x => x.Number).ThenBy(x => x.Id)`); a query lacking an
 `OrderBy` or with a non-identity terminal key is rejected. See
 [Keyset (Cursor) Pagination](./querying/linq/paging.md#keyset-cursor-pagination) for the
@@ -130,6 +132,10 @@ app.MapGet("/orders/{id:guid}",
 Returns `200 application/json` with the latest projected aggregate state, or `404` if no
 stream exists. A constructor overload accepts `string` ids for stores configured with
 string-keyed streams.
+
+`T` only has to be a class, as with `FetchLatest<T>`, so an aggregate built by a static `Create`
+method, such as a positional record, works. The session parameter is `IQuerySession`; an
+`IDocumentSession`, which is what Marten's `StreamAggregate<T>` takes, passes too.
 
 ## Streaming Event Stream Metadata and Events
 

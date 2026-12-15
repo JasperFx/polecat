@@ -78,7 +78,10 @@ public partial class DocumentStore : IEventStore<IDocumentSession, IQuerySession
     ///     streams, including types started with no projection registered for them.
     /// </summary>
     IReadOnlyList<Type> IEventStore.RegisteredAggregateTypes() =>
-        Options.Projections.AllAggregateTypes().Distinct().ToList();
+        Options.Projections.AllAggregateTypes()
+            .Concat(Options.Projections.AggregateTypesRegisteredAfterBuild())
+            .Distinct()
+            .ToList();
 
     /// <summary>
     ///     jasperfx#914 — true when this store has an event store: any registered event type, or any
@@ -620,13 +623,8 @@ public partial class DocumentStore : IEventStore<IDocumentSession, IQuerySession
         // yet; that list stays empty until the equivalent lands.
         foreach (var registration in Options.EventGraph.TagTypes)
         {
-            usage.TagTypes.Add(new JasperFx.Events.Descriptors.TagTypeDescriptor
-            {
-                TagType = registration.TagType.FullName ?? registration.TagType.Name,
-                SimpleType = registration.SimpleType.FullName ?? registration.SimpleType.Name,
-                TableSuffix = registration.TableSuffix,
-                AggregateType = registration.AggregateType?.FullName,
-            });
+            // jasperfx#1419: the shared factory fills every field, IsStreamIdentity included
+            usage.TagTypes.Add(JasperFx.Events.Descriptors.TagTypeDescriptor.For(registration));
 
             usage.DcbTagTypes.Add(new DcbTagDescriptor(
                 Name: registration.TagType.Name,

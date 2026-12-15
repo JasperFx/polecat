@@ -107,7 +107,8 @@ public sealed class StreamPagedByCursor<T> : IResult, IEndpointMetadataProvider
     }
 
     /// <summary>
-    /// Populates endpoint metadata so OpenAPI advertises a <c>200</c> JSON response. No 404 is
+    /// Populates endpoint metadata so OpenAPI advertises a <c>200</c> response whose body is a
+    /// <see cref="CursorPagedResult{T}"/> envelope. No 404 is
     /// advertised because an empty page is a valid response.
     /// </summary>
     public static void PopulateMetadata(MethodInfo method, EndpointBuilder builder)
@@ -115,10 +116,28 @@ public sealed class StreamPagedByCursor<T> : IResult, IEndpointMetadataProvider
         ArgumentNullException.ThrowIfNull(builder);
 
         builder.Metadata.Add(new ProducesResponseTypeMetadata(
-            StatusCodes.Status200OK, typeof(object), ["application/json"]));
+            StatusCodes.Status200OK, typeof(CursorPagedResult<T>), ["application/json"]));
 
         // #438 / marten#5029: a malformed cursor is a client error, and OpenAPI should say so.
         builder.Metadata.Add(new ProducesResponseTypeMetadata(
             StatusCodes.Status400BadRequest, typeof(void), ["text/plain"]));
     }
+}
+
+/// <summary>
+/// Shape of the JSON envelope streamed by <see cref="StreamPagedByCursor{T}"/>, the same shape as
+/// Marten's <c>CursorPagedResult&lt;T&gt;</c>. Used for OpenAPI metadata and by clients that read the
+/// page: <see cref="StreamPagedByCursor{T}"/> itself streams the raw JSON and never materializes it.
+/// </summary>
+/// <typeparam name="T">The document type contained in the page.</typeparam>
+public sealed class CursorPagedResult<T>
+{
+    /// <summary>The documents on this page.</summary>
+    public T[] Items { get; set; } = [];
+
+    /// <summary>
+    /// The continuation cursor to pass to the next request, or <c>null</c> once the end of the
+    /// result set has been reached. The same value is in the <c>Polecat-Continuation</c> header.
+    /// </summary>
+    public string? NextCursor { get; set; }
 }

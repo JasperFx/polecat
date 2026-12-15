@@ -861,6 +861,26 @@ public class PolecatComplianceFixture : EventStoreComplianceFixture<IDocumentSes
     public override bool SupportsSingleStreamRebuild => true;
 
     /// <summary>
+    ///     jasperfx#1419. Polecat's DCB boundary is the shared <c>EventBoundary&lt;T&gt;</c>, which routes by stream-identity
+    ///     tags, and <c>DocumentStore</c> validates them through <c>ProjectionGraph.AssertValidity</c> when it is built.
+    /// </summary>
+    public override bool SupportsStreamIdentityTags => true;
+
+    /// <summary>
+    ///     jasperfx#1420. <c>Polecat.Projections.SingleTagProjection</c> in both identity forms, and
+    ///     <c>Snapshot&lt;T&gt;()</c> of an <c>[AggregateByTag]</c> document.
+    /// </summary>
+    public override bool SupportsSingleTagProjections => true;
+
+    /// <summary>
+    ///     jasperfx#1420. <c>Advanced.RebuildSingleTagAsync&lt;T&gt;</c>, which <c>IEventStore.RebuildSingleTagAsync</c>
+    ///     forwards to. <c>SupportsIdentityLessTagDocuments</c> stays false, a divergence rather than a gap: every
+    ///     Polecat document needs an identity member (<c>DocumentMapping</c> refuses a type without one), so an
+    ///     <c>[AggregateByTag]</c> document is keyed by its own <c>Id</c>, as in Marten.
+    /// </summary>
+    public override bool SupportsSingleTagRebuild => true;
+
+    /// <summary>
     ///     jasperfx#1282 (#1130) — <c>RegisteredAggregateTypes()</c> answers from
     ///     <c>ProjectionGraph.AllAggregateTypes()</c>, and <c>PolecatDatabase.FetchAggregateStreamStatsAsync</c>
     ///     groups <c>pc_streams</c> by its <c>type</c> column in one round trip, never reading <c>pc_events</c>.
@@ -1036,6 +1056,13 @@ public class PolecatComplianceFixture : EventStoreComplianceFixture<IDocumentSes
 
         public void AddProjection(ProjectionBase projection, ProjectionLifecycle lifecycle)
             => _options.Projections.Add((IProjectionSource<IDocumentSession, IQuerySession>)projection, lifecycle);
+
+        /// <summary>
+        ///     jasperfx#1420: Polecat's own single-tag projection, constructed bare, so the document folds itself.
+        /// </summary>
+        public void AddSingleTagProjection<TDoc, TTag, TId>(ProjectionLifecycle lifecycle)
+            where TDoc : notnull where TTag : notnull where TId : notnull
+            => _options.Projections.Add(new Polecat.Projections.SingleTagProjection<TDoc, TTag, TId>(), lifecycle);
 
         // #478 / jasperfx#674. Both halves are needed and they are different things: the suite's
         // RecordingAggregateWriteCache has to be the instance the store actually resolves (that is

@@ -101,11 +101,10 @@ internal partial class QueryEventStore
         // A TKey? property is the TKey key
         if (property == null || NaturalKeyDefinition.KeyTypeOf(property.PropertyType) != typeof(TId)) return false;
 
-        lock (_events.NaturalKeyPlans)
+        // #1217: the check and the add are one step under the projection graph's registration lock, which every
+        // build of the inline projection set also takes
+        projection = _options.Projections.RegisterInlineAggregateAfterTheStoreWasBuilt(typeof(T), () =>
         {
-            var projections = _options.Projections;
-            if (projections.TryFindAggregate(typeof(T), out projection)) return true;
-
             var single = new SingleStreamProjection<T, Guid>();
             single.Lifecycle = ProjectionLifecycle.Inline;
             single.AssembleAndAssertValidity();
@@ -115,12 +114,13 @@ internal partial class QueryEventStore
                 _events.AddEventType(eventType);
             }
 
-            projections.AddInlineProjectionAfterTheStoreWasBuilt(
-                (IProjectionSource<IDocumentSession, IQuerySession>)single);
-            _session.ForgetEventStoreSchema();
-            projection = single;
-            return true;
-        }
+            return single;
+        });
+
+        // Also when another fetch registered it first: that fetch may not have reached its own forget yet, and this
+        // session's next save must not skip the check that creates the lookup table
+        _session.ForgetEventStoreSchema();
+        return true;
     }
 
     /// <summary>

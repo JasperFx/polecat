@@ -489,6 +489,35 @@ var aggregate = await session2.Events.AggregateByTagsAsync<StudentCourseEnrollme
 
 Returns `null` if no matching events are found.
 
+### In a Batch Query <Badge type="tip" text="6.2" /> {#batch-tag-queries}
+
+The read-only tag queries are in the batch API too, so a tag read shares one round trip with the batch's other loads
+and queries. `batch.Events.QueryByTags(query)` returns the matching events in sequence order, and
+`batch.Events.AggregateByTags<T>(query)` folds them into `T`, or returns `null` when nothing matches. They read the
+same events as `QueryByTagsAsync` and `AggregateByTagsAsync`: the session's tenant under conjoined tenancy, and no
+archived events. Both work from a plain `IQuerySession`, and both are on the batch itself as well
+(`batch.QueryByTags(query)`).
+
+<!-- snippet: sample_polecat_dcb_tag_queries_in_a_batch -->
+<a id='snippet-sample_polecat_dcb_tag_queries_in_a_batch'></a>
+```cs
+await using IQuerySession query = theStore.QuerySession();
+var batch = query.CreateBatchQuery();
+
+var loaded = batch.Load<Gh1227Note>(note.Id);
+var queried = batch.Events.QueryByTags(new EventTagQuery().Or<StudentId>(studentId));
+var aggregated = batch.Events.AggregateByTags<StudentCourseEnrollment>(
+    new EventTagQuery().Or<StudentId>(studentId).Or<CourseId>(courseId));
+
+await batch.Execute(TestContext.Current.CancellationToken);
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/dcb_tag_queries_in_a_batch.cs#L84-L96' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_dcb_tag_queries_in_a_batch' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Unlike [`FetchForWritingByTags`](#fetch-for-writing-consistency-boundary), these reads capture no consistency
+boundary: `SaveChangesAsync` checks nothing for them. A query with no conditions is refused with an
+`ArgumentException` when it is added to the batch.
+
 ### A Projected Document per Tag Value <Badge type="tip" text="6.0" /> {#projecting-by-tag}
 
 `AggregateByTagsAsync()` builds the aggregate from scratch every time you ask for it. If you'd rather keep that view
@@ -650,6 +679,156 @@ A few things to know:
   [Tag Types from Projection Identities](#tag-type-discovery)). With `AutoDiscoverTagTypes` off, register it yourself.
 - An event tagged with two values of the tag type goes to both documents.
 - An event with no tag of that type isn't applied to any document, even if the projection has an `Apply()` method for it.
+
+### One Document per Tag Value with `SingleTagProjection` <Badge type="tip" text="6.2" /> {#single-tag-projection}
+
+When a projection's only grouping is a tag, `SingleTagProjection` says so in one line. It is a `MultiStreamProjection`
+whose constructor declares `IdentityFromTag<TTag>()` for you, so everything above applies: the tag type has to be
+registered, an event tagged with several values folds into each of their documents, an event with no tag of that type
+reaches no document, and the async daemon can park, replay and rebuild one document by its tag. It is the same shape as
+Marten's (Marten 10.2), on the shared `ISingleTagProjection` contract from JasperFx.
+
+Key the document by the value the tag wraps with `SingleTagProjection<TDoc, TTag, TId>`:
+
+<!-- snippet: sample_polecat_single_tag_projection -->
+<a id='snippet-sample_polecat_single_tag_projection'></a>
+```cs
+// A room's events are spread over many streams: bookings, cleanings, repairs
+public record RoomNumber(int Value);
+
+public record RoomBooked(int Nights);
+
+public record RoomCleaned;
+
+public record RoomRetired;
+
+public class Room
+{
+    public int Id { get; set; }
+    public int Nights { get; set; }
+    public int Cleanings { get; set; }
+}
+
+// One Room document per RoomNumber tag value, keyed by the int the tag wraps
+public partial class RoomProjection : SingleTagProjection<Room, RoomNumber, int>
+{
+    public Room Create(RoomBooked e) => new() { Nights = e.Nights };
+
+    public void Apply(RoomBooked e, Room room) => room.Nights += e.Nights;
+
+    public void Apply(RoomCleaned e, Room room) => room.Cleanings++;
+
+    public bool ShouldDelete(RoomRetired e) => true;
+}
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/single_tag_projections.cs#L11-L41' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_single_tag_projection' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+<!-- snippet: sample_polecat_registering_a_single_tag_projection -->
+<a id='snippet-sample_polecat_registering_a_single_tag_projection'></a>
+```cs
+opts.Events.RegisterTagType<RoomNumber>("room");
+opts.Projections.Add<RoomProjection>(ProjectionLifecycle.Inline);
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/single_tag_projections.cs#L155-L160' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_registering_a_single_tag_projection' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Or by the tag itself with `SingleTagProjection<TDoc, TTag>`, when the tag is a valid
+[strong-typed identifier](/documents/identity) for a document:
+
+<!-- snippet: sample_polecat_single_tag_projection_keyed_by_the_tag -->
+<a id='snippet-sample_polecat_single_tag_projection_keyed_by_the_tag'></a>
+```cs
+// A tag that is a strong-typed identifier can be the document's identity itself
+public record struct SuiteNumber(int Value);
+
+public class SuiteCard
+{
+    public SuiteNumber Id { get; set; }
+    public int Nights { get; set; }
+}
+
+public partial class SuiteCardProjection : SingleTagProjection<SuiteCard, SuiteNumber>
+{
+    public SuiteCard Create(RoomBooked e) => new() { Nights = e.Nights };
+
+    public void Apply(RoomBooked e, SuiteCard card) => card.Nights += e.Nights;
+}
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/single_tag_projections.cs#L43-L61' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_single_tag_projection_keyed_by_the_tag' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+The document's identity has to be the tag type or the value it wraps. Anything else is refused with an
+`InvalidProjectionException` when the projection is built.
+
+#### `[AggregateByTag]` documents
+
+A self-aggregating document can carry the grouping itself, with no projection class at all. Mark it
+`[AggregateByTag(typeof(TTag))]` and register it with `Snapshot<T>()`, inline or async, or inside a composite with
+`composite.Snapshot<T>()`:
+
+<!-- snippet: sample_polecat_aggregate_by_tag_document -->
+<a id='snippet-sample_polecat_aggregate_by_tag_document'></a>
+```cs
+// No projection class at all: the document says which tag groups its events
+[AggregateByTag(typeof(RoomNumber))]
+public class Housekeeping
+{
+    // Polecat needs an identity member: the value the tag wraps, or the tag itself
+    public int Id { get; set; }
+    public int Cleanings { get; set; }
+
+    public static Housekeeping Create(RoomBooked e) => new();
+
+    public void Apply(RoomCleaned e) => Cleanings++;
+}
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/single_tag_projections.cs#L63-L78' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_aggregate_by_tag_document' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+<!-- snippet: sample_polecat_registering_an_aggregate_by_tag_document -->
+<a id='snippet-sample_polecat_registering_an_aggregate_by_tag_document'></a>
+```cs
+opts.Events.RegisterTagType<RoomNumber>("room");
+opts.Projections.Snapshot<Housekeeping>(SnapshotLifecycle.Inline);
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/single_tag_projections.cs#L201-L206' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_registering_an_aggregate_by_tag_document' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Polecat builds the closed `SingleTagProjection` over the document's identity member. Every Polecat document needs one,
+so an `[AggregateByTag]` document without an `Id` is refused when it is registered.
+
+A composite reads the stored tags back whenever any of its members groups by tag (an `IdentityFromTag()` projection, a
+`SingleTagProjection` or an `[AggregateByTag]` snapshot), so those work as composite members too.
+
+#### Rebuilding one tag value's document
+
+`Advanced.RebuildSingleTagAsync<T>()` folds one tag value's document again from nothing, over every event in the tenant
+that carries the tag value, and commits it. It is the tag-keyed sibling of `RebuildSingleStreamAsync<T>()`. Pass the tag
+or the value it wraps, and a tenant id when the store is multi-tenanted:
+
+<!-- snippet: sample_polecat_rebuilding_one_tag_value -->
+<a id='snippet-sample_polecat_rebuilding_one_tag_value'></a>
+```cs
+// The tag, or the int it wraps
+await theStore.Advanced.RebuildSingleTagAsync<Room>(new RoomNumber(101));
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/single_tag_projections.cs#L278-L283' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_rebuilding_one_tag_value' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+It takes the same three paths as the single-stream rebuild for an async projection:
+
+- When a daemon in this process runs the projection's shard, the rebuild goes through it and is bound to the shard's next
+  batch, which reads the tag value's events back from the tag tables.
+- When the shard is live on another node, it's refused with `IdentityRebuildRefusedException`.
+- Otherwise it is folded and stored right here. For an async projection that fold only reads events up to the shard's
+  committed position, so the daemon does not apply the later ones twice when it runs again. An inline projection is
+  folded over every committed event.
+
+A tag value whose events fold to nothing, or to a delete, leaves no document. A document type no single-tag projection
+produces is an `ArgumentException`, and a value that is neither the tag, the value it wraps nor the document's identity is
+an `ArgumentOutOfRangeException`. `IEventStore.RebuildSingleTagAsync(Type, object, string?, CancellationToken)` is the
+store-agnostic entry point, and `IEventStore.SupportsSingleTagRebuild` is `true` on Polecat.
 
 ### Identity-less Boundary Aggregates
 
@@ -1011,6 +1190,9 @@ created by the ordinary schema migration, with no data migration needed.
 An event appended through `IEventBoundary.AppendOne()` or `AppendMany()` belongs to exactly one stream, although all of
 its tags are written. Polecat picks that stream from the event's tags, in the order they were added:
 
+- **A [stream-identity tag](#stream-identity-tags) routes first** <Badge type="tip" text="6.2" />. When the event
+  carries a tag whose type was registered with `AsStreamIdentity()`, its value names the stream, wherever the tag sits
+  among the event's tags. The rest of this list applies to events without one.
 - **The first tag whose tag type was registered with `ForAggregate<T>()` names the stream.** The tag's value is the
   stream identity, and the event is appended to that stream, which is created if it doesn't exist yet with `T` as its
   aggregate type. Every event carrying the same value of that tag ends up in the same stream. In the
@@ -1030,3 +1212,76 @@ found by their tags.
 
 A tag type that Polecat [discovers from a projection's identity](#tag-type-discovery) gets `ForAggregate()` pointing at
 the projected document type, so it names streams too.
+
+The tag of a [`SingleTagProjection`](#single-tag-projection) is not a stream identity: it is registered without
+`ForAggregate()`, because a room number or other value spread over many streams does not name one stream.
+
+### A Tag Type That Is a Stream Identity <Badge type="tip" text="6.2" /> {#stream-identity-tags}
+
+When a tag's value **is** the identity of a stream, say so when you register it, and every event a boundary appends with
+that tag goes to the stream its value keys:
+
+<!-- snippet: sample_polecat_stream_identity_tag_types -->
+<a id='snippet-sample_polecat_stream_identity_tag_types'></a>
+```cs
+// A folio's tag: its value IS the identity of the folio's stream
+public record FolioId(Guid Value);
+
+// A guest's tag, a second stream identity, for the ambiguity rule
+public record GuestId(Guid Value);
+
+// A room's tag: an int can't key a stream, so it stays a plain tag
+public record RoomNumber(int Value);
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/stream_identity_tags.cs#L12-L23' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_stream_identity_tag_types' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+<!-- snippet: sample_polecat_registering_a_stream_identity_tag -->
+<a id='snippet-sample_polecat_registering_a_stream_identity_tag'></a>
+```cs
+// Events a DCB boundary appends with a FolioId tag go to the folio's stream
+opts.Events.RegisterTagType<FolioId>("folio").AsStreamIdentity();
+opts.Events.RegisterTagType<GuestId>("guest").AsStreamIdentity();
+
+// A plain tag, as before
+opts.Events.RegisterTagType<RoomNumber>("room");
+
+// So Folio can be an ordinary snapshot of that stream
+opts.Projections.Snapshot<Folio>(SnapshotLifecycle.Inline);
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/stream_identity_tags.cs#L72-L84' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_registering_a_stream_identity_tag' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+The decision is still a DCB decision over the folio's tag, and the events land in the folio's stream, where an ordinary
+`Snapshot<Folio>()` sees them:
+
+<!-- snippet: sample_polecat_appending_through_a_stream_identity_tag -->
+<a id='snippet-sample_polecat_appending_through_a_stream_identity_tag'></a>
+```cs
+await using var session = theStore.LightweightSession();
+
+var boundary = await session.Events.FetchForWritingByTags<FolioBalance>(new EventTagQuery().Or<FolioId>(folio), Ct);
+
+// Tagged with the folio and with a plain room tag: the folio's tag picks the stream
+boundary.AppendOne(session.Events.BuildEvent(new FolioCharged(25m)).WithTag(folio, new RoomNumber(101)));
+boundary.AppendOne(session.Events.BuildEvent(new FolioSettled(125m)).WithTag(folio));
+
+await session.SaveChangesAsync(Ct);
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/stream_identity_tags.cs#L106-L118' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_appending_through_a_stream_identity_tag' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+The rules come from JasperFx's shared `EventBoundary<T>`, which is what Polecat's boundary is (the same rules as Marten
+10.2):
+
+- Only a tag whose value can key a stream can be a stream identity: one wrapping a `Guid`, or a `string` on a store with
+  `StreamIdentity.AsString`. Keep a tag wrapping an `int` plain and project it with a
+  [`SingleTagProjection`](#single-tag-projection). A string stream-identity tag on a `Guid` store is refused when the
+  `DocumentStore` is built.
+- An event with several distinct stream-identity values is refused with `AmbiguousTagStreamException`, unless exactly one
+  of their tag types is marked `AsStreamIdentity(primary: true)`. The same value tagged twice is fine.
+- A stream-identity tag routes before any `ForAggregate()` tag. Events without one route exactly as before.
+- The append to the tag's stream carries no expected version, and creates the stream if it doesn't exist. What guards the
+  decision is the boundary's own check at `SaveChangesAsync()`: a second decision over the same tag fails with
+  `DcbConcurrencyException`. The stream's version goes up by one per event, so a writer holding the stream through
+  `FetchForWriting()` still fails its own version check.

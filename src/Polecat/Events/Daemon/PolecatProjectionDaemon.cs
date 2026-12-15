@@ -28,6 +28,7 @@ public class PolecatProjectionDaemon
         _store = store;
         store.TrackDaemon(this);
         database.TrackDaemon(this);
+        attachLateEventRecovery(detector);
         logIdentityAccess();
     }
 
@@ -41,8 +42,25 @@ public class PolecatProjectionDaemon
         _store = store;
         store.TrackDaemon(this);
         database.TrackDaemon(this);
+        attachLateEventRecovery(detector);
         logIdentityAccess();
     }
+
+    // #1226 (marten#6309): late event recovery asks the daemon whether this node runs the database's lead shard
+    // before it probes or purges
+    private void attachLateEventRecovery(IHighWaterDetector detector)
+    {
+        if (detector is PolecatHighWaterDetector { LateEvents: { } lateEvents })
+        {
+            lateEvents.AttachDaemon(this);
+            LateEvents = lateEvents;
+        }
+    }
+
+    /// <summary>
+    ///     #1226: the late event recovery of this daemon's high water detector, when it has Polecat's own detector.
+    /// </summary>
+    internal LateEventRecovery? LateEvents { get; private set; }
 
     /// <summary>
     ///     marten#6003 / #1053: say once, when the daemon is built, how each async projection finds one identity's

@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using ImTools;
 using JasperFx.Core.Reflection;
 using JasperFx.Events;
 using JasperFx.Events.Aggregation;
@@ -23,7 +24,21 @@ public class PolecatProjectionOptions
 {
     private readonly EventGraph _events;
     private StoreOptions? _storeOptions;
-    private IInlineProjection<IDocumentSession>[]? _inlineProjections;
+
+    // #1217: the only writes to projection registration after the store is built are the #1131 auto-registrations,
+    // and they all happen under this lock, as does every build of the inline projection set.
+    private readonly object _registrationLock = new();
+
+    // #1217: projections registered after the store was built, by aggregate type. Never added to
+    // ProjectionGraph.All, which is a plain List that JasperFx and Polecat read without a lock, so All is not written
+    // after bootstrap. Copy-on-write: replaced under _registrationLock, read lock-free.
+    private ImHashMap<Type, IProjectionSource<IDocumentSession, IQuerySession>> _registeredAfterBuild =
+        ImHashMap<Type, IProjectionSource<IDocumentSession, IQuerySession>>.Empty;
+
+    // #1217: bumped under _registrationLock by every registration after the store was built. A cached inline set or
+    // provider list from an earlier generation is stale.
+    private int _registrationGeneration;
+    private InlineProjectionSet? _inlineProjections;
     private Lazy<DocumentProvider[]> _inlineProjectedProviders;
 
     internal PolecatProjectionOptions(EventGraph events) : base(events, "polecat")
@@ -33,27 +48,95 @@ public class PolecatProjectionOptions
         // #548: see InlineProjectedProviders. Lazy, not eager, because registration is still open when
         // this runs — StoreOptions constructs the graph before any Projections.Add call, and wires
         // StoreOptions.Providers later still, when the DocumentStore is built.
-        _inlineProjectedProviders = inlineProjectedProviders();
+        _inlineProjectedProviders = inlineProjectedProviders(_registeredAfterBuild);
     }
 
-    private Lazy<DocumentProvider[]> inlineProjectedProviders() => new(() => All
-        .Where(x => x.Lifecycle == ProjectionLifecycle.Inline)
-        .SelectMany(x => x.PublishedTypes())
-        .Distinct()
-        .Where(t => !_storeOptions!.CustomProjectionStorageProviders.ContainsKey(t))
-        .Select(t => _storeOptions!.Providers.GetProvider(t))
-        .ToArray());
+    private sealed record InlineProjectionSet(int Generation, IInlineProjection<IDocumentSession>[] Projections);
+
+    // Built over one snapshot of the late registrations, so a list computed while a registration is published cannot
+    // be cached without it
+    private Lazy<DocumentProvider[]> inlineProjectedProviders(
+        ImHashMap<Type, IProjectionSource<IDocumentSession, IQuerySession>> registeredAfterBuild) =>
+        new(() => sourcesIncluding(registeredAfterBuild)
+            .Where(x => x.Lifecycle == ProjectionLifecycle.Inline)
+            .SelectMany(x => x.PublishedTypes())
+            .Distinct()
+            .Where(t => !_storeOptions!.CustomProjectionStorageProviders.ContainsKey(t))
+            .Select(t => _storeOptions!.Providers.GetProvider(t))
+            .ToArray());
+
+    private IEnumerable<IProjectionSource<IDocumentSession, IQuerySession>> sourcesIncluding(
+        ImHashMap<Type, IProjectionSource<IDocumentSession, IQuerySession>> registeredAfterBuild) =>
+        registeredAfterBuild.IsEmpty ? All : All.Concat(registeredAfterBuild.Enumerate().Select(x => x.Value));
+
+    /// <summary>
+    ///     #1217: every registered projection source: <see cref="ProjectionGraph{TProjection,TOperations,TQuerySession}.All" />
+    ///     and the Inline projections a first fetch by natural key registered after the store was built (#1131).
+    /// </summary>
+    /// <remarks>
+    ///     <c>All</c> is a plain <c>List</c> in JasperFx 3.23 and is read without a lock, by JasperFx as well as by
+    ///     Polecat, so Polecat no longer appends to it once the store is built. The late registrations live in a
+    ///     copy-on-write map instead, and the Polecat paths that have to see them read through here or through
+    ///     <see cref="TryFindAggregate" />. Once JasperFx makes <c>All</c> copy-on-write (jasperfx#1413), the late
+    ///     registration can go back into <c>All</c> and this can go.
+    /// </remarks>
+    internal IEnumerable<IProjectionSource<IDocumentSession, IQuerySession>> AllIncludingRegisteredAfterBuild() =>
+        sourcesIncluding(Volatile.Read(ref _registeredAfterBuild));
+
+    /// <summary>
+    ///     #1217: the aggregate types of the projections registered after the store was built.
+    /// </summary>
+    internal IEnumerable<Type> AggregateTypesRegisteredAfterBuild() =>
+        Volatile.Read(ref _registeredAfterBuild).Enumerate().Select(x => x.Key);
+
+    /// <summary>
+    ///     Find the aggregate projection for <paramref name="documentType" />, including one registered by a first
+    ///     fetch by natural key after the store was built (#1131, #1217).
+    /// </summary>
+    public new bool TryFindAggregate(Type documentType, [NotNullWhen(true)] out IAggregateProjection? projection)
+    {
+        if (base.TryFindAggregate(documentType, out projection)) return true;
+
+        if (Volatile.Read(ref _registeredAfterBuild).TryFind(documentType, out var late)
+            && late is IAggregateProjection aggregate)
+        {
+            projection = aggregate;
+            return true;
+        }
+
+        projection = null;
+        return false;
+    }
 
     /// <summary>
     ///     #1131: an Inline projection registered after the store was built, which is what a first fetch by an
     ///     owned natural key does for an aggregate with no projection. The inline projections and their published
     ///     types are worked out again on next use, so the next save runs it and keeps its lookup.
     /// </summary>
-    internal void AddInlineProjectionAfterTheStoreWasBuilt(IProjectionSource<IDocumentSession, IQuerySession> projection)
+    /// <remarks>
+    ///     #1217: the check and the add are one step under the registration lock, so two first fetches register one
+    ///     projection between them. <paramref name="build" /> runs under the lock, only when nothing is registered
+    ///     for <paramref name="aggregateType" /> yet. The projection is published to a copy-on-write map rather than
+    ///     appended to <c>All</c> (see <see cref="AllIncludingRegisteredAfterBuild" />), and the generation bump makes
+    ///     every cached inline set stale, so a rebuild that started before this cannot be kept over it.
+    /// </remarks>
+    internal IAggregateProjection RegisterInlineAggregateAfterTheStoreWasBuilt(Type aggregateType,
+        Func<IProjectionSource<IDocumentSession, IQuerySession>> build)
     {
-        All.Add(projection);
-        _inlineProjections = null;
-        _inlineProjectedProviders = inlineProjectedProviders();
+        lock (_registrationLock)
+        {
+            if (TryFindAggregate(aggregateType, out var existing)) return existing;
+
+            var projection = build();
+            var registered = _registeredAfterBuild.AddOrUpdate(aggregateType, projection);
+            var generation = _registrationGeneration + 1;
+
+            Volatile.Write(ref _registeredAfterBuild, registered);
+            Volatile.Write(ref _inlineProjectedProviders, inlineProjectedProviders(registered));
+            Volatile.Write(ref _registrationGeneration, generation);
+
+            return (IAggregateProjection)projection;
+        }
     }
 
     internal void SetStoreOptions(StoreOptions options) => _storeOptions = options;
@@ -93,15 +176,73 @@ public class PolecatProjectionOptions
     ///     skipped for events that commit late. Such an event is recorded in <c>pc_high_water_late_events</c>,
     ///     logged as a warning and counted in the <c>polecat.daemon.late_events</c> metric, and the async
     ///     single-stream projections that handle it rebuild its stream. A range that is still empty after this
-    ///     long is not checked again. Requires <c>Events.EnableLateEventDetection</c>. Default is one hour.
+    ///     long is not checked again. Requires <see cref="EnableLateEventDetection" /> and
+    ///     <c>Events.EnableHighWaterSkipTracking</c>. Default is one hour.
     /// </summary>
     public TimeSpan LateEventDetectionWindow { get; set; } = TimeSpan.FromHours(1);
 
     /// <summary>
     ///     #1054: how often the async daemon checks the skipped ranges described in
-    ///     <see cref="LateEventDetectionWindow" />. Default is 10 seconds.
+    ///     <see cref="LateEventDetectionWindow" />, when <see cref="EnableLateEventDetection" /> is on. Default is
+    ///     10 seconds.
     /// </summary>
     public TimeSpan LateEventProbeInterval { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    ///     #1226 (marten#6309): check the sequence ranges the high water mark skipped for events that commit late,
+    ///     as described in <see cref="LateEventDetectionWindow" />. <b>Off by default since Polecat 6.2.</b> Skips are
+    ///     recorded in <c>pc_high_water_skips</c> either way (<c>Events.EnableHighWaterSkipTracking</c>, which this
+    ///     also requires).
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         An opt-in safety net. Turn it on when an async projection or subscription must not miss an event whose
+    ///         append committed after the high water mark gave up waiting for it, typically a long transaction that
+    ///         outlived <c>SkipStaleGapsDespiteLiveTransactionsAfter</c>.
+    ///     </para>
+    ///     <para>
+    ///         When it is on, only the node whose daemon runs the database's lead shard (the first of the store's async
+    ///         shards by identity) records late events and closes skips; the probe reads <c>pc_events</c> only while an
+    ///         open skip still has gaps to check; and each database probes at its own place in
+    ///         <see cref="LateEventProbeInterval" />. Stream compaction waits on open skips only while this is on,
+    ///         because nothing closes a skip otherwise.
+    ///     </para>
+    /// </remarks>
+    public bool EnableLateEventDetection { get; set; }
+
+    private TimeSpan? _highWaterSkipRetention = TimeSpan.FromDays(7);
+
+    /// <summary>
+    ///     #1226 (marten#6312): how long the rows of <c>pc_high_water_skips</c> and <c>pc_high_water_late_events</c>
+    ///     are kept. Default is 7 days. Set it to null to keep every row, as before Polecat 6.2.
+    /// </summary>
+    /// <remarks>
+    ///     The node that runs the database's lead shard (the same node that owns late event detection) deletes, about
+    ///     once an hour:
+    ///     <list type="bullet">
+    ///         <item>the skips closed longer ago than this. With <see cref="EnableLateEventDetection" /> off nothing
+    ///         ever closes a skip or reads an open one, so skips recorded longer ago than this go too;</item>
+    ///         <item>the late events detected longer ago than this, once every async single-stream projection of the
+    ///         store has taken them in, and while no open skip still covers them.</item>
+    ///     </list>
+    ///     An open skip is never deleted while detection is on, so the compaction guard and the probe always see it.
+    ///     A retention shorter than <see cref="LateEventDetectionWindow" /> is treated as the window. Requires
+    ///     <c>Events.EnableHighWaterSkipTracking</c>, without which nothing is recorded.
+    /// </remarks>
+    public TimeSpan? HighWaterSkipRetention
+    {
+        get => _highWaterSkipRetention;
+        set
+        {
+            if (value <= TimeSpan.Zero)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value,
+                    "HighWaterSkipRetention must be positive, or null to keep every row.");
+            }
+
+            _highWaterSkipRetention = value;
+        }
+    }
 
     /// <summary>
     ///     Every flat table projection in the store, including the members of a composite, which
@@ -185,7 +326,12 @@ public class PolecatProjectionOptions
 
         // Resolve the Id type the same way DocumentMapping does
         var identityType = new DocumentMapping(typeof(T), _storeOptions!).AggregateIdType;
-        var source = typeof(SingleStreamProjection<,>).CloseAndBuildAs<ProjectionBase>(typeof(T), identityType);
+
+        // jasperfx#1420: an [AggregateByTag] document is a single-tag projection over its identity member, folding every
+        // event carrying its tag rather than one stream's
+        var source = AggregateByTagProjections.FindAttribute(typeof(T)) is { } byTag
+            ? AggregateByTagProjections.Build(typeof(T), byTag.TagType, identityType)
+            : typeof(SingleStreamProjection<,>).CloseAndBuildAs<ProjectionBase>(typeof(T), identityType);
         source.Lifecycle = lifecycle;
         source.AssembleAndAssertValidity();
 
@@ -361,12 +507,35 @@ public class PolecatProjectionOptions
     /// <summary>
     ///     Build the inline projection instances. Called once at DocumentStore construction.
     /// </summary>
+    /// <remarks>
+    ///     #1217: cached per registration generation. The fast path is a lock-free read. A build runs under the
+    ///     registration lock, so concurrent first saves build one set between them, and a set built from the
+    ///     registrations before a natural-key auto-registration can never be kept after it.
+    /// </remarks>
     internal IInlineProjection<IDocumentSession>[] BuildInlineProjections()
     {
-        if (_inlineProjections != null) return _inlineProjections;
+        var current = Volatile.Read(ref _inlineProjections);
+        if (current != null && current.Generation == Volatile.Read(ref _registrationGeneration))
+        {
+            return current.Projections;
+        }
 
+        lock (_registrationLock)
+        {
+            current = _inlineProjections;
+            if (current != null && current.Generation == _registrationGeneration) return current.Projections;
+
+            var built = buildInlineProjections(sourcesIncluding(_registeredAfterBuild).ToArray());
+            Volatile.Write(ref _inlineProjections, new InlineProjectionSet(_registrationGeneration, built));
+            return built;
+        }
+    }
+
+    private IInlineProjection<IDocumentSession>[] buildInlineProjections(
+        IProjectionSource<IDocumentSession, IQuerySession>[] sources)
+    {
         // Ensure any FlatTableProjections are compiled
-        foreach (var source in All)
+        foreach (var source in sources)
         {
             if (source is FlatTableProjection flatTable)
             {
@@ -374,13 +543,13 @@ public class PolecatProjectionOptions
             }
         }
 
-        var inlineList = All
+        var inlineList = sources
             .Where(x => x.Lifecycle == ProjectionLifecycle.Inline)
             .Select(x => x.BuildForInline())
             .ToList();
 
         // Add natural key inline projections for any aggregate projections with natural keys
-        foreach (var source in All)
+        foreach (var source in sources)
         {
             if (source is IAggregateProjection { NaturalKeyDefinition: not null } aggProjection)
             {
@@ -388,9 +557,7 @@ public class PolecatProjectionOptions
             }
         }
 
-        _inlineProjections = inlineList.ToArray();
-
-        return _inlineProjections;
+        return inlineList.ToArray();
     }
 
     /// <summary>
@@ -420,5 +587,5 @@ public class PolecatProjectionOptions
     ///         could never open.
     ///     </para>
     /// </remarks>
-    internal DocumentProvider[] InlineProjectedProviders => _inlineProjectedProviders.Value;
+    internal DocumentProvider[] InlineProjectedProviders => Volatile.Read(ref _inlineProjectedProviders).Value;
 }

@@ -75,7 +75,8 @@ public sealed class StreamPaged<T> : IResult, IEndpointMetadataProvider
     }
 
     /// <summary>
-    /// Populates endpoint metadata so OpenAPI advertises a <c>200</c> JSON response.
+    /// Populates endpoint metadata so OpenAPI advertises a <c>200</c> response whose body is a
+    /// <see cref="PagedResult{T}"/> envelope.
     /// No 404 is advertised because an empty page is a valid response.
     /// </summary>
     public static void PopulateMetadata(MethodInfo method, EndpointBuilder builder)
@@ -83,6 +84,36 @@ public sealed class StreamPaged<T> : IResult, IEndpointMetadataProvider
         ArgumentNullException.ThrowIfNull(builder);
 
         builder.Metadata.Add(new ProducesResponseTypeMetadata(
-            StatusCodes.Status200OK, typeof(object), ["application/json"]));
+            StatusCodes.Status200OK, typeof(PagedResult<T>), ["application/json"]));
     }
+}
+
+/// <summary>
+/// Shape of the JSON envelope streamed by <see cref="StreamPaged{T}"/>, the same shape as Marten's
+/// <c>PagedResult&lt;T&gt;</c>. Used for OpenAPI metadata and by clients that read the page:
+/// <see cref="StreamPaged{T}"/> itself streams the raw JSON and never materializes this type.
+/// </summary>
+/// <typeparam name="T">The document type contained in the page.</typeparam>
+public sealed class PagedResult<T>
+{
+    /// <summary>1-based page number.</summary>
+    public int PageNumber { get; set; }
+
+    /// <summary>The number of items per page.</summary>
+    public int PageSize { get; set; }
+
+    /// <summary>The total number of items across all pages.</summary>
+    public int TotalItemCount { get; set; }
+
+    /// <summary>The total number of pages.</summary>
+    public int PageCount { get; set; }
+
+    /// <summary>Whether there is a page after this one.</summary>
+    public bool HasNextPage { get; set; }
+
+    /// <summary>Whether there is a page before this one.</summary>
+    public bool HasPreviousPage { get; set; }
+
+    /// <summary>The documents on this page.</summary>
+    public T[] Items { get; set; } = [];
 }

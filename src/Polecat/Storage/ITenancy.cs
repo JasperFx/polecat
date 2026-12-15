@@ -1,3 +1,4 @@
+using ImTools;
 using JasperFx.Core;
 using JasperFx.Descriptors;
 using JasperFx.MultiTenancy;
@@ -187,8 +188,15 @@ internal class DefaultTenancy : ITenancy
 /// </summary>
 public class SeparateDatabaseTenancy : ITenancy
 {
+    // Written only by AddTenant, while the store is configured
     private readonly Dictionary<string, ConnectionFactory> _factories = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, PolecatDatabase> _databases = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _registeredTenantIds = new(StringComparer.OrdinalIgnoreCase);
+
+    // #1218: written after bootstrap, by the first resolution of each tenant, and read on every one after it, from
+    // sessions, read-your-writes, the daemon and the coordinator at once. Copy-on-write, replaced under _databaseLock,
+    // read lock-free. Keyed by the tenant id as AddTenant registered it, so lookups stay case-insensitive.
+    private ImHashMap<string, PolecatDatabase> _databases = ImHashMap<string, PolecatDatabase>.Empty;
+    private readonly object _databaseLock = new();
     private readonly StoreOptions _options;
 
     internal SeparateDatabaseTenancy(StoreOptions options)
@@ -208,6 +216,7 @@ public class SeparateDatabaseTenancy : ITenancy
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
 
         _factories[tenantId] = new ConnectionFactory(connectionString, _options);
+        _registeredTenantIds.TryAdd(tenantId, tenantId);
     }
 
     ConnectionFactory ITenancy.GetConnectionFactory(string tenantId)
@@ -216,28 +225,37 @@ public class SeparateDatabaseTenancy : ITenancy
         throw new UnknownTenantIdException(tenantId);
     }
 
-    PolecatDatabase ITenancy.GetDatabase(string tenantId)
-    {
-        if (_databases.TryGetValue(tenantId, out var database)) return database;
+    /// <remarks>
+    ///     #1218: one <see cref="PolecatDatabase" /> per tenant for the life of the store, however many callers ask
+    ///     for a tenant first at the same time. The database is built when the tenant is first asked for, not in
+    ///     <see cref="AddTenant" />, because it takes settings such as <c>AutoCreateSchemaObjects</c> from the
+    ///     options when it is built, and those may be set after <c>MultiTenantedDatabases()</c>. The first build is
+    ///     under a lock with a re-check, so there is never a second instance to throw away: the daemon advances the
+    ///     <c>Tracker</c> of the same instance read-your-writes waits on.
+    /// </remarks>
+    PolecatDatabase ITenancy.GetDatabase(string tenantId) => databaseFor(tenantId);
 
-        if (!_factories.TryGetValue(tenantId, out var factory))
+    private PolecatDatabase databaseFor(string tenantId)
+    {
+        // The id as registered, so "Tenant1" and "tenant1" are one key, as they are in _factories
+        if (!_registeredTenantIds.TryGetValue(tenantId, out var registered))
             throw new UnknownTenantIdException(tenantId);
 
-        database = new PolecatDatabase(_options, factory.ConnectionString, $"Polecat_{tenantId}");
-        _databases[tenantId] = database;
-        return database;
-    }
+        if (Volatile.Read(ref _databases).TryFind(registered, out var database)) return database;
 
-    IReadOnlyList<PolecatDatabase> ITenancy.AllDatabases()
-    {
-        // Ensure all databases are materialized
-        foreach (var tenantId in _factories.Keys)
+        lock (_databaseLock)
         {
-            ((ITenancy)this).GetDatabase(tenantId);
-        }
+            if (_databases.TryFind(registered, out database)) return database;
 
-        return _databases.Values.ToList();
+            database = new PolecatDatabase(_options, _factories[registered].ConnectionString, $"Polecat_{registered}");
+            Volatile.Write(ref _databases, _databases.AddOrUpdate(registered, database));
+            return database;
+        }
     }
+
+    IReadOnlyList<PolecatDatabase> ITenancy.AllDatabases() =>
+        // In registration order, one per tenant, the same instances GetDatabase() hands out
+        _registeredTenantIds.Values.Select(databaseFor).ToList();
 
     Task<IReadOnlyList<PolecatDatabase>> ITenancy.BuildDatabasesAsync(CancellationToken token) =>
         Task.FromResult(((ITenancy)this).AllDatabases());

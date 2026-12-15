@@ -87,6 +87,11 @@ public static class TestApp
         app.MapGet("/api/aggregates-noetag/{id:guid}", (Guid id, IQuerySession session) =>
             new StreamAggregate<StreamingQuestParty>(session, id) { EmitETag = false });
 
+        // #1228: an aggregate with no parameterless constructor, served through an IDocumentSession, the
+        // signature Marten's StreamAggregate<T> takes. Neither compiled while StreamAggregate<T> required new().
+        app.MapGet("/api/positional-aggregates/{id:guid}", (Guid id, IDocumentSession session) =>
+            new StreamAggregate<StreamingPositionalParty>(session, id));
+
         // StreamPagedByCursor endpoint — one keyset page + continuation cursor
         app.MapGet("/api/issues/paged-cursor/{pageSize:int}",
             (int pageSize, string? cursor, IQuerySession session) =>
@@ -161,6 +166,16 @@ public partial class StreamingQuestParty
         new() { Name = e.Name, MemberCount = 0 };
 
     public void Apply(StreamingMembersJoined e) => MemberCount += e.Members.Length;
+}
+
+// #1228: a positional record aggregate. It has no parameterless constructor, so StreamAggregate<T>'s old
+// `new()` constraint refused it; FetchLatest<T> only ever needed `class`.
+public partial record StreamingPositionalParty(Guid Id, string Name, int MemberCount)
+{
+    public static StreamingPositionalParty Create(IEvent<StreamingQuestStarted> e) => new(e.StreamId, e.Data.Name, 0);
+
+    public StreamingPositionalParty Apply(StreamingMembersJoined e) =>
+        this with { MemberCount = MemberCount + e.Members.Length };
 }
 
 // #438 / marten#5120: a numerically revisioned document. IRevisioned puts the mapping on

@@ -153,8 +153,15 @@ internal class PolecatHighWaterDetector : IHighWaterDetector
 
     internal LateEventRecovery? LateEvents => _lateEvents;
 
-    private Task probeLateEventsAsync(CancellationToken token)
-        => _lateEvents?.ProbeIfDueAsync(token) ?? Task.CompletedTask;
+    // #1226: the probe (when late event detection is on) and the retention purge (marten#6312, either way) both
+    // cost a flag check or a clock read between their turns
+    private async Task probeLateEventsAsync(CancellationToken token)
+    {
+        if (_lateEvents == null) return;
+
+        await _lateEvents.ProbeIfDueAsync(token).ConfigureAwait(false);
+        await _lateEvents.PurgeIfDueAsync(token).ConfigureAwait(false);
+    }
 
     // #791: when THIS detector first saw the store-global mark held at its current position by a gap.
     // The stale-gap skip in DetectInSafeZone ages the gap from here. It used to age it from the
@@ -428,7 +435,9 @@ internal class PolecatHighWaterDetector : IHighWaterDetector
     // What a capped skip means for an append that commits after it
     private static string lateEventsNote(EventGraph events) => events.EnableLateEventDetection
         ? "Async projections and subscriptions will miss that append's events if it commits; Polecat records them in pc_high_water_late_events, and async single stream projections rebuild their streams"
-        : "If that append commits, its events will NOT be read by any async projection or subscription";
+        : events.EnableHighWaterSkipTracking
+            ? "If that append commits, its events will NOT be read by any async projection or subscription. The skip is recorded in pc_high_water_skips; turn on Projections.EnableLateEventDetection to have late events found and repaired"
+            : "If that append commits, its events will NOT be read by any async projection or subscription";
 
     /// <summary>
     ///     The highest committed seq_id in the range, whatever is in flight inside it. This is what makes it
@@ -596,7 +605,7 @@ internal class PolecatHighWaterDetector : IHighWaterDetector
     {
         // #1054: the mark that carries a skip records it in the same transaction, before any shard can be told
         // about the new mark
-        if (skip != null && _events.EnableLateEventDetection)
+        if (skip != null && _events.EnableHighWaterSkipTracking)
         {
             await markWithSkipAsync(ShardState.HighWaterMark, HighWaterSkipsTable.GlobalTenant, mark, null, skip, token)
                 .ConfigureAwait(false);
@@ -807,7 +816,7 @@ internal class PolecatHighWaterDetector : IHighWaterDetector
         {
             _pendingTenantSkips.TryRemove(new KeyValuePair<string, PendingSkip>(tenantId, skip));
 
-            if (_events.EnableLateEventDetection && skip.Ordinal != null)
+            if (_events.EnableHighWaterSkipTracking && skip.Ordinal != null)
             {
                 await markWithSkipAsync(PerTenantHighWaterName(tenantId), tenantId, sequence, timestamp, skip, token)
                     .ConfigureAwait(false);
@@ -1208,7 +1217,7 @@ internal class PolecatHighWaterDetector : IHighWaterDetector
     /// </summary>
     private static string recordManualSkipSql(EventGraph events, string? tenantId)
     {
-        if (!events.EnableLateEventDetection) return "";
+        if (!events.EnableHighWaterSkipTracking) return "";
 
         var ordinal = tenantId == null
             ? ""
@@ -1269,7 +1278,7 @@ internal class PolecatHighWaterDetector : IHighWaterDetector
             """;
         cmd.Parameters.AddKey("@name", markName(tenantId), events.UnicodeKeys);
         if (tenantId != null) cmd.Parameters.AddKey("@tenant", tenantId, events.UnicodeKeys);
-        if (events.EnableLateEventDetection)
+        if (events.EnableHighWaterSkipTracking)
         {
             cmd.Parameters.AddKey("@skip_tenant", tenantId ?? HighWaterSkipsTable.GlobalTenant, events.UnicodeKeys);
         }

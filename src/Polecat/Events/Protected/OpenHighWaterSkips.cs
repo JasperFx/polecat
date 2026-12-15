@@ -36,8 +36,9 @@ internal sealed record OpenHighWaterSkip(long Starting, long Ending, string Tena
 ///         The rule is recovery's own: a skip is open while <c>closed_at</c> is null, and an event is at risk when
 ///         its <c>seq_id</c> is inside one of the skip's recorded gaps, for the same tenant match recovery uses. An
 ///         event outside the gaps had already committed when the range was skipped, so the shards read it. Nothing
-///         is checked without <see cref="EventStoreOptions.EnableLateEventDetection" />: the tables do not exist then,
-///         and nothing would ever close a skip.
+///         is checked without <see cref="Projections.PolecatProjectionOptions.EnableLateEventDetection" /> (#1226,
+///         marten#6309, off by default) and <see cref="EventStoreOptions.EnableHighWaterSkipTracking" />: nothing
+///         ever closes a skip then and no recovery looks for the late event, so refusing could not help.
 ///     </para>
 /// </remarks>
 internal static class OpenHighWaterSkips

@@ -22,7 +22,15 @@ namespace Polecat.AspNetCore;
 /// </para>
 /// </summary>
 /// <typeparam name="T">The aggregate type.</typeparam>
-public sealed class StreamAggregate<T> : IResult, IEndpointMetadataProvider where T : class, new()
+/// <remarks>
+/// The constraint is <c>where T : class</c>, as on Marten's <c>StreamAggregate&lt;T&gt;</c> and on
+/// <c>FetchLatest&lt;T&gt;</c> itself, so an aggregate built by a static <c>Create</c> method or a
+/// positional record works too (polecat#1228). The session parameter is <see cref="IQuerySession"/>,
+/// which Marten narrows to <c>IDocumentSession</c>: an <see cref="IDocumentSession"/> converts to it, so
+/// code written against Marten's signature compiles unchanged, and a read-only endpoint can still pass
+/// a query session.
+/// </remarks>
+public sealed class StreamAggregate<T> : IResult, IEndpointMetadataProvider where T : class
 {
     private readonly IQuerySession _session;
     private readonly Guid _guidId;
@@ -108,8 +116,8 @@ public sealed class StreamAggregate<T> : IResult, IEndpointMetadataProvider wher
         }
 
         var aggregate = _useGuid
-            ? await _session.Events.FetchLatest<T>(_guidId)
-            : await _session.Events.FetchLatest<T>(_stringId!);
+            ? await _session.Events.FetchLatest<T>(_guidId, httpContext.RequestAborted)
+            : await _session.Events.FetchLatest<T>(_stringId!, httpContext.RequestAborted);
 
         if (aggregate is null)
         {
