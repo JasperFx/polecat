@@ -39,6 +39,7 @@ var order = await session.Events.AggregateStreamAsync<OrderSummary>(streamId);
 | :--- | :--- | :--- |
 | [Single Stream](/events/projections/single-stream-projections) | One aggregate per stream | Order, Invoice, Account |
 | [Multi Stream](/events/projections/multi-stream-projections) | Aggregate across multiple streams | Dashboard, Report |
+| [Single Tag](/events/projections/single-tag-projections) | One document per value of a DCB tag, across streams | Room, Seat, Course |
 | [Event Projection](/events/projections/event-projections) | Per-event document creation | Audit log, Search index |
 | [Flat Table](/events/projections/flat) | Direct SQL table writes | Reporting, Analytics |
 | [Composite](/events/projections/composite) | Multi-stage orchestration | Complex pipelines |

@@ -682,13 +682,14 @@ A few things to know:
 
 ### One Document per Tag Value with `SingleTagProjection` <Badge type="tip" text="6.2" /> {#single-tag-projection}
 
-When a projection's only grouping is a tag, `SingleTagProjection` says so in one line. It is a `MultiStreamProjection`
-whose constructor declares `IdentityFromTag<TTag>()` for you, so everything above applies: the tag type has to be
-registered, an event tagged with several values folds into each of their documents, an event with no tag of that type
-reaches no document, and the async daemon can park, replay and rebuild one document by its tag. It is the same shape as
-Marten's (Marten 10.2), on the shared `ISingleTagProjection` contract from JasperFx.
-
-Key the document by the value the tag wraps with `SingleTagProjection<TDoc, TTag, TId>`:
+When a projection's only grouping is a tag, `SingleTagProjection<TDoc, TTag, TId>` (keyed by the value the tag wraps) or
+`SingleTagProjection<TDoc, TTag>` (keyed by the tag itself) says so in one line. It is a `MultiStreamProjection` whose
+constructor declares `IdentityFromTag<TTag>()` for you, so everything above applies: the tag type has to be registered,
+an event tagged with several values folds into each of their documents, an event with no tag of that type reaches no
+document, and the async daemon can park, replay and rebuild one document by its tag. It is the form for a tag whose events
+are spread over many streams, such as a room number; a tag whose value is a stream's identity is better served by a
+[stream-identity tag](#stream-identity-tags) and a single-stream projection. It is the same shape as Marten's
+(Marten 10.2), on the shared `ISingleTagProjection` contract from JasperFx.
 
 <!-- snippet: sample_polecat_single_tag_projection -->
 <a id='snippet-sample_polecat_single_tag_projection'></a>
@@ -724,111 +725,10 @@ public partial class RoomProjection : SingleTagProjection<Room, RoomNumber, int>
 <sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/single_tag_projections.cs#L11-L41' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_single_tag_projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-<!-- snippet: sample_polecat_registering_a_single_tag_projection -->
-<a id='snippet-sample_polecat_registering_a_single_tag_projection'></a>
-```cs
-opts.Events.RegisterTagType<RoomNumber>("room");
-opts.Projections.Add<RoomProjection>(ProjectionLifecycle.Inline);
-```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/single_tag_projections.cs#L155-L160' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_registering_a_single_tag_projection' title='Start of snippet'>anchor</a></sup>
-<!-- endSnippet -->
-
-Or by the tag itself with `SingleTagProjection<TDoc, TTag>`, when the tag is a valid
-[strong-typed identifier](/documents/identity) for a document:
-
-<!-- snippet: sample_polecat_single_tag_projection_keyed_by_the_tag -->
-<a id='snippet-sample_polecat_single_tag_projection_keyed_by_the_tag'></a>
-```cs
-// A tag that is a strong-typed identifier can be the document's identity itself
-public record struct SuiteNumber(int Value);
-
-public class SuiteCard
-{
-    public SuiteNumber Id { get; set; }
-    public int Nights { get; set; }
-}
-
-public partial class SuiteCardProjection : SingleTagProjection<SuiteCard, SuiteNumber>
-{
-    public SuiteCard Create(RoomBooked e) => new() { Nights = e.Nights };
-
-    public void Apply(RoomBooked e, SuiteCard card) => card.Nights += e.Nights;
-}
-```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/single_tag_projections.cs#L43-L61' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_single_tag_projection_keyed_by_the_tag' title='Start of snippet'>anchor</a></sup>
-<!-- endSnippet -->
-
-The document's identity has to be the tag type or the value it wraps. Anything else is refused with an
-`InvalidProjectionException` when the projection is built.
-
-#### `[AggregateByTag]` documents
-
-A self-aggregating document can carry the grouping itself, with no projection class at all. Mark it
-`[AggregateByTag(typeof(TTag))]` and register it with `Snapshot<T>()`, inline or async, or inside a composite with
-`composite.Snapshot<T>()`:
-
-<!-- snippet: sample_polecat_aggregate_by_tag_document -->
-<a id='snippet-sample_polecat_aggregate_by_tag_document'></a>
-```cs
-// No projection class at all: the document says which tag groups its events
-[AggregateByTag(typeof(RoomNumber))]
-public class Housekeeping
-{
-    // Polecat needs an identity member: the value the tag wraps, or the tag itself
-    public int Id { get; set; }
-    public int Cleanings { get; set; }
-
-    public static Housekeeping Create(RoomBooked e) => new();
-
-    public void Apply(RoomCleaned e) => Cleanings++;
-}
-```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/single_tag_projections.cs#L63-L78' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_aggregate_by_tag_document' title='Start of snippet'>anchor</a></sup>
-<!-- endSnippet -->
-
-<!-- snippet: sample_polecat_registering_an_aggregate_by_tag_document -->
-<a id='snippet-sample_polecat_registering_an_aggregate_by_tag_document'></a>
-```cs
-opts.Events.RegisterTagType<RoomNumber>("room");
-opts.Projections.Snapshot<Housekeeping>(SnapshotLifecycle.Inline);
-```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/single_tag_projections.cs#L201-L206' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_registering_an_aggregate_by_tag_document' title='Start of snippet'>anchor</a></sup>
-<!-- endSnippet -->
-
-Polecat builds the closed `SingleTagProjection` over the document's identity member. Every Polecat document needs one,
-so an `[AggregateByTag]` document without an `Id` is refused when it is registered.
-
-A composite reads the stored tags back whenever any of its members groups by tag (an `IdentityFromTag()` projection, a
-`SingleTagProjection` or an `[AggregateByTag]` snapshot), so those work as composite members too.
-
-#### Rebuilding one tag value's document
-
-`Advanced.RebuildSingleTagAsync<T>()` folds one tag value's document again from nothing, over every event in the tenant
-that carries the tag value, and commits it. It is the tag-keyed sibling of `RebuildSingleStreamAsync<T>()`. Pass the tag
-or the value it wraps, and a tenant id when the store is multi-tenanted:
-
-<!-- snippet: sample_polecat_rebuilding_one_tag_value -->
-<a id='snippet-sample_polecat_rebuilding_one_tag_value'></a>
-```cs
-// The tag, or the int it wraps
-await theStore.Advanced.RebuildSingleTagAsync<Room>(new RoomNumber(101));
-```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/single_tag_projections.cs#L278-L283' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_rebuilding_one_tag_value' title='Start of snippet'>anchor</a></sup>
-<!-- endSnippet -->
-
-It takes the same three paths as the single-stream rebuild for an async projection:
-
-- When a daemon in this process runs the projection's shard, the rebuild goes through it and is bound to the shard's next
-  batch, which reads the tag value's events back from the tag tables.
-- When the shard is live on another node, it's refused with `IdentityRebuildRefusedException`.
-- Otherwise it is folded and stored right here. For an async projection that fold only reads events up to the shard's
-  committed position, so the daemon does not apply the later ones twice when it runs again. An inline projection is
-  folded over every committed event.
-
-A tag value whose events fold to nothing, or to a delete, leaves no document. A document type no single-tag projection
-produces is an `ArgumentException`, and a value that is neither the tag, the value it wraps nor the document's identity is
-an `ArgumentOutOfRangeException`. `IEventStore.RebuildSingleTagAsync(Type, object, string?, CancellationToken)` is the
-store-agnostic entry point, and `IEventStore.SupportsSingleTagRebuild` is `true` on Polecat.
+A self-aggregating document marked `[AggregateByTag(typeof(TTag))]` and registered with `Snapshot<T>()` is the same
+projection with no projection class, and `Advanced.RebuildSingleTagAsync<T>(tagValue)` rebuilds one tag value's document.
+Registration, the inline and async lifecycles, `[AggregateByTag]` documents, composites, rebuilding one tag value and the
+limits are all in [Single Tag Projections](/events/projections/single-tag-projections).
 
 ### Identity-less Boundary Aggregates
 

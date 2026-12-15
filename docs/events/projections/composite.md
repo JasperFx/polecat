@@ -261,6 +261,9 @@ Two limits:
 - Composite projections can only run asynchronously.
 - In `pc_event_progression`, you will see rows for both the parent composite and every constituent projection — they should never disagree.
 - You can use as many stages as you wish, but two or three is usually enough.
+- Members grouped by a DCB tag (`IdentityFromTag()` projections, [single tag projections](/events/projections/single-tag-projections)
+  and `[AggregateByTag]` snapshots) receive their events from Polecat 6.2 on, when the composite started reading the
+  stored tags back. Before that they silently got none.
 - If you rebuild a composite projection, you have to rebuild every constituent projection, unless it
   [keeps its unchanged members](#keeping-members-that-didn-t-change) and you've just bumped it.
 - The constituent projections take the composite's `Version`, whatever they set themselves. Set `composite.Version`
