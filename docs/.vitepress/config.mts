@@ -133,6 +133,7 @@ const config: UserConfig<DefaultTheme.Config> = {
               text: 'Projections Overview', link: '/events/projections/', collapsed: true, items: [
                 { text: 'Single Stream Projections', link: '/events/projections/single-stream-projections' },
                 { text: 'Multi Stream Projections', link: '/events/projections/multi-stream-projections' },
+                { text: 'Single Tag Projections', link: '/events/projections/single-tag-projections' },
                 { text: 'Event Projections', link: '/events/projections/event-projections' },
                 { text: 'Vector Projections', link: '/events/projections/vector-projections' },
                 { text: 'Live Aggregations', link: '/events/projections/live-aggregates' },

@@ -66,6 +66,12 @@ Identity<OrderCreated>(e => e.CustomerId);
 Identity<OrderCreated>(e => e.CustomerKey);
 ```
 
+If your events carry [DCB tags](/events/dcb), group them by a tag type with `IdentityFromTag<TTag>()` instead. Polecat can
+find one document's events through the tag table, so the async daemon can park, replay and rebuild one document at a
+time. See [A Projected Document per Tag Value](/events/dcb#projecting-by-tag). When the tag is the projection's only
+grouping, [`SingleTagProjection`](/events/projections/single-tag-projections) <Badge type="tip" text="6.2" /> declares
+`IdentityFromTag<TTag>()` for you, and an `[AggregateByTag]` document does without a projection class at all.
+
 ## A Single Global Document {#a-single-global-document}
 
 A sales report, a dashboard total, or any other read model that exists exactly once is a `MultiStreamProjection` whose
