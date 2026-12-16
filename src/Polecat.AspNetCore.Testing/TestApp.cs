@@ -21,7 +21,10 @@ namespace Polecat.AspNetCore.Testing;
 /// </remarks>
 public static class TestApp
 {
-    public static WebApplicationBuilder CreateBuilder()
+    /// <param name="configure">
+    ///     Further store configuration applied after the defaults below, e.g. a serializer casing (#1236).
+    /// </param>
+    public static WebApplicationBuilder CreateBuilder(Action<StoreOptions>? configure = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -46,6 +49,8 @@ public static class TestApp
             opts.Events.StreamIdentity = StreamIdentity.AsGuid;
             opts.Events.EnableCorrelationId = true;
             opts.Events.EnableCausationId = true;
+
+            configure?.Invoke(opts);
         });
 
         return builder;

@@ -1,6 +1,5 @@
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
-using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 
 namespace Polecat.AspNetCore;
@@ -47,7 +46,7 @@ public static class EventStreamExtensions
             return;
         }
 
-        await WriteJson(StreamStateResponse.From(state), context, contentType, onFoundStatus)
+        await writeJson(session, StreamStateResponse.From(state), context, contentType, onFoundStatus)
             .ConfigureAwait(false);
     }
 
@@ -95,24 +94,23 @@ public static class EventStreamExtensions
             return;
         }
 
-        await WriteJson(EventResponse.From(events), context, contentType,
+        await writeJson(session, EventResponse.From(events), context, contentType,
             events.Count == 0 ? onEmptyStatus : onFoundStatus).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Serialize <paramref name="value"/> and write it to the response with <c>Content-Length</c> set.
+    /// Serialize <paramref name="value"/> with the store's serializer (#1236: the same casing as the stored
+    /// JSON, as Marten's equivalents do) and write it to the response with <c>Content-Length</c> set.
     /// Buffers through an <see cref="ArrayBufferWriter{T}"/> so the JSON never round-trips through a
     /// .NET string on its way to the socket.
     /// </summary>
     [RequiresDynamicCode("Serializes the response DTO with System.Text.Json, which uses runtime codegen for the event Data payload.")]
     [RequiresUnreferencedCode("Reflects over the response DTO and the event Data payload via System.Text.Json.")]
-    private static async Task WriteJson<T>(T value, HttpContext context, string contentType, int statusCode)
+    private static async Task writeJson(IQuerySession session, object value, HttpContext context, string contentType,
+        int statusCode)
     {
         var buffer = new ArrayBufferWriter<byte>();
-        await using (var writer = new Utf8JsonWriter(buffer))
-        {
-            JsonSerializer.Serialize(writer, value);
-        }
+        StoreJson.Write(session.Serializer, value, buffer);
 
         context.Response.StatusCode = statusCode;
         context.Response.ContentType = contentType;
