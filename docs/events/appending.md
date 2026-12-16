@@ -42,6 +42,27 @@ session.Events.Append(streamId,
 await session.SaveChangesAsync();
 ```
 
+### Appending to a stream that doesn't exist yet
+
+A plain `Append` to a stream that doesn't exist yet starts it. Polecat has no counterpart to Marten's
+`UseMandatoryStreamTypeDeclaration`, so this is never refused. `AppendOptimistic` and `AppendExclusive` are the
+exception: they read the stream's current version first and throw `NonExistentStreamException` when there isn't
+one.
+
+`Append` returns the stream's `StreamAction`. Set its `AggregateType` and the new `pc_streams` row records that
+type, the same value `StartStream<T>` writes, so `FetchStreamStateAsync` reports it. On a stream that already
+exists the append goes ahead as usual and the stored type stays as it was:
+
+```cs
+var action = session.Events.Append(cartId, new ItemAdded("apple"));
+action.AggregateType = typeof(ShoppingCart);
+
+// Starts the stream with type ShoppingCart if it is new, appends to it otherwise
+await session.SaveChangesAsync();
+```
+
+Wolverine's store-agnostic `Storage.AppendEvents<T>(id, events)` side effect works this way.
+
 ## Optimistic Concurrency
 
 Append with an expected version to detect concurrent modifications:
