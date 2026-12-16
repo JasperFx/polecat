@@ -1,6 +1,6 @@
+using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
-using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
@@ -85,8 +85,8 @@ public sealed class StreamAggregate<T> : IResult, IEndpointMetadataProvider wher
         Justification = "IResult.ExecuteAsync is not RUC-annotated; the contract lives on this override.")]
     [UnconditionalSuppressMessage("AOT", "IL3051",
         Justification = "IResult.ExecuteAsync is not RDC-annotated; the contract lives on this override.")]
-    [RequiresDynamicCode("StreamAggregate<T>.ExecuteAsync calls JsonSerializer.SerializeToUtf8Bytes(T) on the live-projected aggregate, which uses STJ runtime codegen. AOT consumers must supply a JsonSerializerContext for T or switch to a source-generator-backed serializer.")]
-    [RequiresUnreferencedCode("StreamAggregate<T>.ExecuteAsync reflects over T's properties via STJ. AOT consumers must preserve T's serialized members through DynamicallyAccessedMembers or source generation. The underlying FetchLatest<T> call also goes through the source-generated projection dispatcher — see the partial-class requirement on aggregate document types.")]
+    [RequiresDynamicCode("StreamAggregate<T>.ExecuteAsync serializes the live-projected aggregate with the store's ISerializer, which uses STJ runtime codegen by default. AOT consumers must configure the store with a source-generator-backed serializer for T.")]
+    [RequiresUnreferencedCode("StreamAggregate<T>.ExecuteAsync reflects over T's properties through the store's ISerializer (STJ by default). AOT consumers must preserve T's serialized members through DynamicallyAccessedMembers or source generation. The underlying FetchLatest<T> call also goes through the source-generated projection dispatcher — see the partial-class requirement on aggregate document types.")]
     public async Task ExecuteAsync(HttpContext httpContext)
     {
         ArgumentNullException.ThrowIfNull(httpContext);
@@ -132,8 +132,11 @@ public sealed class StreamAggregate<T> : IResult, IEndpointMetadataProvider wher
 
         httpContext.Response.StatusCode = OnFoundStatus;
         httpContext.Response.ContentType = ContentType;
-        await JsonSerializer.SerializeAsync(httpContext.Response.BodyWriter, aggregate,
-            cancellationToken: httpContext.RequestAborted);
+        // #1236: the store's serializer, not JsonSerializer's defaults, so the aggregate has the casing
+        // (and enum storage, converters) of the stored JSON StreamOne<T> sends for the same document.
+        var writer = httpContext.Response.BodyWriter;
+        StoreJson.Write(_session.Serializer, aggregate, writer);
+        await writer.FlushAsync(httpContext.RequestAborted);
     }
 
     /// <summary>

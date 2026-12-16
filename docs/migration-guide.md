@@ -297,10 +297,13 @@ working: the defaults decode or encode through the `string` members you already 
 only to avoid the string allocation. The built-in `Serializer` overrides all three and hands the bytes to
 System.Text.Json directly.
 
-`StreamOne`, `StreamMany` and `StreamAggregate` in `Polecat.AspNetCore` now write to
-`Response.BodyWriter` through the `IBufferWriter<byte>` overload. The response body is the same JSON; a
-custom serializer that formats differently on its two paths would show the difference there, so keep the
-string and byte forms equivalent.
+`StreamMany` and `StreamAggregate` in `Polecat.AspNetCore` write to `Response.BodyWriter` through the
+`IBufferWriter<byte>` overload of the store's serializer; `StreamOne` sends the stored JSON. A custom
+serializer that formats differently on its two paths would show the difference there, so keep the string
+and byte forms equivalent. Until [#1236](https://github.com/JasperFx/polecat/issues/1236), `StreamMany`,
+`StreamAggregate`, `StreamEventState` and `StreamEvents` serialized with `System.Text.Json`'s defaults
+and wrote PascalCase. They now follow the store's casing, camelCase by default (see
+[JSON casing](./documents/aspnetcore.md#json-casing)).
 
 `StreamMany` no longer materializes a list first. It reads through the new
 [`ToAsyncEnumerable()`](./documents/querying/linq/#streaming-results), which hands a query's rows out as

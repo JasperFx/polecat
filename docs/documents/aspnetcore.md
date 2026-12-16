@@ -27,6 +27,35 @@ that dispatch any `IResult` return value), Polecat.AspNetCore ships three typed 
 Each type implements both `IResult` (so ASP.NET dispatches it via `ExecuteAsync`) and
 `IEndpointMetadataProvider` (so OpenAPI generators see the right response shape).
 
+### JSON casing
+
+Every `Stream*` result, including `StreamEventState` and `StreamEvents` below, writes its JSON with the
+**store's serializer** (`StoreOptions.Serializer`, set with `ConfigureSerialization`), so a client sees
+the same property names whichever result an endpoint returns. `StreamOne<T>`, `StreamPaged<T>` and
+`StreamPagedByCursor<T>` send the stored JSON, which the store's serializer wrote. `StreamMany<T>`,
+`StreamAggregate<T>`, `StreamEventState` and `StreamEvents` serialize their values with that same
+serializer. The default is camelCase; configure another casing on the store and all of them follow it:
+
+```csharp
+builder.Services.AddPolecat(opts =>
+{
+    opts.ConnectionString = connectionString;
+
+    // Every Stream* result now writes snake_case: "is_open", "member_count", ...
+    opts.ConfigureSerialization(casing: Casing.SnakeCase);
+});
+```
+
+The results do not use ASP.NET Core's or Wolverine's JSON options. A response body is the stored
+document's JSON, so its shape follows the store's settings, as it does in Marten.AspNetCore.
+
+::: warning
+Before [#1236](https://github.com/JasperFx/polecat/issues/1236), `StreamMany<T>`, `StreamAggregate<T>`,
+`StreamEventState` and `StreamEvents` serialized with `System.Text.Json`'s defaults and wrote PascalCase
+whatever the store was configured with. They now write the store's casing (camelCase by default). A
+client that read their PascalCase property names case-sensitively must use the store's casing instead.
+:::
+
 ### StreamOne — single document with 404 on miss
 
 ```csharp
@@ -169,7 +198,9 @@ is not supported. Path: $.AggregateType.
 So the bodies are `StreamStateResponse` and `EventResponse`: the aggregate type reduces to its simple
 name, and `IEvent`'s assembly-qualified `DotNetTypeName` is deliberately kept off the wire — use
 `EventTypeName`, Polecat's stable event type alias, as the client-side discriminator. The property names
-match Marten's equivalents, so a client can move between the two stores unchanged.
+match Marten's equivalents, so a client can move between the two stores unchanged. Both DTOs, and the
+event `Data` inside them, are written with the store's serializer, so they follow the store's casing
+(`eventTypeName` by default; see [JSON casing](#json-casing)).
 
 ### Empty streams are ambiguous
 
@@ -252,7 +283,8 @@ app.MapPost("/issues",
 `StreamOne<T>` and `StreamPaged<T>` stream the raw persisted document JSON straight through
 (no deserialize/reserialize). `StreamMany<T>` reads its rows through the regular query path one at a
 time, and `StreamAggregate<T>` builds its aggregate through the projection path; both serialize through
-`System.Text.Json`. All of them eliminate
+the store's serializer, so their JSON has the same casing as the stored JSON (see
+[JSON casing](#json-casing)). All of them eliminate
 the endpoint boilerplate (null-check, status code, content type, OpenAPI metadata).
 
 `StreamMany<T>`, `StreamPaged<T>` and `StreamPagedByCursor<T>` honor a `Select()`: a page is what the
