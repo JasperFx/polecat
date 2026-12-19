@@ -2,6 +2,11 @@
 
 Polecat provides patterns for writing integration tests against a real SQL Server database.
 
+::: tip
+For a tutorial that tests one application with Wolverine, Alba and Bobcat together, with the Polecat
+equivalent of each data and projection helper, see [Testing a Critter Stack Application](https://jasperfx.net/tutorials/testing/data-and-projections) on jasperfx.net.
+:::
+
 ## Test Infrastructure
 
 ### Docker Compose
