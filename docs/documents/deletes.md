@@ -63,7 +63,10 @@ opts.Policies.AllDocumentsSoftDeleted();
 When soft deletes are enabled:
 
 - `Delete()` sets `is_deleted = 1` and `deleted_at = SYSDATETIMEOFFSET()` in the database
-- If the document implements `ISoftDeleted`, the in-memory properties are also updated
+- If the document implements `ISoftDeleted`, the in-memory properties are also updated, unless the document is
+  already marked as deleted <Badge type="tip" text="6.3" />, in which case `DeletedAt` keeps its first value, just
+  like the database row
+- Deleting a document that is already soft deleted is a no-op: `deleted_at` keeps the time of the first deletion
 - All queries automatically filter out soft-deleted documents
 - `HardDelete()` still performs a permanent removal
 

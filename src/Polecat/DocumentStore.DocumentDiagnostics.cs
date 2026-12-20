@@ -535,9 +535,10 @@ public partial class DocumentStore : IDocumentStoreDiagnostics
     {
         // `data` is the native json type and SqlClient 7.1 hands it back as text through GetString,
         // so it is selected as-is rather than forced through cast(... as nvarchar(max)).
+        // #1239: a DateOnly id renders as DocumentIdentity.FormatId's yyyy-MM-dd, whatever the session's language
         var columns = new List<string>
         {
-            "cast(id as nvarchar(max))",
+            mapping.InnerIdType == typeof(DateOnly) ? "convert(nvarchar(10), id, 23)" : "cast(id as nvarchar(max))",
             "data",
             "version",
             "last_modified"
@@ -622,6 +623,14 @@ public partial class DocumentStore : IDocumentStoreDiagnostics
         {
             if (!long.TryParse(id, out var l)) { bind = null; return false; }
             bind = p => p.Add("@id", SqlDbType.BigInt).Value = l;
+            return true;
+        }
+
+        // #1239: the id's canonical text, yyyy-MM-dd
+        if (type == typeof(DateOnly))
+        {
+            if (!JasperFx.DocumentIdentity.TryParseId(id, typeof(DateOnly), out var day)) { bind = null; return false; }
+            bind = p => p.Add("@id", SqlDbType.Date).Value = day;
             return true;
         }
 

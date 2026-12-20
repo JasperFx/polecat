@@ -261,6 +261,30 @@ public class soft_delete_operations : IntegrationContext
         deletedAt.Value.ToUniversalTime().ShouldBe(planted.ToUniversalTime());
     }
 
+    /// <summary>
+    ///     marten#6313. The database keeps the first <c>deleted_at</c> on a repeated soft delete, so the in-memory
+    ///     <see cref="ISoftDeleted.DeletedAt" /> must not move either, or the object disagrees with its row.
+    /// </summary>
+    [Fact]
+    public async Task repeated_delete_does_not_move_ISoftDeleted_DeletedAt_on_in_memory_document()
+    {
+        var doc = new SoftDeletedWithInterface { Id = Guid.NewGuid(), Name = "restamp-in-memory" };
+        theSession.Store(doc);
+        await theSession.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        theSession.Delete(doc);
+        await theSession.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        var first = new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        doc.DeletedAt = first;
+
+        theSession.Delete(doc);
+        await theSession.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        doc.Deleted.ShouldBeTrue();
+        doc.DeletedAt.ShouldBe(first);
+    }
+
     [Fact]
     public async Task delete_where_does_not_restamp_deleted_at_on_already_deleted_rows()
     {

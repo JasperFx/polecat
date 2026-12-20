@@ -71,7 +71,9 @@ public partial class PolecatDatabase
                 while (await reader.ReadAsync(ct).ConfigureAwait(false))
                 {
                     values.Add(new TagValueSummary(
-                        TagValueStringifier.Stringify(reader.GetValue(0)),
+                        // #1239: a date column reads back as a DateTime, so it goes through the tag's own type
+                        TagValueCodec.Format(Polecat.Events.Dcb.TagValueSql.FromDatabase(reader.GetValue(0),
+                            registration.SimpleType)),
                         reader.GetInt64(1),
                         reader.GetInt64(2),
                         reader.GetInt64(3)));
@@ -94,7 +96,6 @@ public partial class PolecatDatabase
     {
         var simple = registration.SimpleType;
         var isString = simple == typeof(string);
-        var isGuid = simple == typeof(Guid);
 
         var conditions = new List<string> { "e.is_archived = 0" };
 
@@ -116,7 +117,10 @@ public partial class PolecatDatabase
             else
             {
                 // In the column's own type and order. An After that does not convert is a position nothing follows.
-                conditions.Add($"t.value > TRY_CONVERT({EventTagTableType(registration)}, @after)");
+                // #1239: a date After is the yyyy-MM-dd this listing returned, which style 23 reads under any DATEFORMAT
+                conditions.Add(simple == typeof(DateOnly)
+                    ? "t.value > TRY_CONVERT(date, @after, 23)"
+                    : $"t.value > TRY_CONVERT({EventTagTableType(registration)}, @after)");
                 cmd.Parameters.Add(new SqlParameter("@after", SqlDbType.NVarChar, 4000) { Value = query.After });
             }
         }
@@ -125,7 +129,7 @@ public partial class PolecatDatabase
         {
             // The canonical string, upper-cased on both sides and compared under a binary collation: ordinal and
             // case-insensitive, whatever the database's collation says about accents or case.
-            var text = isString ? "t.value" : isGuid ? "CONVERT(nvarchar(36), t.value)" : "CONVERT(nvarchar(40), t.value)";
+            var text = Polecat.Events.Dcb.TagValueSql.ToNVarChar(simple, "t.value");
             conditions.Add($"UPPER({text}) COLLATE Latin1_General_100_BIN2 LIKE @prefix ESCAPE '\\'");
             cmd.Parameters.Add(new SqlParameter("@prefix", SqlDbType.NVarChar, 4000)
             {

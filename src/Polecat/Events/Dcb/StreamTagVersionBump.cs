@@ -105,7 +105,7 @@ internal static class StreamTagVersionBump
     /// <param name="builder">The assignment's command, after its <c>INSERT</c>.</param>
     /// <param name="events">The event store's configuration.</param>
     /// <param name="registration">The assigned tag's type.</param>
-    /// <param name="tagValue">The value in <see cref="TagValueStringifier" />'s form.</param>
+    /// <param name="tagValue">The value in <see cref="TagValueCodec.Format" />'s form.</param>
     /// <param name="tenantId">The session's tenant, which owns the rows.</param>
     /// <param name="where">The assignment's filter over <c>pc_events e</c>.</param>
     /// <param name="conjoined">Limit the matching events to <paramref name="tenantId" />'s, as the assignment is.</param>

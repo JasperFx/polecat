@@ -25,7 +25,7 @@ internal static class ValueTypes
     ///     therefore the inner types a recognized wrapper may wrap.
     /// </summary>
     internal static readonly FrozenSet<Type> SupportedInnerTypes =
-        new[] { typeof(Guid), typeof(string), typeof(int), typeof(long) }.ToFrozenSet();
+        new[] { typeof(Guid), typeof(string), typeof(int), typeof(long), typeof(DateOnly) }.ToFrozenSet();
 
     // Negative results are cached too, and that is the point: ValueTypeInfo.ForType signals "not a
     // wrapper" by throwing, and only caches successes. Every LINQ member resolution over an ordinary

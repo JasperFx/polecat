@@ -376,5 +376,7 @@ internal partial class DocumentTable
         => innerIdType == typeof(Guid) ? "uniqueidentifier"
             : innerIdType == typeof(int) ? "int"
                 : innerIdType == typeof(long) ? "bigint"
-                    : KeyColumns.Text(unicode);
+                    // #1239: a DateOnly id, raw or wrapped
+                    : innerIdType == typeof(DateOnly) ? "date"
+                        : KeyColumns.Text(unicode);
 }

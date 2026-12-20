@@ -93,6 +93,13 @@ internal static class PolecatClosedShapeRegistration
                 new HiloLongIdentification<TDoc>(mapping.IdMember, mapping.DocumentType));
         }
 
+        // #1239: a DateOnly id is always assigned; nothing generates one, and default(DateOnly) is refused
+        if (mapping.IdType == typeof(DateOnly))
+        {
+            return BuildTypedProvider<TDoc, DateOnly>(mapping,
+                new DateOnlyIdentification<TDoc>(mapping.IdMember));
+        }
+
         throw new NotSupportedException(
             $"Unsupported id type {mapping.IdType.FullName} for closed-shape storage.");
     }

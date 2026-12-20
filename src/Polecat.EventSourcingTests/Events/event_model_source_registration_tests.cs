@@ -214,6 +214,58 @@ public class event_model_source_registration_tests
         model.Slices.Count.ShouldBe(2);
     }
 
+    private static void ConfigureSignalBoard(StoreOptions opts)
+    {
+        opts.ConnectionString = ConnectionSource.ConnectionString;
+        opts.DatabaseSchemaName = "event_model_signal_board";
+        opts.UseNativeJsonType = ConnectionSource.SupportsNativeJson;
+    }
+
+    /// <summary>
+    ///     marten#6334 (wolverine#6713). A batch IProjection writes its documents in its own code, so registered bare it
+    ///     names nothing and the store derives no slice for it. Named as a teardown target at registration, the
+    ///     document is among its published types, and the store derives the View slice, handled by the projection.
+    /// </summary>
+    [Fact]
+    public async Task a_batch_projection_naming_its_document_at_registration_derives_a_view_slice()
+    {
+        var token = TestContext.Current.CancellationToken;
+
+        var services = new ServiceCollection();
+        services.AddPolecat(opts =>
+        {
+            ConfigureSignalBoard(opts);
+            opts.Projections.Add(new SignalBoardProjection(), ProjectionLifecycle.Async, "SignalBoard",
+                asyncConfiguration: x => x.DeleteViewTypeOnTeardown<SignalBoard>());
+        });
+
+        await using var provider = services.BuildServiceProvider();
+
+        var slice = (await SlicesFrom(provider, token)).ShouldHaveSingleItem();
+
+        slice.Name.ShouldBe(nameof(SignalBoard));
+        slice.Pattern.ShouldBe(SlicePattern.View);
+        slice.ProjectionTypes.Select(x => x.Name).ShouldBe([nameof(SignalBoardProjection)]);
+        slice.ReadModelTypes.Select(x => x.Name).ShouldBe([nameof(SignalBoard)]);
+    }
+
+    [Fact]
+    public async Task a_batch_projection_that_names_nothing_derives_no_slice()
+    {
+        var token = TestContext.Current.CancellationToken;
+
+        var services = new ServiceCollection();
+        services.AddPolecat(opts =>
+        {
+            ConfigureSignalBoard(opts);
+            opts.Projections.Add(new SignalBoardProjection(), ProjectionLifecycle.Async, "SignalBoard");
+        });
+
+        await using var provider = services.BuildServiceProvider();
+
+        (await SlicesFrom(provider, token)).ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task add_polecat_registers_the_store_derived_source()
     {
@@ -351,5 +403,27 @@ public class event_model_source_registration_tests
             return Task.FromResult<EventModelDescriptor?>(
                 new EventModelDescriptor(ProjectionEventModelSource.DefaultModelName, [slice]));
         }
+    }
+}
+
+public record SignalRaised(string Flag);
+
+public class SignalBoard
+{
+    public Guid Id { get; set; }
+    public string Flag { get; set; } = string.Empty;
+}
+
+/// <summary>A batch projection that writes its documents in its own code (marten#6334, wolverine#6713).</summary>
+public class SignalBoardProjection : Polecat.Projections.IProjection
+{
+    public Task ApplyAsync(IDocumentSession operations, IReadOnlyList<IEvent> events, CancellationToken cancellation)
+    {
+        foreach (var raised in events.Select(x => x.Data).OfType<SignalRaised>())
+        {
+            operations.Store(new SignalBoard { Id = Guid.NewGuid(), Flag = raised.Flag });
+        }
+
+        return Task.CompletedTask;
     }
 }

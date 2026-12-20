@@ -114,7 +114,11 @@ internal class EventTagTable : Polecat.Storage.KeyedTable
         if (type == typeof(long)) return "bigint";
         if (type == typeof(short)) return "smallint";
 
+        // #1239: a DateOnly tag, written as text in TagValueCodec's yyyy-MM-dd wherever it has to be text
+        if (type == typeof(DateOnly)) return "date";
+
         throw new ArgumentOutOfRangeException(nameof(type),
-            $"Unsupported tag value type '{type.Name}' for SQL Server event tag table.");
+            $"Unsupported tag value type '{type.Name}' for SQL Server event tag table. Supported types: "
+            + $"{string.Join(", ", JasperFx.Events.Tags.TagValueCodec.SupportedValueTypes.Select(x => x.Name))}.");
     }
 }

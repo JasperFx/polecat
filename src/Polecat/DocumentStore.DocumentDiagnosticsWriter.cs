@@ -213,6 +213,12 @@ public sealed class PolecatDocumentDiagnosticsWriter : IDocumentStoreDiagnostics
         if (type == typeof(Guid)) return (Guid.Parse(id), SqlDbType.UniqueIdentifier);
         if (type == typeof(int)) return (int.Parse(id), SqlDbType.Int);
         if (type == typeof(long)) return (long.Parse(id), SqlDbType.BigInt);
+        if (type == typeof(DateOnly))
+        {
+            return (JasperFx.DocumentIdentity.TryParseId(id, typeof(DateOnly), out var day)
+                ? day
+                : throw new FormatException($"'{id}' is not a DateOnly id in its yyyy-MM-dd form"), SqlDbType.Date);
+        }
 
         // VarChar rather than NVarChar, so the comparison does not CONVERT_IMPLICIT the column (#363).
         // #935: NVarChar under UseUnicodeKeys, where the column is nvarchar.
@@ -293,6 +299,20 @@ public sealed class PolecatDocumentDiagnosticsWriter : IDocumentStoreDiagnostics
     {
         var mappingIdType = _store.Options.Providers.GetProvider(documentType).Mapping.InnerIdType;
         var type = Nullable.GetUnderlyingType(mappingIdType) ?? mappingIdType;
+
+        // #1239: a DateOnly id has no Delete<T> overload of its own, so it goes through the session's by-id deletion
+        if (type == typeof(DateOnly) && session is Internal.DocumentSessionBase sessionBase)
+        {
+            var day = JasperFx.DocumentIdentity.TryParseId(id, typeof(DateOnly), out var parsed)
+                ? parsed
+                : throw new FormatException($"'{id}' is not a DateOnly id in its yyyy-MM-dd form");
+
+            typeof(Internal.DocumentSessionBase)
+                .GetMethod(nameof(Internal.DocumentSessionBase.DeleteByRawId),
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .MakeGenericMethod(documentType).Invoke(sessionBase, [day]);
+            return;
+        }
 
         object typedId = type switch
         {

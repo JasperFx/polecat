@@ -207,6 +207,7 @@ internal static class DocumentIdAudit
 
         if (type == typeof(Guid)) return $"TRY_CONVERT(uniqueidentifier, {idValue}) = d.id";
         if (type == typeof(int) || type == typeof(long)) return $"TRY_CONVERT(bigint, {idValue}) = d.id";
+        if (type == typeof(DateOnly)) return $"TRY_CONVERT(date, {idValue}, 23) = d.id";
 
         // By the characters. The column's collation would call 'ABC' and 'abc' the same id.
         return $"{SqlText.BinaryCollated(idValue)} = {SqlText.BinaryCollated("CONVERT(nvarchar(4000), d.id)")}";

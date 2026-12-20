@@ -273,7 +273,7 @@ internal abstract class DocumentSessionBase : QuerySession, IDocumentSession
                     var registration = _eventGraph.FindTagType(tag.TagType);
                     if (registration == null) continue;
 
-                    var value = JasperFx.Events.Tags.TagValueStringifier.Stringify(registration.ExtractValue(tag.Value));
+                    var value = JasperFx.Events.Tags.TagValueCodec.Format(registration.ExtractValue(tag.Value));
                     if (seen.Add((registration.TableSuffix, value, tenantId)))
                     {
                         rows.Add(new DcbTagVersionEntry(
@@ -664,7 +664,9 @@ internal abstract class DocumentSessionBase : QuerySession, IDocumentSession
             deletion, session, document, provider.Mapping.GetId(document)));
 
         // Sync ISoftDeleted properties in memory
-        if (document is ISoftDeleted softDeleted && provider.Mapping.DeleteStyle == DeleteStyle.SoftDelete)
+        // marten#6313: a soft delete of a document that is already deleted is a no-op in the database (#419), so it
+        // leaves the in-memory DeletedAt alone too, rather than the object disagreeing with its row.
+        if (document is ISoftDeleted { Deleted: false } softDeleted && provider.Mapping.DeleteStyle == DeleteStyle.SoftDelete)
         {
             softDeleted.Deleted = true;
             softDeleted.DeletedAt = DateTimeOffset.UtcNow;
@@ -690,6 +692,9 @@ internal abstract class DocumentSessionBase : QuerySession, IDocumentSession
     {
         DeleteByObjectId<T>(id);
     }
+
+    // #1239: the diagnostics writer deletes a DateOnly-keyed document by its raw id, which has no public overload
+    internal void DeleteByRawId<T>(object id) where T : notnull => DeleteByObjectId<T>(id);
 
     // #273 E2c/E2e: all by-id deletions route through the closed-shape storage layer.
     private void DeleteByObjectId<T>(object id) where T : notnull
@@ -1555,7 +1560,7 @@ internal abstract class DocumentSessionBase : QuerySession, IDocumentSession
             if (registration == null || registration.SimpleType != typeof(string)) continue;
 
             await assertColumnFitsAsync($"tag value ({registration.TableSuffix})",
-                JasperFx.Events.Tags.TagValueStringifier.Stringify(registration.ExtractValue(tag.Value)), token).ConfigureAwait(false);
+                JasperFx.Events.Tags.TagValueCodec.Format(registration.ExtractValue(tag.Value)), token).ConfigureAwait(false);
         }
     }
 

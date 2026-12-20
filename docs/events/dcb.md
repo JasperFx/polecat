@@ -11,6 +11,10 @@ In traditional event sourcing, consistency is enforced per-stream using optimist
 3. **Aggregate** tagged events into a view (like a live aggregation, but cross-stream)
 4. **Enforce consistency** at save time -- detecting if new matching events were appended since you last read
 
+::: tip
+For a worked tutorial, see [Event Sourcing with Dynamic Consistency Boundaries](https://jasperfx.net/news/event-sourcing-with-dynamic-consistency-boundaries) on jasperfx.net.
+:::
+
 Polecat uses a single append strategy (direct `INSERT` with `OUTPUT inserted.seq_id`), so DCB tags are always persisted immediately after each event insert. There are no separate append modes to configure -- tags just work.
 
 ## Registering Tag Types
@@ -51,7 +55,41 @@ public record CourseId(Guid Value);
 <sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.Tests.Shared/Events/DcbDocumentationTypes.cs#L9-L13' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_dcb_tag_type_definitions' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-Supported inner value types: `Guid`, `string`, `int`, `long`, `short`.
+Supported inner value types: `Guid`, `string`, `int`, `long`, `short` and, since 6.3, `DateOnly`. Each tag type gets a
+tag table whose `value` column has the matching SQL Server type (`uniqueidentifier`, `varchar`, `int`, `bigint`,
+`smallint`, `date`).
+
+<Badge type="tip" text="6.3" /> A tag type wrapping anything else is refused where it is registered, by all three
+`RegisterTagType` overloads, rather than when the store builds its tag table at startup:
+
+```text
+Unsupported tag value type 'DateTime' for tag type 'HotelManagement.BookingMoment'. Supported types: String, Guid,
+Int32, Int64, Int16, DateOnly. A tag table keeps the tag's inner value in a column of that type, so wrap one of them
+instead.
+```
+
+A tag type registered some other way is refused when the store is built, and [tag type discovery](#tag-type-discovery)
+passes over a projection identity wrapping an unsupported type with a logged warning instead of registering it.
+`DateTime` and `DateTimeOffset` are not supported, because the same instant has more than one text form. The list of
+supported inner types is JasperFx's `TagValueCodec.SupportedValueTypes`.
+
+#### A Day as a Tag <Badge type="tip" text="6.3" /> {#dateonly-tags}
+
+A day is a natural DCB key: a room's bookings for a night, or a team's capacity for a shift. Wrap a `DateOnly`:
+
+```cs
+// A day as a DCB tag: a date column in its tag table
+public readonly record struct BookingDay(DateOnly Value);
+
+public record DayRoomBooked(string Guest, [property: DcbTag] BookingDay Day);
+```
+
+A `DateOnly` tag value is stored in a `date` column. Wherever it has to be text, it is written as `yyyy-MM-dd`, whatever
+the culture of the process or the session's `LANGUAGE` and `DATEFORMAT`. That covers the DCB consistency check's keys in
+`pc_dcb_tag_version`, [tag value listing](#listing-a-tag-s-values), `HasTagValue()` and the tags read back with
+`QueryByTagsAsync(query, includeTags: true)`, which come back as `BookingDay`. Two processes with different cultures that
+tag the same day lock the same key, and the consistency check sees each other's appends. Listing a tag's values returns
+days in date order, and a `Prefix` of `2026-12` selects a month.
 
 ### Registering Tag Types under Trimming or Native AOT
 
@@ -118,7 +156,7 @@ Polecat still doesn't tag your events for you, so attach the tag with `WithTag()
 
 A few rules:
 
-- Primitive identities (`Guid`, `string`, `int`, `long` and `short`) are never tags.
+- Primitive identities (`Guid`, `string`, `int`, `long`, `short` and `DateOnly`) are never tags.
 - An explicit `RegisterTagType()` wins over a discovered one, so register it yourself to pick the table suffix.
 - An identity that can't be registered automatically, under Native AOT or when the trimmer removed its members, is
   logged as a warning naming the `RegisterTagType<TTag, TInner>()` line to add instead. It never stops the store.
@@ -137,6 +175,11 @@ opts.Events.AutoDiscoverTagTypes = false;
 <!-- endSnippet -->
 
 `RestoreV5Defaults()` turns it off too.
+
+<Badge type="tip" text="6.3" /> Discovery also registers the type of every [`[DcbTag]` member](#dcb-tag-attribute) on an
+event type you registered with `AddEventType()`, so a tag type that is only ever used through `[DcbTag]` needs no
+`RegisterTagType()` call either. It sees the event types registered when the store is built. Register the event type
+explicitly, or register the tag type, if Polecat would otherwise first meet the event when it is appended.
 
 ## Tagging Events
 
@@ -275,8 +318,10 @@ public record SeatReserved(
 
 `DcbTagAttribute` lives in `JasperFx.Events`, so the same event types carry their tags on Polecat, Marten and Fisher. It
 goes on properties and fields; a record's positional parameter needs the `property:` target, as above. Like a rule, a
-`[DcbTag]` member applies wherever Polecat builds the event. A member whose value is `null` adds no tag. `[DcbTag]`
-never registers the tag type, so register it as usual, or the event throws when it's built, whatever the member's value:
+`[DcbTag]` member applies wherever Polecat builds the event. A member whose value is `null` adds no tag. Since 6.3,
+[tag type discovery](#tag-type-discovery) registers the member's type for an event type registered with
+`AddEventType()`. Otherwise register the tag type as usual, or the event throws when it's built, whatever the member's
+value:
 
 <!-- snippet: sample_polecat_dcb_tag_members_registration -->
 <a id='snippet-sample_polecat_dcb_tag_members_registration'></a>
