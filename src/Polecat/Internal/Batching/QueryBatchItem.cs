@@ -15,11 +15,14 @@ internal class QueryListBatchItem<T> : IBatchQueryItem where T : class
     private readonly TaskCompletionSource<IReadOnlyList<T>> _tcs = new();
     private readonly Statement _statement;
     private readonly ISerializer _serializer;
+    private readonly Func<Weasel.Storage.ISelector<T>>? _selector;
 
-    public QueryListBatchItem(Statement statement, ISerializer serializer)
+    public QueryListBatchItem(Statement statement, ISerializer serializer,
+        Func<Weasel.Storage.ISelector<T>>? selector = null)
     {
         _statement = statement;
         _serializer = serializer;
+        _selector = selector;
     }
 
     public Task<IReadOnlyList<T>> Result => _tcs.Task;
@@ -35,8 +38,15 @@ internal class QueryListBatchItem<T> : IBatchQueryItem where T : class
     public async Task ReadResultSetAsync(DbDataReader reader, CancellationToken token)
     {
         var results = new List<T>();
+        var selector = _selector?.Invoke();
         while (await reader.ReadAsync(token).ConfigureAwait(false))
         {
+            if (selector != null)
+            {
+                results.Add(await selector.ResolveAsync(reader, token).ConfigureAwait(false));
+                continue;
+            }
+
             var json = reader.GetString(0); // data column
             var doc = _serializer.FromJson<T>(json);
             results.Add(doc);
@@ -125,11 +135,14 @@ internal class QueryFirstOrDefaultBatchItem<T> : IBatchQueryItem where T : class
     private readonly TaskCompletionSource<T?> _tcs = new();
     private readonly Statement _statement;
     private readonly ISerializer _serializer;
+    private readonly Func<Weasel.Storage.ISelector<T>>? _selector;
 
-    public QueryFirstOrDefaultBatchItem(Statement statement, ISerializer serializer)
+    public QueryFirstOrDefaultBatchItem(Statement statement, ISerializer serializer,
+        Func<Weasel.Storage.ISelector<T>>? selector = null)
     {
         _statement = statement;
         _serializer = serializer;
+        _selector = selector;
         _statement.Limit = 1;
     }
 
@@ -147,6 +160,12 @@ internal class QueryFirstOrDefaultBatchItem<T> : IBatchQueryItem where T : class
     {
         if (await reader.ReadAsync(token).ConfigureAwait(false))
         {
+            if (_selector != null)
+            {
+                _tcs.SetResult(await _selector().ResolveAsync(reader, token).ConfigureAwait(false));
+                return;
+            }
+
             var json = reader.GetString(0);
             _tcs.SetResult(_serializer.FromJson<T>(json));
         }

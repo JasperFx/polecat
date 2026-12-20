@@ -39,7 +39,7 @@ internal class BatchedQueryable<T> : IBatchedQueryable<T> where T : class
     public Task<IReadOnlyList<T>> ToList()
     {
         var statement = BuildStatement();
-        var item = new QueryListBatchItem<T>(statement, _serializer);
+        var item = new QueryListBatchItem<T>(statement, _serializer, WholeDocumentSelector(statement));
         _batch.AddItem(item);
         return item.Result;
     }
@@ -63,9 +63,23 @@ internal class BatchedQueryable<T> : IBatchedQueryable<T> where T : class
     public Task<T?> FirstOrDefault()
     {
         var statement = BuildStatement();
-        var item = new QueryFirstOrDefaultBatchItem<T>(statement, _serializer);
+        var item = new QueryFirstOrDefaultBatchItem<T>(statement, _serializer, WholeDocumentSelector(statement));
         _batch.AddItem(item);
         return item.Result;
+    }
+
+    /// <summary>
+    ///     Port of marten#6351: a batched query for whole documents reads the same columns and materializes through
+    ///     the same closed-shape selector as <c>session.Query&lt;T&gt;()</c>, rather than deserializing the bare
+    ///     <c>data</c> column. That is what puts an <see cref="JasperFx.IBinaryDocument" />'s payload, and every
+    ///     mapped metadata member, back on the document.
+    /// </summary>
+    private Func<Weasel.Storage.ISelector<T>> WholeDocumentSelector(Statement statement)
+    {
+        var clause = _batch.QueryOnlySelectClauseFor<T>();
+        statement.SelectColumns = string.Join(", ", clause.SelectFields());
+        var session = _batch.StorageSession;
+        return () => (Weasel.Storage.ISelector<T>)clause.BuildSelector(session);
     }
 
     private Statement BuildStatement()

@@ -272,6 +272,12 @@ public class PolecatDocumentComplianceFixture : DocumentStorageComplianceFixture
     public override bool SupportsDateOnlyIds => true;
 
     /// <summary>
+    ///     Port of marten#6351 (jasperfx#1460). <c>IBinaryDocument</c>: the payload in the <c>binary_data varbinary(max)</c>
+    ///     column, out of the JSON, back on every load.
+    /// </summary>
+    public override bool SupportsBinaryDocuments => true;
+
+    /// <summary>
     ///     #592 / jasperfx#819: Polecat implements Guid optimistic concurrency — a document
     ///     implementing <see cref="IVersioned" /> gets <c>ConcurrencyMode.Optimistic</c> on its
     ///     mapping, a <c>guid_version</c> column, and a guarded MERGE.

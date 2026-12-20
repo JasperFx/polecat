@@ -80,6 +80,7 @@ const config: UserConfig<DefaultTheme.Config> = {
             { text: 'Opening Sessions', link: '/documents/sessions' },
             { text: 'Storing Documents', link: '/documents/storing' },
             { text: 'Deleting Documents', link: '/documents/deletes' },
+            { text: 'Binary Documents', link: '/documents/binary-documents' },
             {
               text: 'Indexing Documents', link: '/documents/indexing/', collapsed: true, items: [
                 { text: 'Computed Indexes', link: '/documents/indexing/computed-indexes' },

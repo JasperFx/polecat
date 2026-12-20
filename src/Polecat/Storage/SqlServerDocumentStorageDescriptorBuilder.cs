@@ -223,6 +223,15 @@ internal static class SqlServerDocumentStorageDescriptorBuilder
             plan.Write(partitionBinder);
         }
 
+        // marten#6351: the payload of an IBinaryDocument. Last in both the write and the read binder lists, so
+        // it is the last column of every SELECT built from them, and selected by QueryOnly too: loading the
+        // document means loading its payload. Only a Select() projection, which never reads the binders,
+        // leaves it out.
+        if (mapping.StoresBinaryData)
+        {
+            plan.WriteAndRead(new DocumentBinaryDataBinder<TDoc>(DocumentMapping.BinaryDataColumn, dialect));
+        }
+
         var writeArray = plan.WriteBinders;
         var readArray = plan.ReadBinders;
         var queryOnlyReadArray = plan.QueryOnlyReadBinders;

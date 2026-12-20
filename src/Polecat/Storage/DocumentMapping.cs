@@ -445,6 +445,19 @@ internal class DocumentMapping
     public const string TenantOrdinalColumn = "tenant_ordinal";
 
     /// <summary>
+    ///     The <c>varbinary(max)</c> column holding the payload of a document that implements
+    ///     <see cref="IBinaryDocument" /> (port of marten#6351, where it is <c>mt_binary bytea</c>).
+    /// </summary>
+    public const string BinaryDataColumn = "binary_data";
+
+    /// <summary>
+    ///     True when the document type implements <see cref="IBinaryDocument" />, so its payload is stored in
+    ///     the <see cref="BinaryDataColumn" /> column rather than in the JSON. The opt-in is the interface
+    ///     itself; there is no policy (marten#6351).
+    /// </summary>
+    public bool StoresBinaryData => typeof(IBinaryDocument).IsAssignableFrom(_documentType);
+
+    /// <summary>
     ///     #1075: a tenant-partitioned table's primary key is <c>(tenant_id, id, tenant_ordinal)</c>, so a
     ///     foreign key to one has to carry <c>tenant_ordinal</c> too, and only a tenant-partitioned table has
     ///     that column. Throws when this document references a tenant-partitioned document without being
@@ -564,6 +577,16 @@ internal class DocumentMapping
                 $"Type '{subclassType.Name}' does not inherit from '{_documentType.Name}'.");
 
         if (SubClasses.Any(x => x.DocumentType == subclassType)) return;
+
+        // marten#6351: the serializer leaves IBinaryDocument.BinaryData out of the JSON for every type that
+        // implements the interface, so a sub-class that implements it under a root that does not would have
+        // nowhere to keep its bytes: the root's table has no binary_data column. Refuse that rather than drop them.
+        if (!StoresBinaryData && typeof(IBinaryDocument).IsAssignableFrom(subclassType))
+        {
+            throw new InvalidOperationException(
+                $"{subclassType.FullNameInCode()} implements {nameof(IBinaryDocument)}, but the root of its document hierarchy, {_documentType.FullNameInCode()}, does not. The binary payload is stored in a column on the root's table, so implement {nameof(IBinaryDocument)} on {_documentType.FullNameInCode()} instead.");
+        }
+
         SubClasses.Add(new SubClassMapping(subclassType, alias));
     }
 

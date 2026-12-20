@@ -81,6 +81,14 @@ internal partial class DocumentTable : AdditiveTable
             AddColumn("guid_version", "uniqueidentifier").NotNull().DefaultValueByExpression("NEWID()");
         }
 
+        // marten#6351: the payload of an IBinaryDocument, kept out of the JSON. Nullable, so an existing table
+        // gets it through the ordinary additive migration and its rows load with null bytes. The SELECTs name
+        // their columns from the binder plan, where SqlServerDocumentStorageDescriptorBuilder adds this one last.
+        if (mapping.StoresBinaryData)
+        {
+            AddColumn(DocumentMapping.BinaryDataColumn, "varbinary(max)").AllowNulls();
+        }
+
         // #234: single-tenant (non-conjoined) tables do NOT carry a tenant_id column, matching
         // Marten — every document lives under the default tenant implicitly, so the whole runtime
         // tenant_id if/then (schema column, write binder, load filter, LINQ filter, metadata query)

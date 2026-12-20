@@ -31,6 +31,9 @@ public class Serializer : SystemTextJsonSerializer, ISerializer, Weasel.Storage.
         // StoreOptions.RestoreV5Defaults() turns it back off.
         Options.AllowOutOfOrderMetadataProperties = true;
         OutOfOrderMetadataByDefault = true;
+
+        // Port of marten#6351: IBinaryDocument.BinaryData is stored in the binary_data column, never in the JSON
+        BinaryDocumentTypeInfoResolver.ExcludeFrom(Options);
     }
 
     /// <summary>
@@ -42,6 +45,23 @@ public class Serializer : SystemTextJsonSerializer, ISerializer, Weasel.Storage.
 
     public Serializer(JsonSerializerOptions options) : base(options)
     {
+        BinaryDocumentTypeInfoResolver.ExcludeFrom(Options);
+    }
+
+    /// <summary>
+    ///     Apply custom configuration to the underlying <see cref="JsonSerializerOptions" />.
+    /// </summary>
+    /// <remarks>
+    ///     Hides the Weasel base's <c>Configure()</c>, which is not virtual, so a configure action that replaced the
+    ///     <see cref="JsonSerializerOptions.TypeInfoResolver" /> (a source-generated
+    ///     <see cref="System.Text.Json.Serialization.JsonSerializerContext" />, say) does not put
+    ///     <see cref="JasperFx.IBinaryDocument.BinaryData" /> back into the JSON (port of marten#6351). A call through
+    ///     the base type is caught when the store binds the serializer.
+    /// </remarks>
+    public new void Configure(Action<JsonSerializerOptions> configure)
+    {
+        base.Configure(configure);
+        BinaryDocumentTypeInfoResolver.ExcludeFrom(Options);
     }
 
     /// <summary>
