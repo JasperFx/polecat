@@ -951,14 +951,18 @@
              copy of that rule, its document versioning is interface/[VersionMetadata]-driven), quieter
              ProjectionCoordinatorBase logging for recovered failures (#1409/#1425), and the aggregate evolver
              generator covering every aggregate parameter (#1423). -->
-        <PackageVersion Include="JasperFx" Version="3.26.0" />
-        <PackageVersion Include="JasperFx.Events" Version="3.26.0" />
+        <!-- JasperFx 3.32.1 (from 3.26.0), Polecat 6.3: StorageColumnType.Date and DateOnly document ids, the shared
+             TagValueCodec, DateOnly DCB tags, EventRegistry.KnownEventTypes() (jasperfx#1451),
+             ProjectionCoordinatorBase.TryRemoveResolvedDaemon for HotCold, and the DateOnly compliance suites
+             (DcbDateOnlyTagCompliance, DateOnlyIdDocumentCompliance), matching Marten 10.5.0. -->
+        <PackageVersion Include="JasperFx" Version="3.32.1" />
+        <PackageVersion Include="JasperFx.Events" Version="3.32.1" />
         <!--
              The shared cross-store event sourcing compliance suites. Source-only package: the
              suites compile inside Polecat.Tests.Shared (#1063) so JasperFx's aggregate source generator binds
              Polecat's own session types.
         -->
-        <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.26.0" />
+        <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.32.1" />
         <!-- Pin the sibling JasperFx packages for parity with Marten 9's matrix
              even though Polecat doesn't currently reference them directly —
              keeps the lockstep matrix coherent when transitive resolution
@@ -966,7 +970,7 @@
              JasperFx.RuntimeCompiler is deliberately NOT pinned: nothing in Polecat references it,
              directly or transitively (projection dispatch is source-generated, and Polecat.AotSmoke
              proves a consumer builds without it), so a pin only invited needless bumps. -->
-        <PackageVersion Include="JasperFx.SourceGenerator" Version="3.26.0" />
+        <PackageVersion Include="JasperFx.SourceGenerator" Version="3.32.1" />
         <!-- 7.1.2 (#1123): the floor Weasel.SqlServer 10.0.0-rc.1 depends on, and the first SqlClient whose
              transitive System.Security.Cryptography.Pkcs (9.0.21) carries the GHSA-846f-f764-76mx fix, so the
              direct Pkcs override is gone. -->
@@ -1598,9 +1602,11 @@
         <!-- Weasel 10.0.0 (from rc.1, 6.0.0-rc.2): the GA. It carries weasel#920, the schema in SQL Server partition
              function and scheme names, which is what polecat#1140 waits on. -->
         <!-- Weasel 10.1.0 (from 10.0.1, through 10.0.2/10.0.3), Polecat 6.2: the line Marten 10.2.0 ships on. -->
-        <PackageVersion Include="Weasel.EntityFrameworkCore" Version="10.1.0" />
-        <PackageVersion Include="Weasel.SqlServer" Version="10.1.0" />
-        <PackageVersion Include="Weasel.Storage" Version="10.1.0" />
+        <!-- Weasel 10.3.0 (from 10.1.0), Polecat 6.3: StorageColumnType.Date and the DateOnly id support in
+             Weasel.Storage, the line Marten 10.5.0 ships on. -->
+        <PackageVersion Include="Weasel.EntityFrameworkCore" Version="10.3.0" />
+        <PackageVersion Include="Weasel.SqlServer" Version="10.3.0" />
+        <PackageVersion Include="Weasel.Storage" Version="10.3.0" />
 
         <!-- Strongly typed IDs. Both generators are test-only: they prove Polecat's value-type id
              support against the two libraries Marten's ValueTypeTests exercise. StronglyTypedId emits
@@ -1610,7 +1616,7 @@
         <PackageVersion Include="Vogen" Version="7.0.0" />
 
         <!-- Source generators (matched to JasperFx.Events above) -->
-        <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.26.0" />
+        <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.32.1" />
 
         <!-- Build automation -->
         <PackageVersion Include="Nuke.Common" Version="9.0.4" />
