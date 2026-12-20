@@ -232,6 +232,9 @@ public class PolecatComplianceFixture : EventStoreComplianceFixture<IDocumentSes
             long longId => session.LoadAsync<T>(longId, token),
             string stringId => session.LoadAsync<T>(stringId, token),
 
+            // #1239 (jasperfx#1458): DcbDateOnlyTagCompliance projects one document per raw DateOnly
+            DateOnly => session.LoadAsync<T>(id, token),
+
             // #1053: ParkedIdentityCompliance keys counters by strong-typed ids, which LoadAsync(object) takes
             _ when JasperFx.Core.Reflection.StrongTypedIdResolver.TryResolve(id.GetType(), out _) =>
                 session.LoadAsync<T>(id, token),
@@ -871,6 +874,18 @@ public class PolecatComplianceFixture : EventStoreComplianceFixture<IDocumentSes
     ///     <c>Snapshot&lt;T&gt;()</c> of an <c>[AggregateByTag]</c> document.
     /// </summary>
     public override bool SupportsSingleTagProjections => true;
+
+    /// <summary>
+    ///     #1239 (jasperfx#1453). DateOnly DCB tag values in a <c>date</c> tag column, written as text in
+    ///     <c>TagValueCodec</c>'s <c>yyyy-MM-dd</c> wherever a tag has to be text, and read back as the tag type.
+    /// </summary>
+    public override bool SupportsDateOnlyTags => true;
+
+    /// <summary>
+    ///     jasperfx#1451. <c>EventGraph</c> overrides <c>KnownEventTypes()</c> with its own event mappings, so the
+    ///     type of a <c>[DcbTag]</c> member on an event registered with <c>AddEventType</c> is registered as a tag type.
+    /// </summary>
+    public override bool SupportsDcbTagMemberDiscovery => true;
 
     /// <summary>
     ///     jasperfx#1420. <c>Advanced.RebuildSingleTagAsync&lt;T&gt;</c>, which <c>IEventStore.RebuildSingleTagAsync</c>

@@ -101,11 +101,11 @@ internal class HasTagValueParser : IMethodCallParser
             ? " AND pt.tenant_id = [pc_events].[tenant_id]"
             : string.Empty;
 
-        // CONVERT before LOWER so a non-string value column (uniqueidentifier, int, datetimeoffset)
-        // is compared on the same rendering the caller typed. LOWER on both sides rather than relying
+        // CONVERT before LOWER so a non-string value column (uniqueidentifier, int, date)
+        // is compared on the same rendering the caller typed (#1239: a date as TagValueCodec's yyyy-MM-dd). LOWER on both sides rather than relying
         // on the database collation, which a deployment can set case-sensitive.
         return new HasTagFilter(
-            $"seq_id IN (SELECT pt.seq_id FROM {tagTable} pt WHERE LOWER(CONVERT(nvarchar(4000), pt.value)) = LOWER(",
+            $"seq_id IN (SELECT pt.seq_id FROM {tagTable} pt WHERE LOWER({Polecat.Events.Dcb.TagValueSql.ToNVarChar(registration.SimpleType, "pt.value")}) = LOWER(",
             value,
             $"){correlation})");
     }

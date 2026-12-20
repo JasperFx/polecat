@@ -55,7 +55,7 @@ internal class DocumentMapping
         _idProperty = FindIdProperty(documentType)
             ?? throw new InvalidOperationException(
                 $"Document type '{documentType.FullName}' must have a public property named 'Id' " +
-                "or a property marked with [Identity] of type Guid, string, int, or long, or a strong-typed " +
+                "or a property marked with [Identity] of type Guid, string, int, long, or DateOnly, or a strong-typed " +
                 "identifier (a struct) wrapping one of those." + explainUnusableId(documentType));
 
         IdType = _idProperty.PropertyType;
@@ -71,7 +71,7 @@ internal class DocumentMapping
             {
                 throw new InvalidOperationException(
                     $"Document type '{documentType.FullName}' has an Id property of type '{IdType.Name}', " +
-                    "but only Guid, string, int, long, and value type wrappers around those types are supported.");
+                    "but only Guid, string, int, long, DateOnly, and value type wrappers around those types are supported.");
             }
         }
 
@@ -752,6 +752,13 @@ internal class DocumentMapping
         {
             return CreateAssigner(_documentType, typeof(long),
                 Identifications.ForHiloLong(_documentType, _idProperty, _documentType));
+        }
+
+        // #1239: a DateOnly id is always assigned. Nothing generates one, and Weasel's strategy refuses default(DateOnly).
+        if (IdType == typeof(DateOnly))
+        {
+            return CreateAssigner(_documentType, typeof(DateOnly),
+                Identifications.ForAssignedDateOnly(_documentType, _idProperty));
         }
 
         // string ids are externally assigned in Polecat — no auto-generation.

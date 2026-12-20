@@ -112,7 +112,7 @@ internal class AssignTagWhereOperation : Polecat.Internal.IStorageOperation, Wea
 
         // #1070: after the tag rows are in, in the same command
         Polecat.Events.Dcb.StreamTagVersionBump.WriteAssignedSql(builder, _events, _registration,
-            TagValueStringifier.Stringify(_value), _tenantId, _whereFragment, _isConjoined);
+            TagValueCodec.Format(_value), _tenantId, _whereFragment, _isConjoined);
     }
 
     // #363: a string tag value and the tenant id are bound as the key column type, as the DCB tag queries bind

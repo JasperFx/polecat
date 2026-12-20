@@ -96,8 +96,14 @@ public partial class DocumentStore : IDocumentStore
         // EventStoreOptions.AutoDiscoverTagTypes is on. Before anything reads the tag types: the wide-key warning
         // and the schema build their tag tables from them, and AssertValidity refuses a projection grouped by a tag
         // type that is not registered.
-        options.EventGraph.DiscoverTagTypesFrom(options.Projections.All,
-            options.DotNetLogger ?? options.LogFactory?.CreateLogger(typeof(DocumentStore)) ?? NullLogger.Instance);
+        // #1237: an identity wrapping a value no tag table can hold is passed over and logged rather than registered,
+        // and a tag type registered some other way that no tag table can hold is refused here, not at schema build.
+        var tagDiscoveryLogger =
+            options.DotNetLogger ?? options.LogFactory?.CreateLogger(typeof(DocumentStore)) ?? NullLogger.Instance;
+        options.EventGraph.DiscoverTagTypesFrom(
+            options.EventGraph.ProjectionsForTagDiscovery(options.Projections.All, tagDiscoveryLogger),
+            tagDiscoveryLogger);
+        options.EventGraph.AssertTagTypesAreSupported();
 
         // Fail fast on an incoherent per-tenant partitioning configuration (#163 Phase 1).
         options.EventGraph.AssertTenantPartitioningValidity();

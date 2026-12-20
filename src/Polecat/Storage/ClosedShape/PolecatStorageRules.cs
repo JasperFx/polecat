@@ -123,7 +123,8 @@ internal sealed class PolecatStorageRules<TDoc, TId> : IClosedShapeStorageRules<
         // #363: OPENJSON's value column is nvarchar(4000); against a varchar(250) id column that
         // forces CONVERT_IMPLICIT on the column side and a full scan, so string ids cast the
         // extracted values back to varchar before the IN comparison.
-        var idsSelect = _mapping.InnerIdType == typeof(string)
+        // #1239: a DateOnly id travels as its yyyy-MM-dd text, cast back to date the same way.
+        var idsSelect = _mapping.InnerIdType == typeof(string) || _mapping.InnerIdType == typeof(DateOnly)
             ? $"SELECT CAST(value AS {_mapping.IdSqlType}) FROM OPENJSON(@ids)"
             : "SELECT value FROM OPENJSON(@ids)";
         var loadMany = $"{select} WHERE id IN ({idsSelect}){tenantFilter}{SoftDeleteFilterSql}";
@@ -215,6 +216,8 @@ internal sealed class PolecatStorageRules<TDoc, TId> : IClosedShapeStorageRules<
         if (idType == typeof(Guid)) return Guid.Parse(raw);
         if (idType == typeof(int)) return int.Parse(raw);
         if (idType == typeof(long)) return long.Parse(raw);
+        if (idType == typeof(DateOnly)
+            && JasperFx.DocumentIdentity.TryParseId(raw, typeof(DateOnly), out var day)) return day;
         throw new NotSupportedException($"Cannot convert identity string to {idType.FullName}.");
     }
 

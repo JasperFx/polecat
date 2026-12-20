@@ -226,7 +226,9 @@ internal class NestedTenantSession : ITenantOperations
         _parent.WorkTracker.Add(new Operations.ClosedShapeOperationAdapter(
             storage.DeleteForDocument(document, _tenantId), session, document, provider.Mapping.GetId(document)));
 
-        if (document is ISoftDeleted softDeleted && provider.Mapping.DeleteStyle == DeleteStyle.SoftDelete)
+        // marten#6313: a soft delete of a document that is already deleted is a no-op in the database (#419), so it
+        // leaves the in-memory DeletedAt alone too, rather than the object disagreeing with its row.
+        if (document is ISoftDeleted { Deleted: false } softDeleted && provider.Mapping.DeleteStyle == DeleteStyle.SoftDelete)
         {
             softDeleted.Deleted = true;
             softDeleted.DeletedAt = DateTimeOffset.UtcNow;

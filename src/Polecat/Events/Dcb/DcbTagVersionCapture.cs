@@ -59,7 +59,7 @@ internal static class DcbTagVersionCapture
                                    $"Tag type '{condition.TagType.Name}' is not registered. " +
                                    $"Call RegisterTagType<{condition.TagType.Name}>() first.");
 
-            var value = JasperFx.Events.Tags.TagValueStringifier.Stringify(registration.ExtractValue(condition.TagValue));
+            var value = JasperFx.Events.Tags.TagValueCodec.Format(registration.ExtractValue(condition.TagValue));
 
             // The same event type name the events read filters on (see TagConditionSql), so the version
             // checked and the events read describe the same set of events.

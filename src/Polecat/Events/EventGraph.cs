@@ -36,7 +36,7 @@ namespace Polecat.Events;
     Justification = "Class-level: ResolveEventType uses Type.GetType(string) to resolve the dotnet_type name persisted on each event row. Event types are preserved by EventGraph registration on the caller side; AOT consumers should register all event types ahead of time per the AOT publishing guide. Aggregate types are NOT resolved this way — TryResolveAggregateType is a registry lookup over registered aliases and projections, no reflection over type names.")]
 [UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode",
     Justification = "Class-level: aggregator-source factories and event-type registration use Type.MakeGenericType — runtime code generation. AOT consumers register concrete event types ahead of time.")]
-public class EventGraph : EventRegistry, IAggregationSourceFactory<IQuerySession>
+public partial class EventGraph : EventRegistry, IAggregationSourceFactory<IQuerySession>
 {
     private readonly StoreOptions _options;
     private readonly ConcurrentDictionary<Type, PolecatEventType> _eventTypes = new();
@@ -1377,6 +1377,16 @@ public class EventGraph : EventRegistry, IAggregationSourceFactory<IQuerySession
     ///     All currently registered event types.
     /// </summary>
     public IReadOnlyList<PolecatEventType> AllKnownEventTypes() => _eventTypes.Values.ToList();
+
+    /// <summary>
+    ///     jasperfx#1451: Polecat keeps its event mappings in its own cache rather than in <see cref="EventRegistry" />'s,
+    ///     so tag discovery is handed them here. The type of a <c>[DcbTag]</c> member on an event registered with
+    ///     <c>AddEventType</c> is then registered as a tag type without <c>RegisterTagType</c>.
+    /// </summary>
+    protected override IEnumerable<Type> KnownEventTypes()
+    {
+        return _eventTypes.Keys.Concat(base.KnownEventTypes()).Distinct().ToList();
+    }
 
     internal EventTagTable BuildEventTagTable(ITagTypeRegistration registration)
     {

@@ -42,6 +42,7 @@ internal sealed class SqlServerStorageDialect<TId> : IStorageDialect
         string => _text,
         int => SqlDbType.Int,
         long => SqlDbType.BigInt,
+        DateOnly => SqlDbType.Date,
         _ => SqlServerProvider.Instance.ToParameterType(rawId.GetType())
     };
 
@@ -112,6 +113,8 @@ internal sealed class SqlServerStorageDialect<TId> : IStorageDialect
             StorageColumnType.Json => SqlDbType.NVarChar,
             // #388: the binary event payload column (pc_events.bdata) is varbinary(max).
             StorageColumnType.Binary => SqlDbType.VarBinary,
+            // #1239: a DateOnly DCB tag value or document id, in a date column
+            StorageColumnType.Date => SqlDbType.Date,
             _ => throw new ArgumentOutOfRangeException(nameof(type))
         };
 
@@ -142,9 +145,13 @@ internal sealed class SqlServerStorageDialect<TId> : IStorageDialect
                     case long number:
                         writer.WriteNumberValue(number);
                         break;
+                    case DateOnly day:
+                        // The id's canonical text, which the load-many SQL casts back to date
+                        writer.WriteStringValue(JasperFx.DocumentIdentity.FormatId(day));
+                        break;
                     default:
                         throw new ArgumentOutOfRangeException(nameof(rawIds),
-                            $"Unsupported raw id type {id?.GetType().FullName ?? "null"}; expected Guid, string, int, or long.");
+                            $"Unsupported raw id type {id?.GetType().FullName ?? "null"}; expected Guid, string, int, long, or DateOnly.");
                 }
             }
 

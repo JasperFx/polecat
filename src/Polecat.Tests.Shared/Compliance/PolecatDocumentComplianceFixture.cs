@@ -266,6 +266,12 @@ public class PolecatDocumentComplianceFixture : DocumentStorageComplianceFixture
     public override bool SupportsNumericRevisions => true;
 
     /// <summary>
+    ///     #1239 (jasperfx#1453). Documents keyed by a <c>DateOnly</c>, raw or wrapped, in a <c>date</c> id column. The
+    ///     id is always assigned, and its text is <c>DocumentIdentity.FormatId</c>'s <c>yyyy-MM-dd</c>.
+    /// </summary>
+    public override bool SupportsDateOnlyIds => true;
+
+    /// <summary>
     ///     #592 / jasperfx#819: Polecat implements Guid optimistic concurrency — a document
     ///     implementing <see cref="IVersioned" /> gets <c>ConcurrencyMode.Optimistic</c> on its
     ///     mapping, a <c>guid_version</c> column, and a guarded MERGE.

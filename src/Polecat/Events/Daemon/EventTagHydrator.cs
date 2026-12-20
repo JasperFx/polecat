@@ -158,11 +158,13 @@ internal static class EventTagHydrator
     private static Func<object, object> wrapperFor(ITagTypeRegistration registration)
         => _wrappers.GetOrAdd(registration.TagType, static (tagType, simpleType) =>
         {
-            if (tagType == simpleType) return value => value;
+            if (tagType == simpleType) return value => Polecat.Events.Dcb.TagValueSql.FromDatabase(value, simpleType);
 
-            if (StrongTypedIdResolver.TryResolve(tagType, out var info, StrongTypedIdStyle.AnyType))
+            // #1239: the shared codec's wrapper rule, so a BookingDay(DateOnly) tag reads back too
+            if (TagValueCodec.TryResolveWrapper(tagType, out var info))
             {
-                return value => StrongTypedIdResolver.Wrap(info, Convert.ChangeType(value, info.SimpleType,
+                return value => StrongTypedIdResolver.Wrap(info, Convert.ChangeType(
+                    Polecat.Events.Dcb.TagValueSql.FromDatabase(value, info.SimpleType), info.SimpleType,
                     System.Globalization.CultureInfo.InvariantCulture));
             }
 

@@ -510,6 +510,8 @@ internal sealed class PolecatQuickAppendEventsOperation
             int => (value, StorageColumnType.Int),
             long => (value, StorageColumnType.Long),
             short s => ((object)(int)s, StorageColumnType.Int),
+            // #1239: a date column; it used to fall through to String
+            DateOnly => (value, StorageColumnType.Date),
             _ => (value, StorageColumnType.String)
         };
 
