@@ -613,6 +613,14 @@ public class StoreOptions
         {
             serializer.WritesToNativeJson = UseNativeJsonType;
         }
+
+        // Port of marten#6351: whatever replaced the resolver since the serializer was built (NonPublicMembersStorage,
+        // or Configure() called through the Weasel base type), IBinaryDocument.BinaryData stays out of the JSON. A
+        // custom ISerializer is its own business, and the docs say so.
+        if (Serializer is Weasel.Core.SystemTextJsonSerializer stj)
+        {
+            BinaryDocumentTypeInfoResolver.ExcludeFrom(stj.Options);
+        }
     }
 
     private bool _restoreV5Defaults;

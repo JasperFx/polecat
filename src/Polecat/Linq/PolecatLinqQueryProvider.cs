@@ -699,8 +699,13 @@ internal class PolecatLinqQueryProvider : IPolecatAsyncQueryProvider,
         // then the QueryOnlyReadBinders' columns in binder order) and rows resolve through
         // the shared QueryOnly selector — for subclasses that is a SubClassPolecatStorage
         // downcasting over the root's hierarchical selector.
+        //
+        // A Select(...) projected in memory reads the JSON alone (ProjectionListHandler), so it keeps the bare
+        // data column rather than the binders' columns it would never read. That is what makes a Select() the way
+        // to query an IBinaryDocument without pulling its binary_data payload over the wire (port of marten#6351).
         Weasel.Storage.ISelectClause? sharedSelectClause = null;
-        if (parser.Statement.SelectColumns == "data" && parser.Statement.DistinctColumns == null)
+        if (parser.Statement.SelectColumns == "data" && parser.Statement.DistinctColumns == null
+            && parser.SelectExpression == null)
         {
             sharedSelectClause = _providers.ClosedShapeGraph.QueryOnlySelectClauseFor(query.DocumentType);
             parser.Statement.SelectColumns = string.Join(", ", sharedSelectClause.SelectFields());

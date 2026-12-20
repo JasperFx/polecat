@@ -26,6 +26,16 @@ internal class BatchedQuery : IBatchedQuery
 
     public IQuerySession Parent => _session;
 
+    /// <summary>
+    ///     The QueryOnly select clause of a whole-document batched LINQ query, so its rows materialize through the
+    ///     same closed-shape selector as <c>session.Query&lt;T&gt;()</c>, metadata binders and the
+    ///     <see cref="JasperFx.IBinaryDocument" /> payload included (port of marten#6351).
+    /// </summary>
+    internal Weasel.Storage.ISelectClause QueryOnlySelectClauseFor<T>() where T : class
+        => _providers.ClosedShapeGraph.QueryOnlySelectClauseFor(typeof(T));
+
+    internal Weasel.Storage.IStorageSession StorageSession => _session;
+
     // #370: lazily built so a batch that never touches the event store pays nothing for it.
     public IBatchEvents Events => _events ??= new BatchEvents(this, _session);
     private IBatchEvents? _events;

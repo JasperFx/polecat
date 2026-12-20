@@ -111,6 +111,13 @@ internal class MemberFactory : IMemberResolver
                 _mapping.IdSqlType);
         }
 
+        // Port of marten#6351: a binary document's payload is in the binary_data column, never in the JSON
+        if (!_isElement && _mapping.StoresBinaryData && expression.Expression is ParameterExpression
+            && expression.Member.Name == nameof(IBinaryDocument.BinaryData) && expression.Type == typeof(byte[]))
+        {
+            return new BinaryDataMember();
+        }
+
         // #840: a member that exists only in .NET has no JSON key, so it is translated or refused here,
         // where every execution path comes through, rather than becoming a path that is always missing.
         var clrOnly = ClrOnlyMembers.TryTranslate(expression, ResolveMember, ResolvePath);
