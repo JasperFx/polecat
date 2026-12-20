@@ -162,6 +162,41 @@ public class coordinator_master_table_tenancy_tests : IClassFixture<CoordinatorT
         await node.AssertProjectedAsync(TenantB);
     }
 
+    /// <summary>
+    ///     marten#6348 (jasperfx#1455). A tenant disabled on this node has its database evicted, and enabling it again
+    ///     brings it back as a new <see cref="PolecatDatabase" /> under the same identifier. Under HotCold only that
+    ///     tenant's daemon is retired and rebuilt: the other tenant keeps the daemon it had, rather than every
+    ///     database's daemon being stopped for a pass.
+    /// </summary>
+    [Fact]
+    public async Task a_hot_cold_node_retires_only_the_daemon_of_a_tenant_it_evicts()
+    {
+        var token = TestContext.Current.CancellationToken;
+
+        await using var node = new CoordinatedNode(DaemonMode.HotCold);
+        await node.StartAsync();
+
+        await node.AddTenantAsync(TenantA, DbA);
+        await node.AddTenantAsync(TenantB, DbB);
+        await node.AssertProjectedAsync(TenantA);
+        await node.AssertProjectedAsync(TenantB);
+
+        var daemonB = await node.DaemonForAsync(TenantB);
+
+        var tenancy = (MasterTableTenancy)node.Store.Options.Tenancy!;
+        await tenancy.DisableTenantAsync(TenantA, token);
+        await Task.Delay(1.Seconds(), token);
+
+        await tenancy.EnableTenantAsync(TenantA, token);
+        await Task.Delay(1.Seconds(), token);
+
+        await node.AssertProjectedAsync(TenantA);
+        await node.AssertProjectedAsync(TenantB);
+
+        (await node.DaemonForAsync(TenantB)).ShouldBeSameAs(daemonB);
+        daemonB.CurrentAgents().ShouldNotBeEmpty();
+    }
+
     [Fact]
     public async Task a_tenant_removed_on_another_node_stops_running_here()
     {

@@ -114,6 +114,22 @@ internal class ProjectionCoordinator : ProjectionCoordinatorBase, IProjectionCoo
     }
 
     /// <summary>
+    ///     marten#6348 (jasperfx#1455): a tenant database left the distribution, because it was evicted, or because it
+    ///     was enabled again and is now a new <see cref="PolecatDatabase" /> under the same identifier. Drop just that
+    ///     daemon so the next pass builds one over the new database, instead of the base's fallback of stopping every
+    ///     database's daemon for a pass. The base stops and disposes the daemon returned here and forgets its lock.
+    /// </summary>
+    protected override bool TryRemoveResolvedDaemon(string databaseIdentifier, out IProjectionDaemon? daemon)
+    {
+        lock (_daemonsLock)
+        {
+            daemon = _daemons.Remove(databaseIdentifier, out var cached) ? cached : null;
+        }
+
+        return true;
+    }
+
+    /// <summary>
     ///     #847: <c>AddAsyncDaemon(DaemonMode.Solo)</c> has always had its agents running by the time the host
     ///     finishes starting, and failed the host if it couldn't. Callers read the daemon straight after
     ///     <c>StartAsync</c>, so that stays true. The loop then finds them running and only supervises.
