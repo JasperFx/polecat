@@ -61,6 +61,16 @@ internal static class JsonPathHelper
     {
         switch (expression)
         {
+            // #1234 (marten#5735): a union is stored as its bare active case, so neither IUnion.Value nor a cast to a
+            // case is a key in the JSON. A patch path through one wrote a stray "value" node beside the real data and
+            // left the union unchanged.
+            case MemberExpression member when Linq.Members.UnionShape.IsUnionValue(member):
+                throw UnionPathRefusal(member);
+
+            case UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.TypeAs } cast
+                when cast.Operand is MemberExpression castMember && Linq.Members.UnionShape.IsUnionValue(castMember):
+                throw UnionPathRefusal(cast);
+
             case MemberExpression member when IsValueOfNullable(member):
                 // x.N.Value: the serializer writes the value at N, and there is no key called value
                 CollectSegments(member.Expression!, segments, namingPolicy, serializer);
@@ -99,6 +109,10 @@ internal static class JsonPathHelper
                     $"Unsupported expression type in patch path: {expression.NodeType} ({expression.GetType().Name})");
         }
     }
+
+    private static JasperFx.BadLinqExpressionException UnionPathRefusal(Expression expression)
+        => new($"Polecat cannot patch '{expression}': a C# union is stored as its active case, so a member of a "
+               + "case has no fixed path. Patch the whole union member instead, e.g. Set(x => x.Payment, value).");
 
     /// <summary>
     ///     <c>.Value</c> on a nullable (#875). This is the rule for the patch and index paths, which
