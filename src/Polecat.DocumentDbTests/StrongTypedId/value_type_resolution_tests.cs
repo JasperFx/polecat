@@ -28,6 +28,9 @@ public readonly partial struct ResolvableStringId;
 [ValueObject<DateOnly>]
 public readonly partial struct ResolvableDateId;
 
+[ValueObject<DateTime>]
+public readonly partial struct ResolvableMomentId;
+
 [StronglyTypedId(Template.Guid)]
 public readonly partial struct GeneratedResolvableId;
 
@@ -40,6 +43,8 @@ public record struct NewLongId(long Value);
 public record struct NewStringId(string Value);
 
 public record struct NewDateId(DateOnly Value);
+
+public record struct NewMomentId(DateTime Value);
 
 /// <summary>
 ///     The shape Marten documents as valid: a public property getter for the inner value paired with
@@ -109,9 +114,12 @@ public class value_type_resolution_tests
     [InlineData(typeof(ResolvableIntId?), true)]
     [InlineData(typeof(ResolvableLongId?), true)]
     [InlineData(typeof(ResolvableStringId?), true)]
+    // #1239: DateOnly is a supported inner type since 6.3
+    [InlineData(typeof(ResolvableDateId), true)]
+    [InlineData(typeof(ResolvableDateId?), true)]
     // A wrapper over an inner type Polecat cannot store as an id is not a candidate.
-    [InlineData(typeof(ResolvableDateId), false)]
-    [InlineData(typeof(ResolvableDateId?), false)]
+    [InlineData(typeof(ResolvableMomentId), false)]
+    [InlineData(typeof(ResolvableMomentId?), false)]
     // The StronglyTypedId generator's output.
     [InlineData(typeof(GeneratedResolvableId), true)]
     // Hand-written record structs.
@@ -119,7 +127,8 @@ public class value_type_resolution_tests
     [InlineData(typeof(NewIntId), true)]
     [InlineData(typeof(NewLongId), true)]
     [InlineData(typeof(NewStringId), true)]
-    [InlineData(typeof(NewDateId), false)]
+    [InlineData(typeof(NewDateId), true)]
+    [InlineData(typeof(NewMomentId), false)]
     // Shapes that are not single-value wrappers at all.
     [InlineData(typeof(NotValidPair), false)]
     [InlineData(typeof(NoBuilder), false)]
@@ -203,8 +212,8 @@ public class value_type_resolution_tests
     }
 
     [Theory]
-    [InlineData(typeof(ResolvableDateId))]
-    [InlineData(typeof(NewDateId))]
+    [InlineData(typeof(ResolvableMomentId))]
+    [InlineData(typeof(NewMomentId))]
     [InlineData(typeof(NotValidPair))]
     [InlineData(typeof(DefinitelyNotValid))]
     public void document_mapping_rejects_an_unusable_id_type(Type idType)

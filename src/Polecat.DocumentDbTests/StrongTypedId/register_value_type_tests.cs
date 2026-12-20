@@ -94,7 +94,7 @@ public class register_value_type_tests
     // Not a wrapper at all.
     [InlineData(typeof(DefinitelyNotValid))]
     // A wrapper over an inner type Polecat cannot store.
-    [InlineData(typeof(ResolvableDateId))]
+    [InlineData(typeof(ResolvableMomentId))]
     public void sad_path_registration_throws(Type type)
     {
         var options = new StoreOptions();
