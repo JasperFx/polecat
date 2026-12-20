@@ -172,6 +172,10 @@ Where the `DbContext` reads depends on the projection's lifecycle:
 | Async | A connection to the database the daemon is working, opened around each read and closed again, so a batch holds nothing between reads |
 | Live | The same, for the session's database, unless the session already has a transaction open, in which case the read joins it |
 
+<Badge type="tip" text="6.3" /> The aggregates of a page of events are loaded with one query per thousand ids, after any
+the `DbContext` already tracks, rather than one `FindAsync` round trip per id. That matters most for a rebuild, and for a
+multi-stream projection whose grouping fans one event out to many aggregates.
+
 Commands the `DbContext` runs on Polecat's behalf go through `StoreOptions.ResiliencePipeline` along with everything else: loading a projected entity, and the flush itself. The one thing Polecat cannot wrap is a query your own projection code issues against the `DbContext` it was handed.
 
 ::: warning

@@ -91,10 +91,46 @@ public class Invoice
 
 Numeric IDs are automatically assigned using the [HiLo algorithm](#hilo-sequences).
 
+### DateOnly <Badge type="tip" text="6.3" /> {#dateonly-ids}
+
+A one-per-day read model can be keyed by the day itself, raw or wrapped by a strong-typed identifier:
+
+```cs
+public class DailyTotal
+{
+    public DateOnly Id { get; set; }
+    public decimal Amount { get; set; }
+}
+
+public readonly record struct LedgerDay(DateOnly Value);
+
+public class DayLedger
+{
+    public LedgerDay Id { get; set; }
+    public string Note { get; set; } = "";
+}
+```
+
+The id column is a SQL Server `date`, so a range query over the ids is a seek and sorts in date order. A `DateOnly` id is
+always assigned: nothing generates one, and storing a document whose id is `default(DateOnly)` is refused. Load one with
+`LoadAsync<T>(object id)`, passing the `DateOnly` or the wrapper. Wherever an id has to be text, in the document
+diagnostics for example, it is `yyyy-MM-dd`, whatever the culture. An aggregate projection can be keyed by a day too,
+for one document per day:
+
+```cs
+public partial class DailyTotalProjection : MultiStreamProjection<DailyTotal, DateOnly>
+{
+    public DailyTotalProjection()
+    {
+        Identity<OrderPlacedOn>(x => x.Day);
+    }
+}
+```
+
 ## Strongly Typed IDs
 
 Polecat supports [strong typed identifiers](https://en.wikipedia.org/wiki/Strongly_typed_identifier) —
-types that wrap one of the supported primitive ID types (`Guid`, `string`, `int`, or `long`) so that an
+types that wrap one of the supported primitive ID types (`Guid`, `string`, `int`, `long` or, since 6.3, `DateOnly`) so that an
 `OrderId` can never be passed where a `CustomerId` was meant.
 
 ### Supported Patterns
@@ -299,11 +335,10 @@ for you. The same unwrapping applies to:
   `uniqueidentifier` computed column, and the LINQ predicate matches it so the index stays seekable
 - **Flat table projections** — `map.Map(x => x.Account)` creates a column of the inner type
 
-::: tip
-A wrapper written by hand, with no JSON converter, serializes as a nested object (`{"value": ...}`) and
-will **not** match a scalar predicate. Use Vogen or StronglyTypedId for any value type you intend to
-query on a non-identity member.
-:::
+<Badge type="tip" text="6.3" /> A wrapper written by hand, with no JSON converter, serializes as a nested object
+(`{"value": ...}`). Polecat locates such a member at its inner value's key, so equality, ordering and `Contains()` on
+it work as they do for a bare scalar. Before 6.3 a predicate on one silently matched nothing. This follows the store's
+own System.Text.Json options; under a custom `ISerializer`, give the wrapper a converter that writes the inner value.
 
 A type with more than one public property — `record struct Money(decimal Amount, Guid CurrencyId)` —
 is not a strong typed identifier and is left alone as a nested JSON object, so `x.Amount.CurrencyId`
@@ -440,7 +475,7 @@ public class LegacyDoc
 ### Supported Types
 
 The `[Identity]` attribute works with all the same ID types as the conventional `Id` property:
-`Guid`, `string`, `int`, `long`, and [strongly typed ID wrappers](#strongly-typed-ids).
+`Guid`, `string`, `int`, `long`, `DateOnly`, and [strongly typed ID wrappers](#strongly-typed-ids).
 
 ## ID Member Resolution
 

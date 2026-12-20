@@ -467,3 +467,9 @@ rather than guessing, a type that is not one of the union's cases, cases the sto
 (identical shapes, two cases written as the same JSON kind, or cases told apart only by nullable properties), a
 nested union case, a union compared to a value or ordered or grouped by, and a type test on anything but a union's
 `Value`. On .NET 10 no type is a union, so none of this applies.
+
+<Badge type="tip" text="6.3" /> An object case is recognised by the properties only the other cases write and, where
+those can't rule a case out, by the properties it always writes that the other case never does. Adding a property to a
+case therefore leaves the rows stored before the change visible to a type test on that case, as they are when loaded.
+Before 6.3 a case required every property it always writes, so those rows silently dropped out of `x.Payment.Value is
+Card` and into its negation.

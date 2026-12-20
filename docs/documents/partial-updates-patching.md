@@ -41,6 +41,16 @@ session.Patch<Order>(orderId)
 
 The key is written exactly the way System.Text.Json writes it in the document, including any `DictionaryKeyPolicy` and `Encoder` you have configured, so this finds the stored entry on any host culture. `PropertyNamingPolicy` is not applied to a key, because the serializer doesn't apply it either. An index into a list, as in `x.Items[0]`, isn't supported and throws `NotSupportedException`.
 
+<Badge type="tip" text="6.3" /> A C# 15 union member is stored as its active case, with no wrapper, so a member of a case
+has no fixed path. A patch through the union's `Value`, as in `Set(x => x.Payment.Value, new Cash(8m))`, or through a cast
+to a case, is refused with a `BadLinqExpressionException`, as it is in Marten. Before 6.3 it wrote a stray `value` node
+beside the stored case and left the union unchanged. Patch the whole union member instead:
+
+```cs
+session.Patch<Order>(orderId)
+    .Set(x => x.Payment, new Payment(new Cash(8m)));
+```
+
 ### Increment a Numeric Value
 
 ```cs

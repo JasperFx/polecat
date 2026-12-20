@@ -291,6 +291,10 @@ Notes:
   (`DaemonSettings.LeadershipPollingTime`, 5 seconds by default): they stop that tenant's agents, give up its lock
   and refuse new sessions for it. **A node with no daemon doesn't read the table on its own**, so it keeps serving a
   tenant it has already cached until something does, such as `RefreshAsync()` below.
+- <Badge type="tip" text="6.3" /> Under `DaemonMode.HotCold`, a disabled or removed tenant has only its own projection
+  daemon stopped, and a tenant enabled again gets a new daemon over its database. Every other tenant's daemon keeps
+  running throughout. Before 6.3 the coordinator stopped every tenant's daemon for a leadership cycle whenever one
+  tenant's database left.
 
 This is the Polecat (SQL Server) equivalent of Marten's `MultiTenantedDatabasesViaMasterTable` /
 `MasterTableTenancy`.
