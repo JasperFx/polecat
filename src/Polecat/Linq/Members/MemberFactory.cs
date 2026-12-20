@@ -277,9 +277,17 @@ internal class MemberFactory : IMemberResolver
 
     private IQueryableMember CreateMember(string jsonPath, Type memberType)
     {
+        var underlying = Nullable.GetUnderlyingType(memberType) ?? memberType;
+
+        // marten#6335: a value wrapper the serializer writes as an object, {"value": ...}, keeps its value one level
+        // down. Located at the member itself, JSON_VALUE read null and an equality silently matched nothing.
+        if (!_isElement && InnerKeyOfObjectShapedWrapper(underlying) is { } innerKey)
+        {
+            jsonPath += SerializedNames.PathFor([innerKey], _serializer)[1..];
+        }
+
         var bareLocator = $"JSON_VALUE({_jsonColumn}, '{jsonPath}')";
         var rawLocator = bareLocator;
-        var underlying = Nullable.GetUnderlyingType(memberType) ?? memberType;
 
         if (underlying.IsEnum)
         {
@@ -444,6 +452,48 @@ internal class MemberFactory : IMemberResolver
     ///     JSON_VALUE RETURNING type list), so Guid members fall back to CAST.
     /// </summary>
     internal static bool SupportsReturning(string sqlType) => sqlType != "uniqueidentifier";
+
+    // Per factory, which is per document mapping: whether a value wrapper is written as an object is fixed by the
+    // store's serializer options
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Type, string?> _objectShapedWrappers = new();
+
+    /// <summary>
+    ///     marten#6335: the JSON key of a value wrapper's inner value when the store's System.Text.Json serializer
+    ///     writes the wrapper as an object rather than as its bare value, or null. A wrapper with a converter that
+    ///     writes the bare value (what Vogen and StronglyTypedId emit) is located at the member as before. A custom
+    ///     <see cref="ISerializer" /> is opaque, so nothing changes under one.
+    /// </summary>
+    private string? InnerKeyOfObjectShapedWrapper(Type underlying)
+    {
+        if (_options.Serializer is not Serializer) return null;
+        if (ValueTypes.TryResolve(underlying, allowReferenceTypes: true) is not { } wrapper) return null;
+
+        return _objectShapedWrappers.GetOrAdd(underlying, static (type, state) =>
+            state.factory.innerKeyFor(type, state.wrapper), (factory: this, wrapper));
+    }
+
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026:RequiresUnreferencedCode",
+        Justification = "Reads JsonTypeInfo for a document member's type from the store's own serializer options; document types and their members are preserved at registration per the AOT publishing guide.")]
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode",
+        Justification = "Reads JsonTypeInfo for a document member's type from the store's own serializer options; document types and their members are preserved at registration per the AOT publishing guide.")]
+    private string? innerKeyFor(Type type, ValueTypeInfo wrapper)
+    {
+        try
+        {
+            // As UnionShape does: a query runs after the store is configured, and GetTypeInfo needs the options read-only
+            if (!_jsonOptions.IsReadOnly) _jsonOptions.MakeReadOnly(populateMissingResolver: true);
+
+            var info = _jsonOptions.GetTypeInfo(type);
+            if (info.Kind != System.Text.Json.Serialization.Metadata.JsonTypeInfoKind.Object) return null;
+
+            return info.Properties
+                .FirstOrDefault(x => x.AttributeProvider is MemberInfo m && m.Name == wrapper.ValueProperty.Name)?.Name;
+        }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
 
     private string BuildJsonPath(Expression expression)
         => SerializedNames.PathFor(
