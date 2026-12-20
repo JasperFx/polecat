@@ -238,6 +238,15 @@ internal class EfCoreProjectionStorage<
         }
     }
 
+    // Ids per LoadManyAsync query. Keeps the IN list well below SQL Server's 2,100 parameter limit however the
+    // provider translates a parameterized collection, while still costing one round trip per thousand slices
+    private const int LoadManyChunkSize = 1000;
+
+    /// <summary>
+    ///     marten#6345. Loads the aggregates of every slice in a page. Ids are queried in chunks instead of one
+    ///     <c>FindAsync</c> round trip each, which made rebuilds of EF Core projections bound by database round
+    ///     trips, especially for custom groupings that fan one event out into many slices.
+    /// </summary>
     public async Task<IReadOnlyDictionary<TId, TDoc>> LoadManyAsync(TId[] identities,
         CancellationToken cancellationToken)
     {
@@ -245,20 +254,69 @@ internal class EfCoreProjectionStorage<
         try
         {
             var dict = new Dictionary<TId, TDoc>();
+            if (identities.Length == 0)
+            {
+                return dict;
+            }
+
+            // Entities the DbContext already tracks are returned as they are, exactly as FindAsync resolves
+            // them, including ones added earlier in the same batch that are not in the database yet
+            var local = _dbContext.Set<TDoc>().Local;
+            var untracked = new List<TId>();
             foreach (var id in identities)
             {
-                var doc = await FindAsync([id], cancellationToken);
-                if (doc != null)
+                var entry = local.FindEntry(id);
+                if (entry != null)
                 {
-                    dict[id] = doc;
+                    dict[id] = entry.Entity;
+                }
+                else
+                {
+                    untracked.Add(id);
                 }
             }
+
+            var keyName = primaryKeyName();
+            foreach (var chunk in untracked.Chunk(LoadManyChunkSize))
+            {
+                // A list rather than the chunk array: with C# 14's first-class spans, array.Contains can bind to
+                // MemoryExtensions.Contains, which not every supported EF Core version translates
+                var ids = chunk.ToList();
+                var query = _dbContext.Set<TDoc>()
+                    .AsTracking()
+                    .Where(x => ids.Contains(EF.Property<TId>(x, keyName)));
+
+                // #846: the read belongs to the session's unit of work, like every other read this storage makes
+                var entities = _session == null
+                    ? await query.ToListAsync(cancellationToken)
+                    : await _session.ExecuteInUnitOfWorkAsync(
+                        async t => await query.ToListAsync(t), cancellationToken);
+
+                foreach (var entity in entities)
+                {
+                    dict[IdentityUnsafe(entity)] = entity;
+                }
+            }
+
             return dict;
         }
         finally
         {
             _dbContextLock.Release();
         }
+    }
+
+    private string primaryKeyName()
+    {
+        var entityType = _dbContext.Model.FindEntityType(typeof(TDoc))
+                         ?? throw new InvalidOperationException(
+                             $"{typeof(TDoc).Name} is not mapped in {typeof(TDbContext).Name}");
+
+        var pk = entityType.FindPrimaryKey()
+                 ?? throw new InvalidOperationException(
+                     $"{typeof(TDoc).Name} has no primary key configured in {typeof(TDbContext).Name}");
+
+        return pk.Properties[0].Name;
     }
 
     public void StoreProjection(TDoc aggregate, IEvent? lastEvent, AggregationScope scope)
