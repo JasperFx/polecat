@@ -45,7 +45,8 @@ internal class PatchOperation : Polecat.Internal.IStorageOperation, Weasel.Stora
     ///     #1242: true for a patch that was never given anything to do. <c>Patch&lt;T&gt;()</c> queues the
     ///     operation when it is called, before any action is added, and an operation with no actions writes no
     ///     SQL at all. Sent as it is, that is a batch command with no text, which SqlClient refuses for the
-    ///     whole save. Marten writes nothing for it, so a flush leaves it out (see <see cref="IsEmptyPatch" />).
+    ///     whole save, so a flush leaves it out (see <see cref="IsEmptyPatch" />). Marten has the same bug
+    ///     (marten#6361).
     /// </summary>
     internal bool IsEmpty => _actions.Count == 0;
 
