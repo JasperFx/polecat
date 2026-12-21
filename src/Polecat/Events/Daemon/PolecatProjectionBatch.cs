@@ -237,7 +237,8 @@ internal class PolecatProjectionBatch : ProjectionBatchBase<IDocumentSession>,
                     // #919: a projection can take a document's id from an event's data
                     await sessionBase.AssertStringKeysFitAsync(token).ConfigureAwait(false);
 
-                    allOps.AddRange(workTracker.Operations);
+                    // #1242: a patch that was never given an action writes nothing
+                    allOps.AddRange(workTracker.Operations.Where(op => !Polecat.Patching.PatchOperation.IsEmptyPatch(op)));
                 }
             }
         }

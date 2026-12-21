@@ -12,6 +12,9 @@ session.Patch<Order>(orderId)
 await session.SaveChangesAsync();
 ```
 
+<Badge type="tip" text="6.3" /> A patch that is given no operation, `session.Patch<Order>(orderId)` on its own,
+writes nothing: `SaveChangesAsync()` leaves it out and saves the rest of the session's work, as Marten does.
+
 ## Available Operations
 
 ### Set a Value

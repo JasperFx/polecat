@@ -1167,6 +1167,11 @@ internal class PolecatLinqQueryProvider : IPolecatAsyncQueryProvider,
 
         // Compile the rewritten selector to a Func<TOuter, TInner?, TResultElement>
         var funcType = typeof(Func<,,>).MakeGenericType(outerType, innerType, resultElementType);
+
+        // #1243: a left join's inner document is null for a row with no match (a right join is a left join with
+        // the sides swapped), and a selector that reads through it gets null, as it would from Marten's SQL.
+        if (isLeftJoin) rewrittenSelector = Joins.UnmatchedSideReads.NullPropagating(rewrittenSelector);
+
         var compiledSelector = rewrittenSelector.Compile();
 
         // Create and invoke JoinListHandler<TOuter, TInner, TResultElement>

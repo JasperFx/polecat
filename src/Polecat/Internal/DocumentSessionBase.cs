@@ -1072,7 +1072,12 @@ internal abstract class DocumentSessionBase : QuerySession, IDocumentSession
             //
             // #1172: in lock order, so two sessions writing neighbouring ids into one table cannot each
             // hold a key-range lock the other needs. See DocumentWriteLockOrder for what it will not move.
-            var remainingOps = Operations.DocumentWriteLockOrder.Arrange(_workTracker.Operations,
+            //
+            // #1242: a patch that was never given an action writes nothing, so it is left out of the batch.
+            var queuedOps = _workTracker.Operations.Any(Patching.PatchOperation.IsEmptyPatch)
+                ? _workTracker.Operations.Where(op => !Patching.PatchOperation.IsEmptyPatch(op)).ToList()
+                : (IReadOnlyList<Weasel.Storage.IStorageOperation>)_workTracker.Operations;
+            var remainingOps = Operations.DocumentWriteLockOrder.Arrange(queuedOps,
                 type => _providers.GetProvider(type).Mapping);
             if (remainingOps.Count > 0)
             {

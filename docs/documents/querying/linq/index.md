@@ -275,8 +275,16 @@ var rows = await session.Query<Customer>()
 <!-- endSnippet -->
 
 `Where()`, `OrderBy()`, `Skip()`/`Take()`, `First()`, `Single()`, `Count()`, `Any()`, `Distinct()` and
-`Select()` can follow the join. The result selector runs in memory, so on a left or right join test the
-side that may be missing for `null`, as above. A join is refused, naming the operator, when the GroupJoin
+`Select()` can follow the join. The result selector runs in memory, over the two documents.
+
+<Badge type="tip" text="6.3" /> On a left or right join, the side with no match reads as SQL's `NULL` would,
+as it does in Marten: a member or method read through it is `null`, so `(c, o) => new { c.Name, o!.Status }`
+gives a `null` `Status` for a customer without orders rather than throwing `NullReferenceException`. A chain
+such as `o!.ShipTo.City` or `o!.Status.ToUpper()` is `null` at whichever step is missing. A value-typed
+member reads as its default (`o!.Amount` is `0m`) unless the selector converts it to a nullable type, as in
+`(decimal?)o!.Amount`, which is `null`. Testing for `null` yourself, as above, works the same as before.
+
+A join is refused, naming the operator, when the GroupJoin
 path cannot answer it exactly: an operator other than `Where()` before the join on either source, an inner
 source that is not a filtered `session.Query<T>()`, a composite or computed key, the `IEqualityComparer`
 overload, a join of a join, a `Where()` after a left join on the side that may have no match (it would
