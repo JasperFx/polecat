@@ -41,6 +41,18 @@ internal class PatchOperation : Polecat.Internal.IStorageOperation, Weasel.Stora
     public Type DocumentType => _mapping.DocumentType;
     public OperationRole Role() => OperationRole.Patch;
 
+    /// <summary>
+    ///     #1242: true for a patch that was never given anything to do. <c>Patch&lt;T&gt;()</c> queues the
+    ///     operation when it is called, before any action is added, and an operation with no actions writes no
+    ///     SQL at all. Sent as it is, that is a batch command with no text, which SqlClient refuses for the
+    ///     whole save. Marten writes nothing for it, so a flush leaves it out (see <see cref="IsEmptyPatch" />).
+    /// </summary>
+    internal bool IsEmpty => _actions.Count == 0;
+
+    /// <summary>#1242: whether a flush should leave <paramref name="operation" /> out. See <see cref="IsEmpty" />.</summary>
+    internal static bool IsEmptyPatch(Weasel.Storage.IStorageOperation operation)
+        => operation is PatchOperation { IsEmpty: true };
+
     public void ConfigureCommand(ICommandBuilder builder)
     {
         if (_matchedRowsScope is not null && _actions.Count > 1)
