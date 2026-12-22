@@ -619,7 +619,7 @@ public class StoreOptions
         // custom ISerializer is its own business, and the docs say so.
         if (Serializer is Weasel.Core.SystemTextJsonSerializer stj)
         {
-            BinaryDocumentTypeInfoResolver.ExcludeFrom(stj.Options);
+            Polecat.Serialization.BinaryDocumentTypeInfoResolver.ExcludeFrom(stj.Options);
         }
     }
 

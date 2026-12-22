@@ -957,14 +957,21 @@
              (DcbDateOnlyTagCompliance, DateOnlyIdDocumentCompliance), matching Marten 10.5.0. -->
         <!-- JasperFx 3.33.0 (from 3.32.1): the JasperFx.IBinaryDocument marker (jasperfx#1460) and
              BinaryDocumentCompliance, for binary documents (port of marten#6351 / marten#6355). -->
-        <PackageVersion Include="JasperFx" Version="3.33.0" />
-        <PackageVersion Include="JasperFx.Events" Version="3.33.0" />
+        <!-- JasperFx 3.36.1 (from 3.33.0), Polecat 6.4: the line Marten 10.6.0 ships on. It carries the shared
+             compliance suites of 3.35.0 and 3.36.0 (#1250), BoundaryAggregates.IsBoundaryAggregate (#1248) and the
+             daemon seams of jasperfx#1493. -->
+        <PackageVersion Include="JasperFx" Version="3.36.1" />
+        <PackageVersion Include="JasperFx.Events" Version="3.36.1" />
         <!--
              The shared cross-store event sourcing compliance suites. Source-only package: the
              suites compile inside Polecat.Tests.Shared (#1063) so JasperFx's aggregate source generator binds
              Polecat's own session types.
         -->
-        <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.33.0" />
+        <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.36.1" />
+        <!-- jasperfx#1475 (#1250): the shared suites for the .NET integrations (ASP.NET Core streaming results, EF Core
+             projections). Source-only like the package above; enrolled by Polecat.AspNetCore.Testing and
+             Polecat.EntityFrameworkCore.Tests. -->
+        <PackageVersion Include="JasperFx.Events.ComplianceTests.DotNet" Version="3.36.1" />
         <!-- Pin the sibling JasperFx packages for parity with Marten 9's matrix
              even though Polecat doesn't currently reference them directly —
              keeps the lockstep matrix coherent when transitive resolution
@@ -972,7 +979,7 @@
              JasperFx.RuntimeCompiler is deliberately NOT pinned: nothing in Polecat references it,
              directly or transitively (projection dispatch is source-generated, and Polecat.AotSmoke
              proves a consumer builds without it), so a pin only invited needless bumps. -->
-        <PackageVersion Include="JasperFx.SourceGenerator" Version="3.33.0" />
+        <PackageVersion Include="JasperFx.SourceGenerator" Version="3.36.1" />
         <!-- 7.1.2 (#1123): the floor Weasel.SqlServer 10.0.0-rc.1 depends on, and the first SqlClient whose
              transitive System.Security.Cryptography.Pkcs (9.0.21) carries the GHSA-846f-f764-76mx fix, so the
              direct Pkcs override is gone. -->
@@ -1606,9 +1613,13 @@
         <!-- Weasel 10.1.0 (from 10.0.1, through 10.0.2/10.0.3), Polecat 6.2: the line Marten 10.2.0 ships on. -->
         <!-- Weasel 10.3.0 (from 10.1.0), Polecat 6.3: StorageColumnType.Date and the DateOnly id support in
              Weasel.Storage, the line Marten 10.5.0 ships on. -->
-        <PackageVersion Include="Weasel.EntityFrameworkCore" Version="10.3.0" />
-        <PackageVersion Include="Weasel.SqlServer" Version="10.3.0" />
-        <PackageVersion Include="Weasel.Storage" Version="10.3.0" />
+        <!-- Weasel 10.4.0 (from 10.3.0), Polecat 6.4: the shared binary-document types (weasel#956), which replace
+             Polecat's own DocumentBinaryDataBinder and BinaryDocumentTypeInfoResolver. Weasel.Core is pinned with the
+             rest so the lockstep matrix stays coherent rather than resolving transitively. -->
+        <PackageVersion Include="Weasel.Core" Version="10.4.0" />
+        <PackageVersion Include="Weasel.EntityFrameworkCore" Version="10.4.0" />
+        <PackageVersion Include="Weasel.SqlServer" Version="10.4.0" />
+        <PackageVersion Include="Weasel.Storage" Version="10.4.0" />
 
         <!-- Strongly typed IDs. Both generators are test-only: they prove Polecat's value-type id
              support against the two libraries Marten's ValueTypeTests exercise. StronglyTypedId emits
@@ -1618,7 +1629,7 @@
         <PackageVersion Include="Vogen" Version="7.0.0" />
 
         <!-- Source generators (matched to JasperFx.Events above) -->
-        <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.33.0" />
+        <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.36.1" />
 
         <!-- Build automation -->
         <PackageVersion Include="Nuke.Common" Version="9.0.4" />
