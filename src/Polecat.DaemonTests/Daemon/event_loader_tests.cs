@@ -352,11 +352,14 @@ public class event_loader_tests : IntegrationContext
         await theSession.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
+    // #1259: a row reads back as the registered type stored under its `type` name before its dotnet_type is tried, as in
+    // Marten, so an event is only unresolvable when neither names a type this store knows. The alias goes too.
     private async Task CorruptDotNetTypeAsync(long seqId, string? dotNetType)
     {
         await using var conn = await OpenConnectionAsync();
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "UPDATE [dbo].[pc_events] SET dotnet_type = @type WHERE seq_id = @seq;";
+        cmd.CommandText =
+            "UPDATE [dbo].[pc_events] SET dotnet_type = @type, type = 'nope_not_a_real_event_type' WHERE seq_id = @seq;";
         cmd.Parameters.AddWithValue("@type", (object?)dotNetType ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@seq", seqId);
         await cmd.ExecuteNonQueryAsync();
