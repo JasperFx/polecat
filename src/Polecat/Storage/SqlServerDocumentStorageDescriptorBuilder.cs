@@ -31,13 +31,14 @@ namespace Polecat.Storage;
 ///         </item>
 ///         <item>
 ///             <c>last_modified</c>/<c>created_at</c> are server-side via
-///             <c>SYSDATETIMEOFFSET()</c> (weasel#336 injectable timestamp SQL).
+///             the save's one timestamp, or <c>SYSDATETIMEOFFSET()</c> outside a save (#1263, weasel#336 injectable timestamp SQL).
 ///         </item>
 ///     </list>
 /// </remarks>
 internal static class SqlServerDocumentStorageDescriptorBuilder
 {
-    private const string ServerTimestamp = "SYSDATETIMEOFFSET()";
+    // #1263: the save's one timestamp, or the statement's clock outside a save. See SaveTimestamp.
+    private const string ServerTimestamp = Polecat.Internal.Sessions.SaveTimestamp.Sql;
 
     private const string UpsertLockHint = "HOLDLOCK";
 
@@ -166,7 +167,7 @@ internal static class SqlServerDocumentStorageDescriptorBuilder
             mapping.Metadata.LastModified.Name, mapping.Metadata.LastModified.Member, ServerTimestamp);
         AddWrittenBinder(plan, lastModified, mapping.Metadata.LastModified.Member is not null);
 
-        // created_at: read-only projection; the INSERT branch bakes SYSDATETIMEOFFSET().
+        // created_at: read-only projection; the INSERT branch bakes ServerTimestamp (#1263).
         // Parity: ICreated documents get created_at applied on load.
         var createdMember = mapping.Metadata.CreatedAt.Member
                             ?? (typeof(Polecat.Metadata.ICreated).IsAssignableFrom(typeof(TDoc))

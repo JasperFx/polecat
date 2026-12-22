@@ -1043,6 +1043,7 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
 
         using var tx = _transactional.Transaction!;
         var committed = false;
+        var saveTimestampSet = false;
 
         try
         {
@@ -1105,6 +1106,11 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
                 await using var batch = new SqlBatch();
                 var builder = new BatchBuilder(batch);
 
+                // #1263: every document this save writes gets one timestamp, set ahead of the first operation and
+                // cleared after the last. See SaveTimestamp.
+                SaveTimestamp.WriteSet(builder);
+                saveTimestampSet = true;
+
                 var operations = remainingOps;
                 for (var i = 0; i < operations.Count; i++)
                 {
@@ -1113,6 +1119,7 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
                         operations[i], builder, (Weasel.Storage.IStorageSession)this);
                 }
 
+                SaveTimestamp.WriteClear(builder);
                 builder.Compile();
 
                 try
@@ -1285,6 +1292,12 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
                 // Transaction below would otherwise let the next save begin a clean transaction and
                 // quietly carry on without the lock or the snapshot.
                 _transactional.MarkSessionUnusable(failure);
+            }
+
+            // #1263: a batch that failed part way never ran its last command, which clears the save's timestamp
+            if (saveTimestampSet && !committed)
+            {
+                await SaveTimestamp.ClearAsync(_transactional.Connection).ConfigureAwait(false);
             }
 
             if (!committed)

@@ -66,7 +66,7 @@ internal class PatchOperation : Polecat.Internal.IStorageOperation, Weasel.Stora
         {
             builder.Append($"UPDATE {_mapping.QualifiedTableName} SET data = ");
             action(builder);
-            builder.Append($", last_modified = SYSDATETIMEOFFSET(){versionChange} WHERE (");
+            builder.Append($", last_modified = {Polecat.Internal.Sessions.SaveTimestamp.Sql}{versionChange} WHERE ("); // #1263
             _whereClauseWriter(builder);
             builder.Append($"){liveRowsOnly};\n");
         }
@@ -119,7 +119,7 @@ internal class PatchOperation : Polecat.Internal.IStorageOperation, Weasel.Stora
         {
             builder.Append($"UPDATE {table} SET data = ");
             action(builder);
-            builder.Append($", last_modified = SYSDATETIMEOFFSET(){versionChange} WHERE ");
+            builder.Append($", last_modified = {Polecat.Internal.Sessions.SaveTimestamp.Sql}{versionChange} WHERE "); // #1263
             _matchedRowsScope!(builder);
             builder.Append("id IN (SELECT id FROM @pc_patched);\n");
         }

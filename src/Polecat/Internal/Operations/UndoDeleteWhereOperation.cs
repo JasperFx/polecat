@@ -50,7 +50,7 @@ internal class UndoDeleteWhereOperation : IStorageOperation, Weasel.Storage.NoDa
         _undeleteFragment.Apply(builder);
         if (_movesVersion)
         {
-            builder.Append(", version = version + 1, last_modified = SYSDATETIMEOFFSET()");
+            builder.Append($", version = version + 1, last_modified = {Sessions.SaveTimestamp.Sql}"); // #1263
         }
 
         builder.Append(" WHERE ");
