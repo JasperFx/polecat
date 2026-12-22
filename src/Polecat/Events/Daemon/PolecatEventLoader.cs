@@ -160,6 +160,31 @@ internal class PolecatEventLoader : EventLoaderBase
     protected override void ReportLastObservedSequence(EventPage page, long? lastObservedSequence)
         => page.LastObservedSequence = lastObservedSequence;
 
+    /// <summary>
+    ///     #1260: an event skipped under <c>SkipSerializationErrors</c> is dead-lettered for the shard, as Marten's loader
+    ///     does, so the skip leaves a record of what was not applied. An unknown event type skipped under
+    ///     <c>SkipUnknownEvents</c> is not: there is no body to keep for it, and Marten only logs it too.
+    /// </summary>
+    protected override async ValueTask RecordSkippedEventAsync(Exception ex, EventRequest request,
+        CancellationToken token)
+    {
+        var failure = findDeserializationFailure(ex);
+        if (failure == null || request.Runtime == null) return;
+
+        await request.Runtime.RecordDeadLetterEventAsync(failure.ToDeadLetterEvent(request.Name))
+            .ConfigureAwait(false);
+    }
+
+    private static EventDeserializationFailureException? findDeserializationFailure(Exception? ex)
+    {
+        for (var current = ex; current != null; current = current.InnerException)
+        {
+            if (current is EventDeserializationFailureException failure) return failure;
+        }
+
+        return null;
+    }
+
     // #368 / jasperfx#565: a typed exception carrying its own ShardFailureCategory, so a shard paused by an
     // unregistered event type reports UnknownEventType with the offending sequence rather than classifying
     // as Other with no detail.

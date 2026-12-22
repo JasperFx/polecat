@@ -936,7 +936,9 @@ opts.Projections.RebuildErrors.ApplyErrors = ProjectionErrorAction.Skip;
 `false` is `Pause`. `SkipUnknownEvents` skips an event whose type the store doesn't know, and is on by default for a continuous run.
 
 A skipped event is stored as a `DeadLetterEvent` document, in `pc_doc_deadletterevent`, with the projection, the shard,
-the event's sequence and the exception. Query it like any other document:
+the event's sequence and the exception. Before 6.5 an event skipped because it couldn't be deserialized was left out
+without one <Badge type="tip" text="6.5" /> ([#1260](https://github.com/JasperFx/polecat/issues/1260)); an event of an
+unknown type skipped under `SkipUnknownEvents` still isn't dead-lettered, as in Marten. Query it like any other document:
 
 <!-- snippet: sample_polecat_reading_dead_letters -->
 <a id='snippet-sample_polecat_reading_dead_letters'></a>

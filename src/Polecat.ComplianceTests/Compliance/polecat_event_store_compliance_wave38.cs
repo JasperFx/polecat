@@ -55,20 +55,7 @@ public class multi_database_daemon_compliance
     : MultiDatabaseDaemonCompliance<PolecatComplianceFixture, IDocumentSession, IQuerySession>;
 
 public class daemon_error_handling_compliance
-    : DaemonErrorHandlingCompliance<PolecatComplianceFixture, IDocumentSession, IQuerySession>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        PolecatComplianceKnownGaps.SkipIfKnownGap(Gaps);
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(an_unreadable_event_under_the_skip_policy_is_dead_lettered_and_the_shard_carries_on)] =
-            "an event the daemon cannot deserialize under the skip policy is not written to the dead letter table"
-    };
-}
+    : DaemonErrorHandlingCompliance<PolecatComplianceFixture, IDocumentSession, IQuerySession>;
 
 // jasperfx#1488 part 3: database-per-tenant tenancy. Its three databases are scoped per worker (ConnectionSource.Scoped)
 // and kept between runs, like the explorer arms' (wave 18).
