@@ -95,6 +95,10 @@ session.Patch<Order>(orderId)
 
 `Remove`, `AppendIfNotExists` and `InsertIfNotExists` match an element exactly, whatever the database's collation: `"ABC"` is not `"abc"`, `"abc "` is not `"abc"`, and the string `"1"` is not the number `1`.
 
+A `Remove` from a member the document doesn't have leaves the document unchanged, as in Marten
+<Badge type="tip" text="6.5" />. Before 6.5 it wrote an empty array there
+([#1267](https://github.com/JasperFx/polecat/issues/1267)).
+
 ### Duplicate a Value
 
 Copy a value to multiple destinations:

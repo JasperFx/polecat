@@ -601,6 +601,9 @@ internal class PatchOperation : Polecat.Internal.IStorageOperation, Weasel.Stora
 
     private static void WriteRebuiltArray(ICommandBuilder builder, string path, Action<ICommandBuilder> writeKeep)
     {
+        // #1267 (marten#6407): a member that is not there, or holds a scalar, leaves the document as it was. Rebuilding
+        // it from nothing would write an empty array where there was none; Marten leaves the document unchanged.
+        builder.Append($"CASE WHEN JSON_QUERY(data, {path}) IS NULL THEN data ELSE ");
         builder.Append($"JSON_MODIFY({Document}, {path}, JSON_QUERY(");
         builder.Append("COALESCE(");
         builder.Append("'[' + (");
@@ -610,7 +613,7 @@ internal class PatchOperation : Polecat.Internal.IStorageOperation, Weasel.Stora
         builder.Append("WHERE ");
         writeKeep(builder);
         builder.Append(") + ']', '[]')");
-        builder.Append("))");
+        builder.Append(")) END");
     }
 
     internal static Action<ICommandBuilder> RemoveScalarFirst(string jsonPath, ScalarElement element)
