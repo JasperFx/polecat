@@ -69,6 +69,14 @@ public partial class PolecatComplianceFixture
     // ------------------------------------------------------------------ jasperfx#1472: the DCB half
 
     /// <summary>
+    ///     #1248 (jasperfx#1454, marten#6362). <c>EventGraph.ResolveAggregateIdType</c> asks
+    ///     <c>BoundaryAggregates.IsBoundaryAggregate</c> whether a DCB fetch's aggregate is a boundary aggregate, so one
+    ///     the source generator inferred from its use (no <c>[BoundaryAggregate]</c>) is fetched by its
+    ///     <c>string</c>-keyed evolver.
+    /// </summary>
+    public override bool SupportsInferredBoundaryAggregates => true;
+
+    /// <summary>
     ///     <c>IBatchedQuery.Events.QueryByTags</c> and <c>AggregateByTags&lt;T&gt;</c>, which
     ///     <see cref="PolecatComplianceBatch" /> forwards to.
     /// </summary>

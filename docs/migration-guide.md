@@ -357,7 +357,7 @@ later:
 // Upgrade with the Polecat 5 defaults, then take the new ones one at a time
 options.RestoreV5Defaults();
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.DocumentDbTests/Configuration/polecat_6_default_tests.cs#L117-L120' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_restore_v5_defaults' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.DocumentDbTests/Configuration/polecat_6_default_tests.cs#L120-L123' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_restore_v5_defaults' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 **Inline projections now run their side effects.** `EnableSideEffectsOnInlineProjections` is on by default, so

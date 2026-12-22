@@ -1091,7 +1091,8 @@ public partial class EventGraph : EventRegistry, IAggregationSourceFactory<IQuer
     /// </summary>
     /// <remarks>
     ///     <para>
-    ///     <see cref="BoundaryAggregateAttribute" /> is an explicit opt-out of single-stream
+    ///     A boundary aggregate (<see cref="BoundaryAggregateAttribute" />, or one the source generator inferred from
+    ///     its use, #1248) is an explicit opt-out of single-stream
     ///     identity (polecat#521). A DCB boundary aggregate is <em>defined</em> by spanning streams
     ///     by tag rather than being keyed to one, so demanding an <c>Id</c> asks its author for a
     ///     member the model has no use for — and Polecat's own DCB docs told them they did not need
@@ -1115,7 +1116,12 @@ public partial class EventGraph : EventRegistry, IAggregationSourceFactory<IQuer
     /// </remarks>
     private Type ResolveAggregateIdType(Type aggregateType)
     {
-        if (aggregateType.GetCustomAttribute<BoundaryAggregateAttribute>(false) is not null)
+        // #1248 (jasperfx#1454, marten#6362): asked of JasperFx rather than read off [BoundaryAggregate] directly.
+        // Besides the attribute, BoundaryAggregates also answers true for a type the source generator inferred as a
+        // boundary aggregate from its use in its own assembly ([DcbModel] / [BoundaryModel] / [ReadDcbModel],
+        // IEventBoundary<T> parameters, FetchForWritingByTags<T> / AggregateByTagsAsync<T> calls). The generator
+        // keyed that type's evolver on string too, so string is the identity that finds it.
+        if (BoundaryAggregates.IsBoundaryAggregate(aggregateType))
         {
             return typeof(string);
         }
@@ -1131,7 +1137,8 @@ public partial class EventGraph : EventRegistry, IAggregationSourceFactory<IQuer
                 "aggregates need a public property named 'Id', or one marked with [Identity], of " +
                 "type Guid, string, int, or long. An aggregate reached only through a DCB tag " +
                 "boundary has no stream to be keyed to — mark it [BoundaryAggregate] " +
-                "(JasperFx.Events.Aggregation) instead of giving it an identity it has no use for.",
+                "(JasperFx.Events.Aggregation), or use it as a boundary in its own assembly so the source " +
+                "generator infers it, instead of giving it an identity it has no use for.",
                 e);
         }
     }

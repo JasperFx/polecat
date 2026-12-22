@@ -779,7 +779,7 @@ limits are all in [Single Tag Projections](/events/projections/single-tag-projec
 
 The `StudentCourseEnrollment` aggregate above carries an `Id` property, so Polecat's source generator emits its evolver automatically and no extra annotation is needed.
 
-Some DCB aggregates, though, are *pure boundary aggregates*: they span streams only by tag and have **no single-stream identity** -- no `Id` property and no `[AggregateIdentity]`. For these, mark the aggregate type with `[BoundaryAggregate]` (from `JasperFx.Events.Aggregation`) so the source generator emits an evolver for it:
+Some DCB aggregates, though, are *pure boundary aggregates*: they span streams only by tag and have **no single-stream identity** -- no `Id` property and no `[AggregateIdentity]`. For these, mark the aggregate type with `[BoundaryAggregate]` (from `JasperFx.Events.Aggregation`) so the source generator emits an evolver for it, or let the generator infer it from how you use it (see [Inferred Boundary Aggregates](#inferred-boundary-aggregates) below):
 
 ```csharp
 using JasperFx.Events.Aggregation;
@@ -815,7 +815,37 @@ against the boundary aggregate whether or not any tag type names it. What `ForAg
 event appended through the boundary lands on: the stream named by the first `ForAggregate` tag, or a new stream for
 every event when no tag has one. See [Tag Routing](#tag-routing).
 
-**Why the marker is required.** Without a single-stream identity the source generator can't infer a `TId`, so it *intentionally* emits nothing. A bare no-`Id` aggregate is far more often a forgotten `Id` property than a deliberate boundary aggregate, and silently generating an evolver would mask that mistake -- so `[BoundaryAggregate]` is the explicit opt-in. Without it, the DCB fetch/aggregate path fails fast at runtime:
+### Inferred Boundary Aggregates <Badge type="tip" text="6.4" /> {#inferred-boundary-aggregates}
+
+The `[BoundaryAggregate]` marker isn't needed when the aggregate's own assembly uses the type as a boundary. The
+JasperFx source generator (JasperFx 3.34 and later) treats an identity-less aggregate as a boundary aggregate when that
+assembly calls `FetchForWritingByTags<T>()` or `AggregateByTagsAsync<T>()` with it, takes an `IEventBoundary<T>`
+parameter, or uses it as a Wolverine `[DcbModel]`, `[BoundaryModel]` or `[ReadDcbModel]`:
+
+<!-- snippet: sample_polecat_dcb_inferred_boundary_aggregate -->
+<a id='snippet-sample_polecat_dcb_inferred_boundary_aggregate'></a>
+```cs
+// A boundary aggregate with no [BoundaryAggregate] marker and no identity. The
+// FetchForWritingByTags<TheaterSeatCount>() and AggregateByTagsAsync<TheaterSeatCount>() calls
+// below, in this same assembly, are what make the source generator treat it as one
+// (jasperfx#1454, polecat#1248).
+public partial class TheaterSeatCount
+{
+    public int Reserved { get; set; }
+
+    public void Apply(TheaterSeatReserved _) => Reserved++;
+    public void Apply(TheaterSeatReleased _) => Reserved--;
+}
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/dcb_inferred_boundary_aggregate_tests.cs#L15-L29' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_dcb_inferred_boundary_aggregate' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Polecat asks JasperFx's `BoundaryAggregates.IsBoundaryAggregate(type)` which types those are, so an inferred boundary
+aggregate is fetched exactly like one marked `[BoundaryAggregate]`. Before 6.4 Polecat looked for the attribute alone,
+and an inferred one failed because it was resolved as an ordinary aggregate that needs an `Id`
+([#1248](https://github.com/JasperFx/polecat/issues/1248)).
+
+**Why the marker, or a use the generator can see, is required.** Without a single-stream identity the source generator can't infer a `TId`, so it *intentionally* emits nothing for an identity-less aggregate it has no other reason to treat as a boundary. A bare no-`Id` aggregate is far more often a forgotten `Id` property than a deliberate boundary aggregate, and silently generating an evolver would mask that mistake. The generator only sees uses in the aggregate's **own** assembly, so a boundary aggregate used only from another assembly still needs `[BoundaryAggregate]` (the generator's JFXEVT022 warning points this out). Without either, the DCB fetch/aggregate path fails fast at runtime:
 
 ```
 InvalidProjectionException: No source-generated dispatcher found
