@@ -297,6 +297,43 @@ internal class NestedTenantSession : ITenantOperations
     public void UpdateRevision<T>(T document, long revision) where T : notnull
         => _parent.UpdateRevision(document, revision);
 
+    // #1252: checked under this scope's tenant
+    public void AssertExpectedVersion<T>(T entity, Guid version) where T : notnull
+        => _parent.QueueExpectedVersionAssertion<T>(entity, isDocument: true, version, null, _tenantId);
+
+    public void AssertExpectedVersion<T>(object id, Guid version) where T : notnull
+        => _parent.QueueExpectedVersionAssertion<T>(id, isDocument: false, version, null, _tenantId);
+
+    public void AssertExpectedVersion<T>(Guid id, Guid version) where T : notnull
+        => _parent.QueueExpectedVersionAssertion<T>(id, isDocument: false, version, null, _tenantId);
+
+    public void AssertExpectedVersion<T>(string id, Guid version) where T : notnull
+        => _parent.QueueExpectedVersionAssertion<T>(id, isDocument: false, version, null, _tenantId);
+
+    public void AssertExpectedVersion<T>(int id, Guid version) where T : notnull
+        => _parent.QueueExpectedVersionAssertion<T>(id, isDocument: false, version, null, _tenantId);
+
+    public void AssertExpectedVersion<T>(long id, Guid version) where T : notnull
+        => _parent.QueueExpectedVersionAssertion<T>(id, isDocument: false, version, null, _tenantId);
+
+    public void AssertExpectedRevision<T>(T entity, long revision) where T : notnull
+        => _parent.QueueExpectedVersionAssertion<T>(entity, isDocument: true, null, revision, _tenantId);
+
+    public void AssertExpectedRevision<T>(object id, long revision) where T : notnull
+        => _parent.QueueExpectedVersionAssertion<T>(id, isDocument: false, null, revision, _tenantId);
+
+    public void AssertExpectedRevision<T>(Guid id, long revision) where T : notnull
+        => _parent.QueueExpectedVersionAssertion<T>(id, isDocument: false, null, revision, _tenantId);
+
+    public void AssertExpectedRevision<T>(string id, long revision) where T : notnull
+        => _parent.QueueExpectedVersionAssertion<T>(id, isDocument: false, null, revision, _tenantId);
+
+    public void AssertExpectedRevision<T>(int id, long revision) where T : notnull
+        => _parent.QueueExpectedVersionAssertion<T>(id, isDocument: false, null, revision, _tenantId);
+
+    public void AssertExpectedRevision<T>(long id, long revision) where T : notnull
+        => _parent.QueueExpectedVersionAssertion<T>(id, isDocument: false, null, revision, _tenantId);
+
     public void QueueSqlCommand(string sql, params object[] parameterValues)
         => _parent.QueueSqlCommand(sql, parameterValues);
 

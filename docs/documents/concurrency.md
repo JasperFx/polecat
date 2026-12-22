@@ -180,6 +180,38 @@ interface wins over a mapped member, so mapping the version on a type that alrea
 only relocates where the value is read from and written to.
 :::
 
+## Checking a Version Without Writing <Badge type="tip" text="6.4" /> {#checking-a-version-without-writing}
+
+A command can read one document to decide whether it may change another. `AssertExpectedVersion` and
+`AssertExpectedRevision` register the version you read as a check that runs when the session saves, without writing the
+document you read:
+
+<!-- snippet: sample_polecat_assert_expected_version -->
+<a id='snippet-sample_polecat_assert_expected_version'></a>
+```cs
+await using (var session = theStore.LightweightSession())
+{
+    // Fails the whole save with a ConcurrencyException if the document has moved on since
+    // it was read at this version, and writes nothing to it either way
+    session.AssertExpectedVersion<VersionedDoc>(doc.Id, version);
+
+    await session.SaveChangesAsync(Token);
+}
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.DocumentDbTests/Versioning/assert_expected_version.cs#L97-L106' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_assert_expected_version' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+- `AssertExpectedVersion<T>(id, Guid version)` and `AssertExpectedVersion(entity, Guid version)` check a document with
+  Guid-based versioning. `AssertExpectedRevision<T>(id, long revision)` and `AssertExpectedRevision(entity, long revision)`
+  check one with numeric revisions. The id overloads take a `Guid`, `string`, `int`, `long` or strong-typed id.
+- `SaveChangesAsync` runs a `SELECT` against the stored version. A document that has moved on, is missing or is
+  soft-deleted throws `ConcurrencyException`, and the whole unit of work rolls back, the session's other writes included.
+- A check that passes leaves the document's version and last-modified time as they were.
+- Under conjoined tenancy the check reads the session's tenant, or the scope's under `ForTenant(...)`.
+- A session whose only pending work is a check still runs it.
+- Calling `AssertExpectedVersion` for a type that does not use Guid-based versioning, or `AssertExpectedRevision` for one
+  that does not use numeric revisions, throws `InvalidOperationException` straight away.
+
 ## ConcurrencyException
 
 When a concurrent modification is detected, Polecat throws `ConcurrencyException` (from JasperFx):

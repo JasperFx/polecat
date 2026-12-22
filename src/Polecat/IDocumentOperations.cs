@@ -137,6 +137,120 @@ public interface IDocumentOperations : IQuerySession, IDocumentWriteOperations
     void UpdateRevision<T>(T document, long revision) where T : notnull;
 
     /// <summary>
+    ///     #1252: at <c>SaveChangesAsync</c>, check that the document <paramref name="entity" /> names is still at <paramref name="version" />
+    ///     without writing it, so a decision made from one document can guard a write to another. A changed, missing
+    ///     or soft-deleted row throws <see cref="JasperFx.ConcurrencyException" /> and rolls back the whole unit of
+    ///     work. The document type must use Guid optimistic concurrency, or this throws
+    ///     <see cref="InvalidOperationException" />.
+    /// </summary>
+    void AssertExpectedVersion<T>(T entity, Guid version) where T : notnull
+        => throw new NotSupportedException($"{GetType().FullName} does not check expected versions at commit.");
+
+    /// <summary>
+    ///     #1252: at <c>SaveChangesAsync</c>, check that the document of type <typeparamref name="T" /> with this <paramref name="id" /> is still at <paramref name="version" />
+    ///     without writing it, so a decision made from one document can guard a write to another. A changed, missing
+    ///     or soft-deleted row throws <see cref="JasperFx.ConcurrencyException" /> and rolls back the whole unit of
+    ///     work. The document type must use Guid optimistic concurrency, or this throws
+    ///     <see cref="InvalidOperationException" />.
+    /// </summary>
+    void AssertExpectedVersion<T>(object id, Guid version) where T : notnull
+        => throw new NotSupportedException($"{GetType().FullName} does not check expected versions at commit.");
+
+    /// <summary>
+    ///     #1252: at <c>SaveChangesAsync</c>, check that the document of type <typeparamref name="T" /> with this <paramref name="id" /> is still at <paramref name="version" />
+    ///     without writing it, so a decision made from one document can guard a write to another. A changed, missing
+    ///     or soft-deleted row throws <see cref="JasperFx.ConcurrencyException" /> and rolls back the whole unit of
+    ///     work. The document type must use Guid optimistic concurrency, or this throws
+    ///     <see cref="InvalidOperationException" />.
+    /// </summary>
+    void AssertExpectedVersion<T>(Guid id, Guid version) where T : notnull
+        => throw new NotSupportedException($"{GetType().FullName} does not check expected versions at commit.");
+
+    /// <summary>
+    ///     #1252: at <c>SaveChangesAsync</c>, check that the document of type <typeparamref name="T" /> with this <paramref name="id" /> is still at <paramref name="version" />
+    ///     without writing it, so a decision made from one document can guard a write to another. A changed, missing
+    ///     or soft-deleted row throws <see cref="JasperFx.ConcurrencyException" /> and rolls back the whole unit of
+    ///     work. The document type must use Guid optimistic concurrency, or this throws
+    ///     <see cref="InvalidOperationException" />.
+    /// </summary>
+    void AssertExpectedVersion<T>(string id, Guid version) where T : notnull
+        => throw new NotSupportedException($"{GetType().FullName} does not check expected versions at commit.");
+
+    /// <summary>
+    ///     #1252: at <c>SaveChangesAsync</c>, check that the document of type <typeparamref name="T" /> with this <paramref name="id" /> is still at <paramref name="version" />
+    ///     without writing it, so a decision made from one document can guard a write to another. A changed, missing
+    ///     or soft-deleted row throws <see cref="JasperFx.ConcurrencyException" /> and rolls back the whole unit of
+    ///     work. The document type must use Guid optimistic concurrency, or this throws
+    ///     <see cref="InvalidOperationException" />.
+    /// </summary>
+    void AssertExpectedVersion<T>(int id, Guid version) where T : notnull
+        => throw new NotSupportedException($"{GetType().FullName} does not check expected versions at commit.");
+
+    /// <summary>
+    ///     #1252: at <c>SaveChangesAsync</c>, check that the document of type <typeparamref name="T" /> with this <paramref name="id" /> is still at <paramref name="version" />
+    ///     without writing it, so a decision made from one document can guard a write to another. A changed, missing
+    ///     or soft-deleted row throws <see cref="JasperFx.ConcurrencyException" /> and rolls back the whole unit of
+    ///     work. The document type must use Guid optimistic concurrency, or this throws
+    ///     <see cref="InvalidOperationException" />.
+    /// </summary>
+    void AssertExpectedVersion<T>(long id, Guid version) where T : notnull
+        => throw new NotSupportedException($"{GetType().FullName} does not check expected versions at commit.");
+
+    /// <summary>
+    ///     #1252: at <c>SaveChangesAsync</c>, check that the document <paramref name="entity" /> names is still at numeric revision
+    ///     <paramref name="revision" /> without writing it. A changed, missing or soft-deleted row throws
+    ///     <see cref="JasperFx.ConcurrencyException" /> and rolls back the whole unit of work. The document type must
+    ///     use numeric revisions, or this throws <see cref="InvalidOperationException" />.
+    /// </summary>
+    void AssertExpectedRevision<T>(T entity, long revision) where T : notnull
+        => throw new NotSupportedException($"{GetType().FullName} does not check expected versions at commit.");
+
+    /// <summary>
+    ///     #1252: at <c>SaveChangesAsync</c>, check that the document of type <typeparamref name="T" /> with this <paramref name="id" /> is still at numeric revision
+    ///     <paramref name="revision" /> without writing it. A changed, missing or soft-deleted row throws
+    ///     <see cref="JasperFx.ConcurrencyException" /> and rolls back the whole unit of work. The document type must
+    ///     use numeric revisions, or this throws <see cref="InvalidOperationException" />.
+    /// </summary>
+    void AssertExpectedRevision<T>(object id, long revision) where T : notnull
+        => throw new NotSupportedException($"{GetType().FullName} does not check expected versions at commit.");
+
+    /// <summary>
+    ///     #1252: at <c>SaveChangesAsync</c>, check that the document of type <typeparamref name="T" /> with this <paramref name="id" /> is still at numeric revision
+    ///     <paramref name="revision" /> without writing it. A changed, missing or soft-deleted row throws
+    ///     <see cref="JasperFx.ConcurrencyException" /> and rolls back the whole unit of work. The document type must
+    ///     use numeric revisions, or this throws <see cref="InvalidOperationException" />.
+    /// </summary>
+    void AssertExpectedRevision<T>(Guid id, long revision) where T : notnull
+        => throw new NotSupportedException($"{GetType().FullName} does not check expected versions at commit.");
+
+    /// <summary>
+    ///     #1252: at <c>SaveChangesAsync</c>, check that the document of type <typeparamref name="T" /> with this <paramref name="id" /> is still at numeric revision
+    ///     <paramref name="revision" /> without writing it. A changed, missing or soft-deleted row throws
+    ///     <see cref="JasperFx.ConcurrencyException" /> and rolls back the whole unit of work. The document type must
+    ///     use numeric revisions, or this throws <see cref="InvalidOperationException" />.
+    /// </summary>
+    void AssertExpectedRevision<T>(string id, long revision) where T : notnull
+        => throw new NotSupportedException($"{GetType().FullName} does not check expected versions at commit.");
+
+    /// <summary>
+    ///     #1252: at <c>SaveChangesAsync</c>, check that the document of type <typeparamref name="T" /> with this <paramref name="id" /> is still at numeric revision
+    ///     <paramref name="revision" /> without writing it. A changed, missing or soft-deleted row throws
+    ///     <see cref="JasperFx.ConcurrencyException" /> and rolls back the whole unit of work. The document type must
+    ///     use numeric revisions, or this throws <see cref="InvalidOperationException" />.
+    /// </summary>
+    void AssertExpectedRevision<T>(int id, long revision) where T : notnull
+        => throw new NotSupportedException($"{GetType().FullName} does not check expected versions at commit.");
+
+    /// <summary>
+    ///     #1252: at <c>SaveChangesAsync</c>, check that the document of type <typeparamref name="T" /> with this <paramref name="id" /> is still at numeric revision
+    ///     <paramref name="revision" /> without writing it. A changed, missing or soft-deleted row throws
+    ///     <see cref="JasperFx.ConcurrencyException" /> and rolls back the whole unit of work. The document type must
+    ///     use numeric revisions, or this throws <see cref="InvalidOperationException" />.
+    /// </summary>
+    void AssertExpectedRevision<T>(long id, long revision) where T : notnull
+        => throw new NotSupportedException($"{GetType().FullName} does not check expected versions at commit.");
+
+    /// <summary>
     ///     Registers a SQL command to be executed with the underlying unit of work as part of the batched command.
     ///     The '?' character is used as a placeholder for positional parameters.
     /// </summary>

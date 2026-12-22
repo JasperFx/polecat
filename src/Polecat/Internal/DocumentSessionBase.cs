@@ -38,7 +38,7 @@ namespace Polecat.Internal;
 ///     processing, and SaveChangesAsync. Uses IAlwaysConnectedLifetime for
 ///     persistent connection + transaction management.
 /// </summary>
-internal abstract class DocumentSessionBase : QuerySession, IDocumentSession
+internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSession
 {
     private readonly WorkTracker _workTracker = new();
     // #1131: through the projection graph rather than the array the store handed over, so that a projection
