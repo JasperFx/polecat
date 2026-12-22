@@ -118,4 +118,51 @@ public static class EventStreamExtensions
         await context.Response.Body.WriteAsync(buffer.WrittenMemory, context.RequestAborted)
             .ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// #1269 (port of marten#6322): write the JSON of the latest projected aggregate <typeparamref name="T"/>, found
+    /// by any key <c>FetchLatest&lt;T, TKey&gt;</c> takes (a natural key, a strong-typed identifier wrapping the
+    /// stream id, or the stream id itself), to the <paramref name="context"/> response, or <c>404</c> when no live
+    /// stream has the key, a null key included. The key is resolved as <c>FetchLatest&lt;T, TKey&gt;</c> resolves
+    /// it, the session's tenant included.
+    /// </summary>
+    /// <param name="events"><c>session.Events</c> of an <see cref="IQuerySession"/> or <see cref="IDocumentSession"/></param>
+    /// <param name="key">The natural key, strong-typed identifier or stream id</param>
+    /// <param name="context"></param>
+    /// <param name="contentType"></param>
+    /// <param name="onFoundStatus">Defaults to 200</param>
+    [RequiresDynamicCode("Serializes the aggregate with the store's ISerializer, which uses STJ runtime codegen by default.")]
+    [RequiresUnreferencedCode("Reflects over the aggregate through the store's ISerializer (STJ by default).")]
+    public static async Task WriteLatest<T, TKey>(
+        this Polecat.Events.IQueryEventStore events,
+        TKey key,
+        HttpContext context,
+        string contentType = "application/json",
+        int onFoundStatus = StatusCodes.Status200OK) where T : class where TKey : notnull
+    {
+        ArgumentNullException.ThrowIfNull(events);
+        ArgumentNullException.ThrowIfNull(context);
+
+        var store = EventStoreOf(events);
+        var aggregate = key is null
+            ? null
+            : await store.FetchLatest<T, TKey>(key, context.RequestAborted).ConfigureAwait(false);
+
+        if (aggregate is null)
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+
+        context.Response.StatusCode = onFoundStatus;
+        context.Response.ContentType = contentType;
+        var writer = context.Response.BodyWriter;
+        StoreJson.Write(store.SessionSerializer, aggregate, writer);
+        await writer.FlushAsync(context.RequestAborted).ConfigureAwait(false);
+    }
+
+    internal static Polecat.Events.QueryEventStore EventStoreOf(Polecat.Events.IQueryEventStore events)
+        => events as Polecat.Events.QueryEventStore
+           ?? throw new ArgumentException(
+               $"Expected the Events of a Polecat session, but got {events.GetType().FullName}.", nameof(events));
 }
