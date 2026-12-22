@@ -288,6 +288,10 @@ internal class NestedTenantSession : ITenantOperations
     public ITenantOperations ForTenant(string tenantId)
         => _parent.ForTenant(tenantId);
 
+    // #1265: as on DocumentSessionBase, or the contract's throwing default answers a store-agnostic caller
+    JasperFx.Events.Documents.IDocumentWriteOperations JasperFx.Events.Documents.IDocumentWriteOperations.ForTenant(string tenantId)
+        => _parent.ForTenant(tenantId);
+
     public void UpdateExpectedVersion<T>(T document, Guid version) where T : notnull
         => _parent.UpdateExpectedVersion(document, version);
 

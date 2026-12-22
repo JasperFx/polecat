@@ -67,6 +67,13 @@ var orders = await session.Query<Order>().ToListAsync();
 var order = await session.LoadAsync<Order>(orderId);
 ```
 
+### Writing to another tenant
+
+To write to a different tenant from the same session, use `session.ForTenant("tenant-b").Store(doc)`; the writes commit
+with the session's `SaveChangesAsync()`. Code written against JasperFx's store-agnostic `IDocumentWriteOperations` can
+call its `ForTenant(tenantId)` on a Polecat session too, and gets the same tenant scope <Badge type="tip" text="6.5" />.
+Before 6.5 that call threw `NotSupportedException` ([#1265](https://github.com/JasperFx/polecat/issues/1265)).
+
 ### Indexes that start with `tenant_id`
 
 The computed indexes on a conjoined document don't include `tenant_id` unless you ask, so a query in one tenant's

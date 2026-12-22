@@ -841,6 +841,12 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
 
     private Dictionary<string, NestedTenantSession>? _byTenant;
 
+    // #1265 (marten#6367, jasperfx#1202): the contract's ForTenant(string) has a throwing default, and Polecat's own
+    // ForTenant returns ITenantOperations, which does not implement it (no return-type covariance on interface members).
+    // A store-agnostic caller holding an IDocumentWriteOperations got NotSupportedException instead of the tenant's
+    // operations.
+    JasperFx.Events.Documents.IDocumentWriteOperations JasperFx.Events.Documents.IDocumentWriteOperations.ForTenant(string tenantId) => ForTenant(tenantId);
+
     public ITenantOperations ForTenant(string tenantId)
     {
         assertNotDisposed();
