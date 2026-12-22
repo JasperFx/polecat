@@ -31,6 +31,12 @@ public class polecat_document_metadata_compliance
     {
         [nameof(created_since_finds_the_documents_created_after_the_instant)] =
             "a divergence, documented: Polecat's CreatedSince is on or after the instant (>=), where the shared fact "
+            + "and Marten mean strictly after (>)",
+
+        // The same divergence. It only shows when the instant read back equals the stored timestamp exactly, so
+        // this one fails some runs and passes others.
+        [nameof(modified_since_finds_the_documents_written_after_the_instant)] =
+            "a divergence, documented: Polecat's ModifiedSince is on or after the instant (>=), where the shared fact "
             + "and Marten mean strictly after (>)"
     };
 

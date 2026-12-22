@@ -175,15 +175,23 @@ Event sourcing behavior that Polecat and Marten both have belongs in
 beside `PolecatComplianceFixture`, so JasperFx's aggregate source generator binds Polecat's session types).
 The enrollments are in `src/Polecat.ComplianceTests/Compliance/`. Enroll a suite with an empty
 subclass in `Compliance/polecat_event_store_compliance.cs`, implement whatever seam it needs on
-`PolecatComplianceFixture`, and delete the Polecat-local copy. **65 suites are enrolled across
-twenty-four waves** — the enrollment files are `Compliance/polecat_event_store_compliance*.cs`, mostly
-one per wave, and the fixture's `Supports…` overrides are the map of what Polecat has opted into.
+`PolecatComplianceFixture`, and delete the Polecat-local copy. **About 130 enrolments, through wave 40
+(#1250, JasperFx 3.36.1)** — the enrollment files are `Compliance/polecat_event_store_compliance*.cs` and
+`Compliance/polecat_document_compliance*.cs`, mostly one per wave, and the fixtures' `Supports…` overrides are the
+map of what Polecat has opted into (the JasperFx 3.35/3.36 ones are in the `*.Jfx335.cs` partials). The .NET
+integration suites (`JasperFx.Events.ComplianceTests.DotNet`) are enrolled where their dependencies are:
+streaming results in Polecat.AspNetCore.Testing, EF Core projections in Polecat.EntityFrameworkCore.Tests and vector
+projections in Polecat.ComplianceTests.
+
+**A fact that fails on a known Polecat bug is skipped by name, not by flag.** The flags gate whole groups of facts,
+so `PolecatComplianceKnownGaps.SkipIfKnownGap` skips just the named facts from the enrolment's `InitializeAsync`,
+each with the bug it is waiting on. Remove the entry when the bug is fixed.
 
 That count goes stale every time a wave lands, so recompute it rather than trusting the number
 above:
 
 ```
-grep -cE '^\s*: [A-Za-z]+Compliance<' src/Polecat.ComplianceTests/Compliance/polecat_event_store_compliance*.cs
+grep -cE '^\s*: [A-Za-z]+Compliance<' src/Polecat.ComplianceTests/Compliance/polecat_*_compliance*.cs
 ```
 
 Note the "one file per wave" rule has an exception: a **document** suite is sometimes enrolled in the
@@ -253,8 +261,9 @@ dotnet build src/Polecat.ComplianceTests/Polecat.ComplianceTests.csproj \
 ```
 
 **Two markers, opposite meanings.** `ported:` on a test file means it *duplicates* a test that also
-exists in another store and should eventually move into a shared suite — one file carries it today,
-`Linq/additional_linq_operator_tests.cs`, blocked because there is no document-db compliance library.
+exists in another store and should eventually move into a shared suite. The shared LINQ and document suites
+(JasperFx 3.35) took most of `Linq/additional_linq_operator_tests.cs`; a Polecat test a shared fact fully covers is
+deleted, matched through the `Polecat file.cs::method` provenance comments in the suites (#1250).
 A bare `marten#NNNN` citation means the opposite: Polecat implemented the same feature and the issue
 number is provenance. Do not treat a `marten#NNNN` count as a porting backlog; it grows with every
 parity feature and never converges.

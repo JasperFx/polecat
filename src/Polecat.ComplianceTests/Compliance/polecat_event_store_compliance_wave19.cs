@@ -54,4 +54,20 @@ namespace Polecat.Tests.Compliance;
 ///     </para>
 /// </remarks>
 public class polecat_document_conjoined_tenancy_compliance
-    : DocumentConjoinedTenancyCompliance<PolecatDocumentComplianceFixture>;
+    : DocumentConjoinedTenancyCompliance<PolecatDocumentComplianceFixture>
+{
+    // #1250: a fact JasperFx 3.36 added. A suite bug rather than a Polecat one, to fix upstream: the fact orders by a
+    // Guid id in SQL and compares with the same ids ordered in .NET, and SQL Server sorts uniqueidentifier by its
+    // last six bytes first, so the two orders agree only by chance (it failed one gate run in two).
+    private static readonly Dictionary<string, string> Gaps = new()
+    {
+        [nameof(the_tenant_filter_wraps_an_or_predicate)] =
+            "a JasperFx suite bug: the fact compares a SQL Server ORDER BY of Guid ids with .NET's Guid ordering"
+    };
+
+    public override async ValueTask InitializeAsync()
+    {
+        await base.InitializeAsync();
+        PolecatComplianceKnownGaps.SkipIfKnownGap(Gaps);
+    }
+}
