@@ -142,9 +142,9 @@ internal partial class EventOperations : QueryEventStore, IEventOperations, IEve
             await _sessionBase.BeginTransactionAsync(token).ConfigureAwait(false);
             return await ReadVersionFromExistingStream(stream, true, token).ConfigureAwait(false);
         }
-        catch (Exception e) when (IsLockFailure(e))
+        catch (Exception e) when (e is not JasperFx.Events.StreamLockedException && IsExclusiveLockFailure(e))
         {
-            throw new JasperFx.Events.StreamLockedException(stream, FindLockFailure(e));
+            throw new JasperFx.Events.StreamLockedException(stream, FindExclusiveLockFailure(e));
         }
     }
 
@@ -548,9 +548,10 @@ internal partial class EventOperations : QueryEventStore, IEventOperations, IEve
                 version = (long)result;
             }
         }
-        catch (Exception e) when (IsLockFailure(e))
+        catch (Exception e) when (forUpdate ? IsExclusiveLockFailure(e) : IsLockFailure(e))
         {
-            throw new JasperFx.Events.StreamLockedException(streamId, FindLockFailure(e));
+            throw new JasperFx.Events.StreamLockedException(streamId,
+                forUpdate ? FindExclusiveLockFailure(e) : FindLockFailure(e));
         }
 
         if (version == 0)
@@ -599,6 +600,28 @@ internal partial class EventOperations : QueryEventStore, IEventOperations, IEve
     {
         return FindLockFailure(e) != null;
     }
+
+    /// <summary>
+    ///     #1256: <see cref="FindLockFailure" />, plus the command timing out (SqlClient's -2), for a read that takes
+    ///     the stream's lock and does nothing else. Without a <c>LOCK_TIMEOUT</c> such a read waits on another
+    ///     session's lock until the command timeout ends it, and that is the stream being locked, as Marten reports a
+    ///     cancelled lock wait. Never used for an unlocked read, where a timeout says nothing about a lock.
+    /// </summary>
+    internal static SqlException? FindExclusiveLockFailure(Exception e)
+    {
+        var failure = FindLockFailure(e);
+        if (failure != null) return failure;
+
+        for (var current = e; current != null; current = current.InnerException)
+        {
+            if (current is Exceptions.SessionTransactionUnusableException) return null;
+            if (current is SqlException { Number: -2 } timeout) return timeout;
+        }
+
+        return null;
+    }
+
+    internal static bool IsExclusiveLockFailure(Exception e) => FindExclusiveLockFailure(e) != null;
 
     // #318: archive / un-archive / tombstone now flow through the shared Weasel.Storage.EventStorage<TId>
     // seam (EventGraph.*Operation) rather than instantiating the operation classes here.
@@ -819,9 +842,9 @@ internal partial class EventOperations : QueryEventStore, IEventOperations, IEve
                 return (version, true, archived);
             }
             // #652, as below
-            catch (Exception e) when (forExclusive && IsLockFailure(e))
+            catch (Exception e) when (forExclusive && IsExclusiveLockFailure(e))
             {
-                throw new JasperFx.Events.StreamLockedException(streamId, FindLockFailure(e));
+                throw new JasperFx.Events.StreamLockedException(streamId, FindExclusiveLockFailure(e));
             }
         }
 
@@ -835,9 +858,9 @@ internal partial class EventOperations : QueryEventStore, IEventOperations, IEve
         // FetchForExclusiveWriting raised a bare SqlException where AppendExclusive raised
         // StreamLockedException, for the identical cause. Only the exclusive read is
         // reinterpreted; an unlocked read cannot be a lock failure.
-        catch (Exception e) when (forExclusive && IsLockFailure(e))
+        catch (Exception e) when (forExclusive && IsExclusiveLockFailure(e))
         {
-            throw new JasperFx.Events.StreamLockedException(streamId, FindLockFailure(e));
+            throw new JasperFx.Events.StreamLockedException(streamId, FindExclusiveLockFailure(e));
         }
 
         return result != null && result != DBNull.Value ? ((long)result, true, false) : (0, false, false);

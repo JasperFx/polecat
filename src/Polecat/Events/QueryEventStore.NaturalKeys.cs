@@ -190,9 +190,9 @@ internal partial class QueryEventStore
                 cancellation).ConfigureAwait(false);
         }
         // #652, as FetchForExclusiveWriting by stream id: only the locked read can be a lock failure
-        catch (Exception e) when (shape.ForUpdate && EventOperations.IsLockFailure(e))
+        catch (Exception e) when (shape.ForUpdate && EventOperations.IsExclusiveLockFailure(e))
         {
-            throw new StreamLockedException(id, EventOperations.FindLockFailure(e));
+            throw new StreamLockedException(id, EventOperations.FindExclusiveLockFailure(e));
         }
     }
 

@@ -58,14 +58,8 @@ public class event_failure_category_compliance
         PolecatComplianceKnownGaps.SkipIfKnownGap(Gaps);
     }
 
-    private const string StreamLocked =
-        "a session that times out waiting on another session's stream lock throws SqlClient's timeout, not "
-        + "StreamLockedException";
-
     private static readonly Dictionary<string, string> Gaps = new()
     {
-        [nameof(an_exclusive_fetch_of_a_stream_another_session_holds_fails_as_stream_locked)] = StreamLocked,
-        [nameof(append_exclusive_to_a_stream_another_session_holds_fails_as_stream_locked)] = StreamLocked,
         [nameof(reading_a_stream_with_an_event_of_an_unknown_type_fails_as_an_unknown_event_type)] =
             "reading a stream skips an event whose type it cannot resolve instead of throwing UnknownEventTypeException",
         [nameof(reading_a_stream_with_an_unreadable_event_fails_as_a_deserialization_failure)] =

@@ -233,9 +233,9 @@ internal class BatchedQuery : IBatchedQuery
             }
         }
         // #1131, as FetchForExclusiveWriting standalone (#652): a lock that couldn't be had is StreamLockedException
-        catch (Exception e) when (_exclusiveId != null && EventOperations.IsLockFailure(e))
+        catch (Exception e) when (_exclusiveId != null && EventOperations.IsExclusiveLockFailure(e))
         {
-            throw new JasperFx.Events.StreamLockedException(_exclusiveId, EventOperations.FindLockFailure(e));
+            throw new JasperFx.Events.StreamLockedException(_exclusiveId, EventOperations.FindExclusiveLockFailure(e));
         }
     }
 
