@@ -17,6 +17,9 @@ SQL Server (Polecat) or PostgreSQL (Marten). See
 [Aspire Dashboard Integration](https://shared-libs.jasperfx.net/cli/aspire) in the JasperFx documentation
 for the full, store-agnostic reference.
 
+For a whole system on Aspire, see the tutorial [The Critter Stack on .NET Aspire](https://jasperfx.net/tutorials/aspire/)
+on jasperfx.net. Its sample uses Marten, and the AppHost, startup and [dashboard](https://jasperfx.net/tutorials/aspire/dashboard) pages apply to Polecat as well.
+
 The same package can also run a verb to completion **before** the service starts, so `resources setup`
 provisions Polecat's schema, or `codegen write` writes the generated code, ahead of the first request. That
 is `WithJasperFxStartup()`, and it isn't covered on this page: see
