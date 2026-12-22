@@ -222,7 +222,8 @@ internal class PolecatEventLoader : EventLoaderBase
         }
         else
         {
-            var resolvedType = _events.ResolveEventType(dotNetTypeName);
+            // #1259: by the stored event type name first, as every other hydration path
+            var resolvedType = _events.ResolveStoredEventType(typeName, dotNetTypeName);
             if (resolvedType == null)
             {
                 return null;

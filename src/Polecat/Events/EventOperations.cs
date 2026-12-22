@@ -1298,10 +1298,11 @@ internal partial class EventOperations : QueryEventStore, IEventOperations, IEve
         }
         else
         {
-            var resolvedType = eventGraph.ResolveEventType(dotNetTypeName);
-            if (resolvedType == null) return null;
+            // #1257 / #1258 / #1259: as PcEventsRowReader.ReadEventCore
+            var resolvedType = eventGraph.ResolveStoredEventTypeOrThrow(typeName, dotNetTypeName, seqId);
 
-            data = eventGraph.DeserializeEventData(resolvedType, json, reader, 10, serializer);
+            data = eventGraph.DeserializeStoredEvent(resolvedType, json, reader, 10, serializer, seqId, typeName,
+                reader.IsDBNull(2) ? null : reader.GetValue(2), tenantId);
             mapping = eventGraph.EventMappingFor(resolvedType);
         }
 

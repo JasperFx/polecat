@@ -16,21 +16,7 @@ public class stream_identity_guard_compliance
     : StreamIdentityGuardCompliance<PolecatComplianceFixture, IDocumentSession, IQuerySession>;
 
 public class event_type_mapping_compliance
-    : EventTypeMappingCompliance<PolecatComplianceFixture, IDocumentSession, IQuerySession>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        PolecatComplianceKnownGaps.SkipIfKnownGap(Gaps);
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(an_event_type_moved_to_another_namespace_reads_back_as_the_type_registered_under_its_name)] =
-            "a stored event resolves by its .NET type name before its event type name, so a type moved to another "
-            + "namespace reads back as the old type while it is still loaded"
-    };
-}
+    : EventTypeMappingCompliance<PolecatComplianceFixture, IDocumentSession, IQuerySession>;
 
 public class aggregation_convention_compliance
     : AggregationConventionCompliance<PolecatComplianceFixture, IDocumentSession, IQuerySession>;
@@ -50,22 +36,7 @@ public class dcb_conjoined_tenancy_compliance
 
 // jasperfx#1469: the failure categories ComplianceExceptionKind declared and no running fact asserted
 public class event_failure_category_compliance
-    : EventFailureCategoryCompliance<PolecatComplianceFixture, IDocumentSession, IQuerySession>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        PolecatComplianceKnownGaps.SkipIfKnownGap(Gaps);
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(reading_a_stream_with_an_event_of_an_unknown_type_fails_as_an_unknown_event_type)] =
-            "reading a stream skips an event whose type it cannot resolve instead of throwing UnknownEventTypeException",
-        [nameof(reading_a_stream_with_an_unreadable_event_fails_as_a_deserialization_failure)] =
-            "reading a stream lets System.Text.Json's JsonException out instead of EventDeserializationFailureException"
-    };
-}
+    : EventFailureCategoryCompliance<PolecatComplianceFixture, IDocumentSession, IQuerySession>;
 
 // jasperfx#1470 / #1482: the daemon contract
 public class extended_progression_compliance

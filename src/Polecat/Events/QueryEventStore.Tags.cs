@@ -69,10 +69,11 @@ internal partial class QueryEventStore
             }
             else
             {
-                var resolvedType = _events.ResolveEventType(dotNetTypeName);
-                if (resolvedType == null) continue;
+                // #1257 / #1258 / #1259: as PcEventsRowReader.ReadEventCore
+                var resolvedType = _events.ResolveStoredEventTypeOrThrow(typeName, dotNetTypeName, seqId);
 
-                data = _events.DeserializeEventData(resolvedType, json, reader, 10, _session.Serializer);
+                data = _events.DeserializeStoredEvent(resolvedType, json, reader, 10, _session.Serializer, seqId,
+                    typeName, rawStreamId, tenantId);
                 mapping = _events.EventMappingFor(resolvedType);
             }
 
