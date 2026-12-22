@@ -221,6 +221,78 @@ public class high_water_skip_retention_tests(HighWaterSkipRetentionDatabases dat
         }
     }
 
+    [Fact]
+    public async Task the_first_owner_poll_purges_after_startup_polls_ran_before_any_shard_was_running()
+    {
+        // #1264 (marten#6409): StartAllAsync polls high water before any shard is Running, so IsOwner() is false then.
+        // The purge interval stays at its default hour, so a first purge that was skipped cannot hide behind a short one.
+        var store = await storeAsync(lateEventDetection: false);
+        await skip(100, recordedDaysAgo: 10, closedDaysAgo: null);
+
+        var daemon = (PolecatProjectionDaemon)await store.BuildProjectionDaemonAsync(logger: NullLogger.Instance);
+        using var _ = daemon;
+        daemon.LateEvents.ShouldNotBeNull().PurgeInterval.ShouldBe(TimeSpan.FromHours(1));
+
+        daemon.LateEvents.IsOwner().ShouldBeFalse();
+        await daemon.LateEvents.PurgeIfDueAsync(Ct);
+        daemon.LateEvents.Purges.ShouldBe(0);
+        (await skipExists(100)).ShouldBe(1);
+
+        await daemon.StartAllAsync();
+        try
+        {
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(30);
+            while (!daemon.LateEvents.IsOwner() || await skipExists(100) > 0)
+            {
+                if (DateTimeOffset.UtcNow > deadline)
+                {
+                    throw new TimeoutException(
+                        "The owner never purged the skip past the retention after taking the lead shard");
+                }
+
+                await Task.Delay(100, Ct);
+            }
+
+            daemon.LateEvents.Purges.ShouldBeGreaterThan(0);
+        }
+        finally
+        {
+            await daemon.StopAllAsync();
+        }
+    }
+
+    [Fact]
+    public async Task a_poll_before_ownership_does_not_use_up_the_first_owner_purge()
+    {
+        // #1264 (marten#6409): a poll while this node is not yet the owner must not claim the first owner purge
+        var store = await storeAsync(lateEventDetection: false);
+        await skip(100, recordedDaysAgo: 10, closedDaysAgo: null);
+
+        var daemon = (PolecatProjectionDaemon)await store.BuildProjectionDaemonAsync(logger: NullLogger.Instance);
+        using var _ = daemon;
+        daemon.LateEvents.ShouldNotBeNull().PurgeInterval = TimeSpan.FromHours(1);
+
+        await daemon.LateEvents.PurgeIfDueAsync(Ct);
+        daemon.LateEvents.IsOwner().ShouldBeFalse();
+        daemon.LateEvents.Purges.ShouldBe(0);
+
+        var lead = LateEventRecovery.LeadShard(store.Options.EventGraph).ShouldNotBeNull();
+        await daemon.StartAgentAsync(lead.Identity, Ct);
+        try
+        {
+            daemon.LateEvents.IsOwner().ShouldBeTrue();
+
+            await daemon.LateEvents.PurgeIfDueAsync(Ct);
+
+            daemon.LateEvents.Purges.ShouldBe(1);
+            (await skipExists(100)).ShouldBe(0);
+        }
+        finally
+        {
+            await daemon.StopAllAsync();
+        }
+    }
+
     private async Task<long> scalarAsync(string sql)
     {
         await using var conn = new SqlConnection(ConnectionString);

@@ -90,7 +90,7 @@ internal sealed class PolecatStorageRules<TDoc, TId> : IClosedShapeStorageRules<
 
         _deleteFragment = IsSoftDeleted
             ? new HardCodedOperationFragment(
-                $"UPDATE {_mapping.QualifiedTableName} SET is_deleted = 1, deleted_at = SYSDATETIMEOFFSET()",
+                $"UPDATE {_mapping.QualifiedTableName} SET is_deleted = 1, deleted_at = {Polecat.Internal.Sessions.SaveTimestamp.Sql}",
                 OperationRole.Deletion)
             : new HardCodedOperationFragment(
                 $"DELETE FROM {_mapping.QualifiedTableName}", OperationRole.Deletion);
@@ -168,7 +168,7 @@ internal sealed class PolecatStorageRules<TDoc, TId> : IClosedShapeStorageRules<
         var tenantClause = IsConjoined ? " AND tenant_id = ?" : string.Empty;
         var sql = hard
             ? $"DELETE FROM {_mapping.QualifiedTableName} WHERE id = ?{tenantClause}"
-            : $"UPDATE {_mapping.QualifiedTableName} SET is_deleted = 1, deleted_at = SYSDATETIMEOFFSET() WHERE id = ?{tenantClause} AND is_deleted = 0";
+            : $"UPDATE {_mapping.QualifiedTableName} SET is_deleted = 1, deleted_at = {Polecat.Internal.Sessions.SaveTimestamp.Sql} WHERE id = ?{tenantClause} AND is_deleted = 0";
 
         return new ClosedShapeDeletion<TDoc, TId>(sql, default, id, _descriptor.Identification.ToRawSqlValue(id),
             tenantId, _descriptor, typeof(TDoc), bindTenant: IsConjoined);
@@ -421,7 +421,7 @@ internal sealed class PolecatStorageRules<TDoc, TId> : IClosedShapeStorageRules<
 
         // INSERT (not matched): id, data, version=1, created_at, {client cols}, {server literals}[, tenant].
         var insertCols = new List<string> { "id", "data", "version", "created_at" };
-        var insertVals = new List<string> { "s.id", "s.data", "1", "SYSDATETIMEOFFSET()" };
+        var insertVals = new List<string> { "s.id", "s.data", "1", Polecat.Internal.Sessions.SaveTimestamp.Sql }; // #1263
         foreach (var c in clientCols)
         {
             insertCols.Add(c);

@@ -94,7 +94,8 @@ internal static class ImplicitFilters
 
             if (operators?.DeletedSinceTimestamp is { } deletedSince)
             {
-                yield return new ComparisonFilter(Column("deleted_at"), ">=", deletedSince);
+                // #1263: strictly after the instant, as in Marten
+                yield return new ComparisonFilter(Column("deleted_at"), ">", deletedSince);
             }
 
             if (operators?.DeletedBeforeTimestamp is { } deletedBefore)
@@ -105,7 +106,8 @@ internal static class ImplicitFilters
 
         if (operators?.ModifiedSinceTimestamp is { } modifiedSince)
         {
-            yield return new ComparisonFilter(Column("last_modified"), ">=", modifiedSince);
+            // #1263: strictly after the instant, as in Marten
+            yield return new ComparisonFilter(Column("last_modified"), ">", modifiedSince);
         }
 
         if (operators?.ModifiedBeforeTimestamp is { } modifiedBefore)
@@ -115,7 +117,8 @@ internal static class ImplicitFilters
 
         if (operators?.CreatedSinceTimestamp is { } createdSince)
         {
-            yield return new ComparisonFilter(Column("created_at"), ">=", createdSince);
+            // #1263: strictly after the instant, as in Marten
+            yield return new ComparisonFilter(Column("created_at"), ">", createdSince);
         }
 
         if (operators?.CreatedBeforeTimestamp is { } createdBefore)

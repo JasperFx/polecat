@@ -114,9 +114,8 @@ internal static class PcEventsRowReader
     ///     <see cref="StreamIdentity.AsGuid"/>. Caller selects between this
     ///     and <see cref="ReadEventAsString"/> once at the top of its read
     ///     loop, eliminating the per-row branch on <c>StreamIdentity</c>.
-    ///     Returns <see langword="null"/> when <c>dotnet_type</c> doesn't
-    ///     resolve to a known type so callers can skip with a single
-    ///     <c>continue</c>.
+    ///     An event whose type resolves to nothing throws <see cref="UnknownEventTypeException"/> (#1257);
+    ///     it used to return <see langword="null"/> for the caller to skip.
     /// </summary>
     internal static IEvent? ReadEventAsGuid(
         DbDataReader reader,
@@ -308,15 +307,18 @@ internal static class PcEventsRowReader
         }
         else
         {
-            var resolvedType = ctx.EventGraph.ResolveEventType(dotNetTypeName);
-            if (resolvedType == null) return null;
+            // #1257 / #1259: by the stored event type name first, and an event no name resolves is
+            // UnknownEventTypeException rather than left out of the stream, as in Marten
+            var resolvedType = ctx.EventGraph.ResolveStoredEventTypeOrThrow(typeName, dotNetTypeName, seqId);
 
             // Per-batch single-slot type→mapping cache. For streams with
             // repeated event types (the common shape of an aggregate stream)
             // this collapses N dictionary lookups into 1 per distinct type.
             mapping = cache.LookupOrAdd(ctx.EventGraph, resolvedType);
 
-            data = ctx.EventGraph.DeserializeEventData(resolvedType, json, reader, 10, ctx.Serializer);
+            // #1258: a body that cannot be read is EventDeserializationFailureException naming the event
+            data = ctx.EventGraph.DeserializeStoredEvent(resolvedType, json, reader, 10, ctx.Serializer, seqId,
+                typeName, ctx.StreamId, tenantId);
         }
 
         var @event = mapping.Wrap(data);

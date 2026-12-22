@@ -294,7 +294,9 @@ The result is a value, not an exception. `TimedOut` means the projection is stil
 instead of types, and an `ArgumentException` tells you when what you passed isn't an asynchronous projection.
 
 The position is the database, the tenant and the sequence, and with per-tenant partitioned events the wait reads
-that tenant's own row. It serializes as JSON, and `ToString()` / `EventStorePosition.Parse()` give you a compact
+that tenant's own row. With a database per tenant, the database is the one the session wrote to
+<Badge type="tip" text="6.5" />; before 6.5 a position named the store's default database there, so the wait could
+not find it ([#1261](https://github.com/JasperFx/polecat/issues/1261)). It serializes as JSON, and `ToString()` / `EventStorePosition.Parse()` give you a compact
 text form to pass along in a header.
 
 ## Event Progression
@@ -431,13 +433,17 @@ both switches.
 #### Skip retention
 
 The rows of `pc_high_water_skips` and `pc_high_water_late_events` are diagnostics, and since Polecat 6.2 they are kept
-for **7 days** by default ([#1226](https://github.com/JasperFx/polecat/issues/1226), marten#6312). About once an hour,
-the node running the lead shard deletes:
+for **7 days** by default ([#1226](https://github.com/JasperFx/polecat/issues/1226), marten#6312). As soon as a node
+takes the lead shard, and then about once an hour, that node deletes:
 
 * the skips closed longer ago than the retention. With late event detection off nothing ever closes a skip, so skips
   recorded longer ago than the retention go too. With it on, an open skip is never deleted;
 * the late events detected longer ago than the retention, once every async single-stream projection has taken them
   in, and while no open skip still covers them.
+
+<Badge type="tip" text="6.5" /> Before 6.5 the high water poll at daemon start-up, which runs before any shard is
+running, used up the first purge, so the first one waited a full hour and a node restarted more often than that never
+purged ([#1264](https://github.com/JasperFx/polecat/issues/1264), marten#6409).
 
 A retention shorter than `LateEventDetectionWindow` is treated as the window. Set it to null to keep every row:
 
@@ -930,7 +936,9 @@ opts.Projections.RebuildErrors.ApplyErrors = ProjectionErrorAction.Skip;
 `false` is `Pause`. `SkipUnknownEvents` skips an event whose type the store doesn't know, and is on by default for a continuous run.
 
 A skipped event is stored as a `DeadLetterEvent` document, in `pc_doc_deadletterevent`, with the projection, the shard,
-the event's sequence and the exception. Query it like any other document:
+the event's sequence and the exception. Before 6.5 an event skipped because it couldn't be deserialized was left out
+without one <Badge type="tip" text="6.5" /> ([#1260](https://github.com/JasperFx/polecat/issues/1260)); an event of an
+unknown type skipped under `SkipUnknownEvents` still isn't dead-lettered, as in Marten. Query it like any other document:
 
 <!-- snippet: sample_polecat_reading_dead_letters -->
 <a id='snippet-sample_polecat_reading_dead_letters'></a>

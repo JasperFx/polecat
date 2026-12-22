@@ -542,6 +542,13 @@ public partial class PolecatDocumentComplianceFixture : DocumentStorageComplianc
     /// </summary>
     public override bool SupportsCrossTenantQueries => true;
 
+    /// <summary>
+    ///     #1265 (marten#6367, jasperfx#1202): a Polecat session forwards JasperFx's store-agnostic
+    ///     <c>IDocumentWriteOperations.ForTenant(string)</c> to its own <c>ForTenant</c>, so the tenant-scoped write
+    ///     facts run.
+    /// </summary>
+    public override bool SupportsTenantScopedWrites => true;
+
     /// <inheritdoc />
     /// <remarks>
     ///     Materialized here rather than handed back as a queryable, matching the seam's contract: what

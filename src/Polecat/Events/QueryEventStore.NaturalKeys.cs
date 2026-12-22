@@ -190,9 +190,9 @@ internal partial class QueryEventStore
                 cancellation).ConfigureAwait(false);
         }
         // #652, as FetchForExclusiveWriting by stream id: only the locked read can be a lock failure
-        catch (Exception e) when (shape.ForUpdate && EventOperations.IsLockFailure(e))
+        catch (Exception e) when (shape.ForUpdate && EventOperations.IsExclusiveLockFailure(e))
         {
-            throw new StreamLockedException(id, EventOperations.FindLockFailure(e));
+            throw new StreamLockedException(id, EventOperations.FindExclusiveLockFailure(e));
         }
     }
 
@@ -231,6 +231,46 @@ internal partial class QueryEventStore
             _ => throw NoNaturalKey<T, TId>()
         };
     }
+
+    /// <summary>
+    ///     #1269 (port of marten#6322): the stream <paramref name="key" /> names, and that stream's version, in one read,
+    ///     resolved exactly as <see cref="FetchLatest{T, TId}" /> resolves it: through the natural key lookup (the
+    ///     session's tenant, live streams only), or the stream id a strong-typed identifier wraps, or the stream id
+    ///     itself. Null when no stream has the key, a null key included. Polecat.AspNetCore's
+    ///     <c>StreamAggregate&lt;T, TKey&gt;</c> answers its ETag from the version before it fetches the aggregate.
+    /// </summary>
+    internal async ValueTask<(object StreamId, long Version)?> ResolveStreamAsync<T, TKey>(TKey key,
+        CancellationToken cancellation) where T : class where TKey : notnull
+    {
+        if (key is null) return null;
+
+        if (NaturalKeyPlanFor<T, TKey>() is { } plan)
+        {
+            var keyValue = plan.KeyValueFor(key);
+            if (keyValue == null) return null;
+
+            await _session.EnsureEventStoreSchemaAsync(cancellation).ConfigureAwait(false);
+
+            var result = await runNaturalKeyFetchAsync(plan, key, keyValue,
+                new NaturalKeyFetchShape(false, false, null), cancellation).ConfigureAwait(false);
+            return result.Found ? (result.StreamId, result.Version) : null;
+        }
+
+        switch (UnwrapStreamIdentity(key))
+        {
+            case Guid streamId:
+                var byId = await FetchStreamStateAsync(streamId, cancellation).ConfigureAwait(false);
+                return byId == null ? null : (streamId, byId.Version);
+            case string streamKey:
+                var byKey = await FetchStreamStateAsync(streamKey, cancellation).ConfigureAwait(false);
+                return byKey == null ? null : (streamKey, byKey.Version);
+            default:
+                throw NoNaturalKey<T, TKey>();
+        }
+    }
+
+    /// <summary>#1269: the session's serializer, for a writer outside the core assembly.</summary>
+    internal Polecat.Serialization.ISerializer SessionSerializer => _session.Serializer;
 
     /// <summary>
     ///     A null key, or a strong-typed key whose value is null, finds nothing without a query. With

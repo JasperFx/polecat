@@ -23,6 +23,7 @@ that dispatch any `IResult` return value), Polecat.AspNetCore ships three typed 
 | `StreamPaged<T>` | `IQueryable<T>` + page number/size | Paged JSON envelope | no (empty page = 200) |
 | `StreamPagedByCursor<T>` | `IQueryable<T>` + cursor/page size | Keyset page envelope | no (empty page = 200) |
 | `StreamAggregate<T>` | `IQuerySession` + stream id — event-sourced | Single `T` | yes |
+| `StreamAggregate<T, TKey>` <Badge type="tip" text="6.5" /> | `IQuerySession` + natural key, strong-typed id or stream id — event-sourced | Single `T` | yes |
 
 Each type implements both `IResult` (so ASP.NET dispatches it via `ExecuteAsync`) and
 `IEndpointMetadataProvider` (so OpenAPI generators see the right response shape).
@@ -165,6 +166,27 @@ string-keyed streams.
 `T` only has to be a class, as with `FetchLatest<T>`, so an aggregate built by a static `Create`
 method, such as a positional record, works. The session parameter is `IQuerySession`; an
 `IDocumentSession`, which is what Marten's `StreamAggregate<T>` takes, passes too.
+
+### StreamAggregate by natural key <Badge type="tip" text="6.5" />
+
+`StreamAggregate<T, TKey>` finds the aggregate by any key `FetchLatest<T, TKey>` takes: a natural key
+(`[NaturalKey]`, or `[MappedNaturalKey<TSource>]`), a strong-typed identifier wrapping the stream id, or the stream id
+itself. The key is resolved the way `FetchLatest<T, TKey>` resolves it, in the session's tenant, and only a live stream
+counts, so an unknown key, a null key or an archived stream answers `404`
+([#1269](https://github.com/JasperFx/polecat/issues/1269), the port of marten#6322):
+
+```csharp
+app.MapGet("/orders/by-number/{number}",
+    (string number, IQuerySession session) =>
+        new StreamAggregate<Order, OrderNumber>(session, new OrderNumber(number)));
+```
+
+It has the same `OnFoundStatus`, `ContentType` and `EmitETag` as `StreamAggregate<T>`. The key and its stream's
+version are read in one statement, the `ETag` is that version, and a matching `If-None-Match` answers `304` without
+building the aggregate. The aggregate written is the one of the stream the `ETag` describes.
+
+Without the `IResult` wrapper, `session.Events.WriteLatest<T, TKey>(key, httpContext)` writes the same `200` or `404`
+response from a handler, with no `ETag`.
 
 ## Streaming Event Stream Metadata and Events
 

@@ -20,30 +20,7 @@ public class document_hierarchy_compliance : DocumentHierarchyCompliance<Polecat
 
 public class document_write_contract_compliance : DocumentWriteContractCompliance<PolecatDocumentComplianceFixture>;
 
-/// <summary>
-///     jasperfx#1488 part 2. Polecat sends a save's writes in the order they were queued, so a reference written before
-///     the document it points at, or a referenced document deleted before what points at it, is refused by the foreign
-///     key. Those four facts skip as known gaps; the rest pass.
-/// </summary>
-public class document_foreign_key_compliance : DocumentForeignKeyCompliance<PolecatDocumentComplianceFixture>
-{
-    private const string WriteOrdering =
-        "a save does not order its writes by foreign key dependency (Marten does, through its unit of work)";
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(inserts_are_ordered_so_a_reference_never_precedes_its_document)] = WriteOrdering,
-        [nameof(deletes_are_ordered_so_a_document_outlives_its_references)] = WriteOrdering,
-        [nameof(sub_classes_referencing_two_documents_are_written_after_both)] = WriteOrdering,
-        [nameof(the_identity_can_be_the_foreign_key)] = WriteOrdering
-    };
-
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        PolecatComplianceKnownGaps.SkipIfKnownGap(Gaps);
-    }
-}
+public class document_foreign_key_compliance : DocumentForeignKeyCompliance<PolecatDocumentComplianceFixture>;
 
 // jasperfx#1473: the shared LINQ suites. They share one schema ("compliance_linq") and wipe it before every test.
 public class linq_where_compliance : LinqWhereCompliance<PolecatDocumentComplianceFixture>;

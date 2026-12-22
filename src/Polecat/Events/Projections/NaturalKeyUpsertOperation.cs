@@ -89,8 +89,25 @@ internal class NaturalKeyUpsertOperation : Polecat.Internal.IStorageOperation, I
         // on to do to every versioned document write). Weasel's OperationBatchExecutor walk (#831) has fixed it, but
         // the guard is still the better shape: @@ROWCOUNT needs no result set at all, it is read in
         // the same batch that set it, and it keeps this operation a NoDataReturnedCall.
-        var guard =
-            $"IF @@ROWCOUNT = 0 THROW {DuplicateNaturalKeyErrorNumber}, 'Natural key already mapped to a different live stream', 1;";
+        //
+        // #1262: the refusal names the stream that holds the key. The row is read back under the MERGE's lock, so it
+        // is the one the MERGE refused to touch, and its id rides the THROW's message for TryTransform to read.
+        void writeGuard(Action<ICommandBuilder> writeKeyMatch)
+        {
+            builder.Append($"""
+
+                IF @@ROWCOUNT = 0
+                BEGIN
+                    DECLARE @pc_nk_existing nvarchar(1000) = (SELECT TOP 1 CAST({streamColumn} AS nvarchar(1000)) FROM {_tableName} WHERE 
+                """);
+            writeKeyMatch(builder);
+            builder.Append($"""
+                );
+                    DECLARE @pc_nk_message nvarchar(2048) = CONCAT(N'{ExistingStreamMessagePrefix}', @pc_nk_existing);
+                    THROW {DuplicateNaturalKeyErrorNumber}, @pc_nk_message, 1;
+                END;
+                """);
+        }
 
         // HOLDLOCK on both branches: two sessions first-writing the same natural key would
         // otherwise both probe, both miss, and both insert against the unique key. See #500.
@@ -112,8 +129,14 @@ internal class NaturalKeyUpsertOperation : Polecat.Internal.IStorageOperation, I
                 ON target.natural_key_value = source.natural_key_value AND target.tenant_id = source.tenant_id
                 {matchedArm}
                 WHEN NOT MATCHED THEN INSERT (natural_key_value, tenant_id, {streamColumn}, is_archived) VALUES (source.natural_key_value, source.tenant_id, source.{streamColumn}, source.is_archived);
-                {guard}
                 """);
+            writeGuard(b =>
+            {
+                b.Append("natural_key_value = ");
+                b.AppendParameter(_naturalKeyValue);
+                b.Append(" AND tenant_id = ");
+                b.AppendParameter(_tenantId!, Polecat.Storage.KeyColumns.DbType(_unicode));
+            });
         }
         else
         {
@@ -129,8 +152,12 @@ internal class NaturalKeyUpsertOperation : Polecat.Internal.IStorageOperation, I
                 ON target.natural_key_value = source.natural_key_value
                 {matchedArm}
                 WHEN NOT MATCHED THEN INSERT (natural_key_value, {streamColumn}, is_archived) VALUES (source.natural_key_value, source.{streamColumn}, source.is_archived);
-                {guard}
                 """);
+            writeGuard(b =>
+            {
+                b.Append("natural_key_value = ");
+                b.AppendParameter(_naturalKeyValue);
+            });
         }
     }
 
@@ -143,21 +170,43 @@ internal class NaturalKeyUpsertOperation : Polecat.Internal.IStorageOperation, I
     ///     <c>NaturalKeyCompliance.a_second_stream_cannot_claim_a_live_natural_key</c> — catches.
     /// </summary>
     /// <remarks>
-    ///     <see cref="DuplicateNaturalKeyException.ExistingStreamId" /> stays null. The conflict is
-    ///     inferred from a write that affected no rows rather than from a probe that read the
-    ///     existing row first, so the id the key was already mapped to is not in hand here; the
-    ///     shared exception makes both id members nullable for exactly this case. The key is the
-    ///     UNWRAPPED value, because NaturalKeyDefinition.Unwrap runs before the operation is queued.
+    ///     #1262: <see cref="DuplicateNaturalKeyException.ExistingStreamId" /> is the stream the guard read back after
+    ///     the MERGE left the row alone, carried on the THROW's message. It is null only if that message does not
+    ///     have it. The key is the UNWRAPPED value, because NaturalKeyDefinition.Unwrap runs before the operation is
+    ///     queued.
     /// </remarks>
     public bool TryTransform(Exception original, out Exception? transformed)
     {
-        if (original is SqlException { Number: DuplicateNaturalKeyErrorNumber })
+        if (original is SqlException { Number: DuplicateNaturalKeyErrorNumber } sql)
         {
-            transformed = new DuplicateNaturalKeyException(_aggregateType, _naturalKeyValue, null, _streamId);
+            transformed = new DuplicateNaturalKeyException(_aggregateType, _naturalKeyValue,
+                existingStreamFrom(sql), _streamId);
             return true;
         }
 
         transformed = null;
         return false;
+    }
+
+    /// <summary>
+    ///     #1262: what the guard puts in front of the existing stream's id in its THROW message.
+    /// </summary>
+    internal const string ExistingStreamMessagePrefix = "Natural key already mapped to a different live stream: ";
+
+    private object? existingStreamFrom(SqlException exception)
+    {
+        var error = exception.Errors.Cast<SqlError>()
+            .FirstOrDefault(e => e.Number == DuplicateNaturalKeyErrorNumber);
+        var message = error?.Message ?? exception.Message;
+
+        var at = message.IndexOf(ExistingStreamMessagePrefix, StringComparison.Ordinal);
+        if (at < 0) return null;
+
+        var text = message[(at + ExistingStreamMessagePrefix.Length)..];
+        if (text.Length == 0) return null;
+
+        if (!_isGuidStream) return text;
+
+        return Guid.TryParse(text, out var id) ? id : null;
     }
 }

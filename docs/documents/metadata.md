@@ -149,10 +149,20 @@ Every document table includes these metadata columns automatically:
 
 | Column | Description |
 | :--- | :--- |
-| `last_modified` | Updated to `SYSDATETIMEOFFSET()` on every save |
-| `created` | Set to `SYSDATETIMEOFFSET()` on first insert |
+| `last_modified` | Updated to the save's timestamp on every save |
+| `created` | Set to the save's timestamp on first insert |
 | `type` | Short type discriminator |
 | `dotnet_type` | Full .NET assembly-qualified type name |
+
+### One timestamp per save <Badge type="tip" text="6.5" />
+
+Every document one `SaveChangesAsync()` writes gets the same timestamp, as in Marten: its `created` and `last_modified`,
+the `last_modified` a patch or an undelete sets, and the `deleted_at` of a soft delete. Polecat takes the server's
+clock (`SYSDATETIMEOFFSET()`) once, at the start of the save's document writes, and keeps it in the connection's
+session context until the save is done, success or failure. A write outside a save, such as the async daemon's
+projection batches, still stamps each statement with its own clock. Before 6.5 every statement of a save stamped its
+own, so two documents saved together could be a few milliseconds apart
+([#1263](https://github.com/JasperFx/polecat/issues/1263)).
 
 ## Metadata LINQ Extensions
 
@@ -169,3 +179,9 @@ var old = await session.Query<Order>()
     .Where(x => x.ModifiedBefore(DateTimeOffset.UtcNow.AddDays(-30)))
     .ToListAsync();
 ```
+
+`CreatedSince()`, `ModifiedSince()` and `DeletedSince()` mean strictly after the instant, and `CreatedBefore()`,
+`ModifiedBefore()` and `DeletedBefore()` strictly before it, as in Marten <Badge type="tip" text="6.5" />. Before 6.5
+the `Since` operators also matched a document stamped at exactly that instant (`>=`). If you pass the timestamp of a
+document you've read back and want that document included, move the instant back a tick
+([#1263](https://github.com/JasperFx/polecat/issues/1263)).

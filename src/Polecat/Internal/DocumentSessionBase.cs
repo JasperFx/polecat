@@ -841,6 +841,12 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
 
     private Dictionary<string, NestedTenantSession>? _byTenant;
 
+    // #1265 (marten#6367, jasperfx#1202): the contract's ForTenant(string) has a throwing default, and Polecat's own
+    // ForTenant returns ITenantOperations, which does not implement it (no return-type covariance on interface members).
+    // A store-agnostic caller holding an IDocumentWriteOperations got NotSupportedException instead of the tenant's
+    // operations.
+    JasperFx.Events.Documents.IDocumentWriteOperations JasperFx.Events.Documents.IDocumentWriteOperations.ForTenant(string tenantId) => ForTenant(tenantId);
+
     public ITenantOperations ForTenant(string tenantId)
     {
         assertNotDisposed();
@@ -1037,6 +1043,7 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
 
         using var tx = _transactional.Transaction!;
         var committed = false;
+        var saveTimestampSet = false;
 
         try
         {
@@ -1088,12 +1095,21 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
             var queuedOps = _workTracker.Operations.Any(Patching.PatchOperation.IsEmptyPatch)
                 ? _workTracker.Operations.Where(op => !Patching.PatchOperation.IsEmptyPatch(op)).ToList()
                 : (IReadOnlyList<Weasel.Storage.IStorageOperation>)_workTracker.Operations;
-            var remainingOps = Operations.DocumentWriteLockOrder.Arrange(queuedOps,
-                type => _providers.GetProvider(type).Mapping);
+            //
+            // #1255: and before that in foreign key order, so a referenced document is written before what references
+            // it and deleted after it. See DocumentWriteForeignKeyOrder for what it will not move.
+            Func<Type, Storage.DocumentMapping> mappingFor = type => _providers.GetProvider(type).Mapping;
+            var remainingOps = Operations.DocumentWriteLockOrder.Arrange(
+                Operations.DocumentWriteForeignKeyOrder.Arrange(queuedOps, mappingFor), mappingFor);
             if (remainingOps.Count > 0)
             {
                 await using var batch = new SqlBatch();
                 var builder = new BatchBuilder(batch);
+
+                // #1263: every document this save writes gets one timestamp, set ahead of the first operation and
+                // cleared after the last. See SaveTimestamp.
+                SaveTimestamp.WriteSet(builder);
+                saveTimestampSet = true;
 
                 var operations = remainingOps;
                 for (var i = 0; i < operations.Count; i++)
@@ -1103,6 +1119,7 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
                         operations[i], builder, (Weasel.Storage.IStorageSession)this);
                 }
 
+                SaveTimestamp.WriteClear(builder);
                 builder.Compile();
 
                 try
@@ -1275,6 +1292,12 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
                 // Transaction below would otherwise let the next save begin a clean transaction and
                 // quietly carry on without the lock or the snapshot.
                 _transactional.MarkSessionUnusable(failure);
+            }
+
+            // #1263: a batch that failed part way never ran its last command, which clears the save's timestamp
+            if (saveTimestampSet && !committed)
+            {
+                await SaveTimestamp.ClearAsync(_transactional.Connection).ConfigureAwait(false);
             }
 
             if (!committed)
@@ -1735,7 +1758,40 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
             return;
         }
 
-        LastAppendedPosition = new EventStorePosition(Options.StorageDatabase?.Identifier, tenantId, highest);
+        LastAppendedPosition = new EventStorePosition(positionDatabaseIdentifier(), tenantId, highest);
+    }
+
+    /// <summary>
+    ///     #1261: the database a position names is the one this session wrote to. Under database-per-tenant tenancy that
+    ///     is the session tenant's database, not the store's default (<c>Options.StorageDatabase</c>, "Polecat"), which
+    ///     a read-your-writes wait then could not find among the tenant databases.
+    /// </summary>
+    private string? positionDatabaseIdentifier()
+    {
+        var tenancy = Options.Tenancy;
+        if (tenancy is not { Cardinality: not JasperFx.Descriptors.DatabaseCardinality.Single })
+        {
+            return Options.StorageDatabase?.Identifier;
+        }
+
+        // By the connection, as assertTenantIsInThisDatabase does: a session bound with SessionOptions.ForDatabase is
+        // not on its tenant's database. The tenant's own database is the likely one, so it is tried first.
+        var connection = _lifetime.ConnectionFactory;
+        bool isThisSessions(Storage.PolecatDatabase database) =>
+            connection.ConnectsToSameDatabaseAs(new ConnectionFactory(database.ConnectionString, Options));
+
+        try
+        {
+            var tenants = tenancy.GetDatabase(TenantId);
+            if (isThisSessions(tenants)) return tenants.Identifier;
+        }
+        catch (Exception)
+        {
+            // An unknown tenant, or the default tenant when it is disabled; the search below still finds the database
+        }
+
+        return tenancy.AllDatabases().FirstOrDefault(isThisSessions)?.Identifier
+               ?? Options.StorageDatabase?.Identifier;
     }
 
     /// <summary>

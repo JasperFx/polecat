@@ -72,6 +72,27 @@ Polecat converts .NET event type names to snake_case for storage:
 - `MembersJoined` → `members_joined`
 - `InvoiceLineItemAdded` → `invoice_line_item_added`
 
+### Reading an event back <Badge type="tip" text="6.5" />
+
+A stored event is read back as the registered event type stored under its `type` name, and only falls back to its
+`dotnet_type` when no registered type has that name. So an event type moved to another namespace, with the same
+class name, reads back as the new type even while the old one is still loaded
+([#1259](https://github.com/JasperFx/polecat/issues/1259)). Register the type up front (below) when the reading side
+may not have appended it yet.
+
+Reading a stream, querying raw events or reading events by DCB tag fails rather than leaving an event out
+<Badge type="tip" text="6.5" />, as Marten does:
+
+- an event whose type resolves to nothing throws `JasperFx.Events.UnknownEventTypeException`
+  ([#1257](https://github.com/JasperFx/polecat/issues/1257));
+- an event whose body can't be deserialized throws `JasperFx.Events.EventDeserializationFailureException`, naming the
+  event's sequence, type, stream and tenant, with the serializer's exception inside
+  ([#1258](https://github.com/JasperFx/polecat/issues/1258)).
+
+Before 6.5 the first was silently left out, so an aggregate folded without it, and the second surfaced as the
+serializer's own `JsonException`. The async daemon is unchanged: its `SkipUnknownEvents` and `SkipSerializationErrors`
+options still decide.
+
 ## Pre-registering Event Types
 
 Event types are registered with the store on the fly the first time they are appended, so registering

@@ -114,6 +114,28 @@ var unranked = await session.Query<User>()
 `.HasValue` and `.Value` of a nullable are covered under
 [Members of .NET Types](/documents/querying/linq/#members-of-net-types).
 
+### Comparisons follow SQL null semantics <Badge type="tip" text="6.5" />
+
+A `Where()` clause runs as SQL, and Polecat keeps SQL's null semantics rather than C#'s, as Marten does: a comparison
+with a member that is null is unknown, neither true nor false, so the document doesn't match. That matters for a
+negated comparison. `x.Name != "a"` does **not** match a document whose `Name` is null, where the same predicate over
+an in-memory list would. Say so when you want those documents:
+
+```cs
+// Matches "b", but not a document whose Nickname is null
+var notA = await session.Query<User>()
+    .Where(x => x.Nickname != "a")
+    .ToListAsync();
+
+// Matches "b" and a document whose Nickname is null
+var notAOrMissing = await session.Query<User>()
+    .Where(x => x.Nickname == null || x.Nickname != "a")
+    .ToListAsync();
+```
+
+The same goes for a nullable number or date (`x.Rank != 1`) and for `!(x.Name == "a")`. This is not new behaviour,
+only newly written down (marten#6391).
+
 ## Arithmetic
 
 `+`, `-`, `*`, `/` and `%` work between members and values:

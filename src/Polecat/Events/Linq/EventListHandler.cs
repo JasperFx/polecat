@@ -60,10 +60,11 @@ internal class EventListHandler
             }
             else
             {
-                var resolvedType = _events.ResolveEventType(dotNetTypeName);
-                if (resolvedType == null) continue;
+                // #1257 / #1258 / #1259: as PcEventsRowReader.ReadEventCore
+                var resolvedType = _events.ResolveStoredEventTypeOrThrow(typeName, dotNetTypeName, seqId);
 
-                data = _events.DeserializeEventData(resolvedType, json, sqlReader, 10, _serializer);
+                data = _events.DeserializeStoredEvent(resolvedType, json, sqlReader, 10, _serializer, seqId, typeName,
+                    streamId, tenantId);
                 mapping = _events.EventMappingFor(resolvedType);
             }
 

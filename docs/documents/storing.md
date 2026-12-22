@@ -59,6 +59,22 @@ await session.SaveChangesAsync();
 `SaveChangesAsync()` processes event stream operations first, then document operations. This ensures inline projections can create documents from events in the same transaction.
 :::
 
+### Documents with foreign keys <Badge type="tip" text="6.5" />
+
+When the documents in one save have a foreign key between them, Polecat orders the writes so the key holds at every
+statement, as Marten does: a referenced document is written before the documents that reference it, and deleted after
+them, whatever order you queued them in ([#1255](https://github.com/JasperFx/polecat/issues/1255)). So this works:
+
+```cs
+session.Store(issue);  // issue.AuthorId references the author below
+session.Store(author);
+await session.SaveChangesAsync();
+```
+
+Documents of one type keep the order you queued them in, which is what a foreign key from a type to itself needs, and
+a patch or `DeleteWhere()` is never moved past, nor is anything moved past it. A save that both writes and deletes one
+document, or whose types' foreign keys form a cycle, is sent as queued. Before 6.5 every save was sent as queued.
+
 ## ID Assignment
 
 ### Guid IDs

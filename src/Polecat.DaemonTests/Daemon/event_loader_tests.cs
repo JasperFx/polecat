@@ -256,6 +256,28 @@ public class event_loader_tests : IntegrationContext
     }
 
     /// <summary>
+    ///     #1268: an event written before its type moved to another namespace keeps its old <c>dotnet_type</c> and
+    ///     the same stored <c>type</c> name. Every read resolves it by that name since #1259, and a filtered shard has
+    ///     to admit it by that name too, or the projection that declares the type never sees the row.
+    /// </summary>
+    [Fact]
+    public async Task a_filtered_load_admits_an_event_whose_type_moved_namespace()
+    {
+        await AppendAsync(new QuestStarted("Written before the move"), new MembersJoined(1, "Town", ["Not wanted"]));
+
+        var seqIds = await GetAllSeqIdsAsync();
+        var highWater = seqIds.Last();
+        await MoveDotNetTypeAsync(seqIds[0], "OldNamespace.QuestStarted, OldAssembly");
+
+        var page = await CreateFilteredLoader()
+            .LoadAsync(CreateRequest(0, highWater, batchSize: 100), TestContext.Current.CancellationToken);
+
+        page.Count.ShouldBe(1);
+        page.Single().Data.ShouldBeOfType<QuestStarted>().Name.ShouldBe("Written before the move");
+        page.Ceiling.ShouldBe(highWater);
+    }
+
+    /// <summary>
     ///     The <c>dotnet_type is null</c> disjunct in the pushed-down filter, which exists to preserve
     ///     behaviour exactly. The client-side check only ever excluded a row that <em>had</em> a
     ///     dotnet_type, so a null one reached hydration and failed there. Drop the disjunct and a
@@ -352,11 +374,25 @@ public class event_loader_tests : IntegrationContext
         await theSession.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
-    private async Task CorruptDotNetTypeAsync(long seqId, string? dotNetType)
+    // #1268: what a row written before its event type moved namespace looks like: the old dotnet_type, the same name
+    private async Task MoveDotNetTypeAsync(long seqId, string oldDotNetType)
     {
         await using var conn = await OpenConnectionAsync();
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = "UPDATE [dbo].[pc_events] SET dotnet_type = @type WHERE seq_id = @seq;";
+        cmd.Parameters.AddWithValue("@type", oldDotNetType);
+        cmd.Parameters.AddWithValue("@seq", seqId);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    // #1259: a row reads back as the registered type stored under its `type` name before its dotnet_type is tried, as in
+    // Marten, so an event is only unresolvable when neither names a type this store knows. The alias goes too.
+    private async Task CorruptDotNetTypeAsync(long seqId, string? dotNetType)
+    {
+        await using var conn = await OpenConnectionAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText =
+            "UPDATE [dbo].[pc_events] SET dotnet_type = @type, type = 'nope_not_a_real_event_type' WHERE seq_id = @seq;";
         cmd.Parameters.AddWithValue("@type", (object?)dotNetType ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@seq", seqId);
         await cmd.ExecuteNonQueryAsync();

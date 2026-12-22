@@ -18,11 +18,12 @@ namespace Polecat.Events.Daemon;
 ///         <c>ReadSequence</c> expects it.
 ///     </para>
 ///     <para>
-///         <b>The type filter matches on <c>dotnet_type</c>, not on the <c>type</c> alias</b>, because
-///         <c>dotnet_type</c> is the sole input to CLR type resolution on every Polecat read path. A row
-///         admitted by alias but resolved by .NET name could disagree with the filter that admitted it.
-///         Upcast sources are the exception: they get a second disjunct, <c>OR type IN (...)</c>, because an
-///         upcast source may have no CLR type left to carry a <c>dotnet_type</c> (#561, jasperfx#752).
+///         <b>The type filter matches on <c>dotnet_type</c> and on the <c>type</c> name</b>, the two inputs to type
+///         resolution (<c>EventGraph.ResolveStoredEventType</c>, #1259): a registered type stored under the row's
+///         name wins, and <c>dotnet_type</c> answers for the rest. Admitting by name is what lets a row written
+///         before its event type moved namespace reach the shard that declares the type (#1268). The name list is
+///         the allow list's aliases with its upcast sources, which may have no CLR type left to carry a
+///         <c>dotnet_type</c> at all (#561, jasperfx#752).
 ///     </para>
 ///     <para>
 ///         The <c>dotnet_type IS NULL</c> disjunct sends a row with no stored .NET type to hydration rather
@@ -141,10 +142,14 @@ internal sealed class SqlServerEventPagingDialect : IEventPagingDialect
             .Append(RenderList(allowList.DotNetTypeNames, "t", parameters))
             .Append(')');
 
-        if (allowList.UpcastSourceAliases.Count > 0)
+        // #1268: and by the stored type name, which a read resolves first since #1259, so a row written before its
+        // event type moved namespace (an old dotnet_type, the same name) still reaches the shard that declares the
+        // type. The upcast sources ride the same list (#561): a source may have no CLR type left to carry a dotnet_type.
+        var names = allowList.AliasesIncludingUpcastSources;
+        if (names.Count > 0)
         {
             sql.Append($" OR {alias}type IN (")
-                .Append(RenderList(allowList.UpcastSourceAliases, "u", parameters))
+                .Append(RenderList(names, "u", parameters))
                 .Append(')');
         }
 

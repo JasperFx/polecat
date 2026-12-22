@@ -110,6 +110,9 @@ transaction completes, so two callers contending for the same stream — or for 
 opposite order — can lose the lock. SQL Server raises a lock timeout (error 1222) or names one
 transaction the deadlock victim (error 1205), and Polecat translates either into
 `JasperFx.Events.StreamLockedException`, which carries the underlying `SqlException` as its `InnerException`.
+Without a `LOCK_TIMEOUT`, the locked read waits until the command timeout ends it, and since 6.5 that is
+`StreamLockedException` as well, with SqlClient's timeout (`Number` -2) inside <Badge type="tip" text="6.5" />
+([#1256](https://github.com/JasperFx/polecat/issues/1256)). Before, it surfaced as the bare `SqlException`.
 
 **Polecat does not retry this for you, and the count is zero, not five.** SqlClient's configurable
 retry is attached to the *connection*, where it governs `Open()` only; command execution is retried

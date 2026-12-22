@@ -138,6 +138,17 @@ public class patching_long_and_non_string_values: OneOffConfigurationsContext
         return (await session.LoadAsync<Doc>(id, Ct)).ShouldNotBeNull();
     }
 
+    // The stored JSON, for a member whose absence the CLR type would hide behind its initializer
+    private async Task<string> rawJsonAsync(Guid id)
+    {
+        var table = theStore.GetProvider(typeof(Doc)).Mapping.QualifiedTableName;
+        await using var conn = await OpenConnectionAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"SELECT CAST(data AS nvarchar(max)) FROM {table} WHERE id = @id";
+        cmd.Parameters.AddWithValue("@id", id);
+        return (string)(await cmd.ExecuteScalarAsync(Ct))!;
+    }
+
     private static string Long(int length) => new string('x', length - 3) + "end";
 
     // ---- the string past the limit --------------------------------------------------------------
@@ -721,6 +732,51 @@ public class patching_long_and_non_string_values: OneOffConfigurationsContext
         await patchAsync(id, p => p.Remove(x => x.Kids, new Child("not there", 2), action));
 
         (await loadAsync(id)).Kids.ShouldBe([kid]);
+    }
+
+    /// <summary>
+    ///     #1267 (marten#6407): removing from a member the document does not have leaves the document as it was. It
+    ///     used to write an empty array there; Marten leaves the document unchanged (and before marten#6407 wrote NULL).
+    /// </summary>
+    [Theory]
+    [InlineData(true, RemoveAction.RemoveFirst)]
+    [InlineData(false, RemoveAction.RemoveFirst)]
+    [InlineData(true, RemoveAction.RemoveAll)]
+    [InlineData(false, RemoveAction.RemoveAll)]
+    public async Task remove_from_an_absent_member_leaves_the_document_unchanged(bool nativeJson, RemoveAction action)
+    {
+        ConfigureFor(nativeJson);
+
+        var id = await storeAsync(new Doc { Number = 42, Numbers = [3] });
+        await patchAsync(id, p => p.Delete(x => x.Numbers));
+        await patchAsync(id, p => p.Remove(x => x.Numbers!, 3, action));
+
+        var loaded = await loadAsync(id);
+        loaded.Number.ShouldBe(42);
+        loaded.Numbers.ShouldBeNull();
+    }
+
+    /// <summary>
+    ///     #1267: the same for an object element, which goes through the other half of the remove translation.
+    /// </summary>
+    [Theory]
+    [InlineData(true, RemoveAction.RemoveFirst)]
+    [InlineData(false, RemoveAction.RemoveFirst)]
+    [InlineData(true, RemoveAction.RemoveAll)]
+    [InlineData(false, RemoveAction.RemoveAll)]
+    public async Task remove_of_an_object_from_an_absent_member_leaves_the_document_unchanged(bool nativeJson,
+        RemoveAction action)
+    {
+        ConfigureFor(nativeJson);
+        var kid = new Child("kid", 1);
+
+        var id = await storeAsync(new Doc { Number = 43, Kids = [kid] });
+        await patchAsync(id, p => p.Delete(x => x.Kids));
+        await patchAsync(id, p => p.Remove(x => x.Kids, kid, action));
+
+        var raw = await rawJsonAsync(id);
+        raw.ShouldNotContain("\"kids\"", Case.Insensitive);
+        (await loadAsync(id)).Number.ShouldBe(43);
     }
 
     [Theory]
