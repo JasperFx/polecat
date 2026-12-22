@@ -156,6 +156,16 @@ WHERE id = @id
 
 For collection operations, Polecat uses `OPENJSON` and `STRING_AGG` to manipulate JSON arrays.
 
+### What a Patch Touches <Badge type="tip" text="6.4" /> {#what-a-patch-touches}
+
+A patch is a write like any other, so it also:
+
+- moves a document's version on when the type uses [optimistic concurrency](/documents/concurrency), so a copy loaded
+  before the patch is refused on its next optimistic write;
+- leaves a [soft-deleted](/documents/deletes#soft-deletes) document alone, since no other read sees one either.
+
+Before 6.4 a patch left the version where it was and changed soft-deleted documents too.
+
 ::: tip
 Patching is more efficient than loading, modifying, and re-saving a document because only the changed values are sent to the database, and it doesn't require reading the full document first.
 :::

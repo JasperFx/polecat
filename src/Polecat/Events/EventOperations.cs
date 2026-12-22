@@ -1084,6 +1084,12 @@ internal partial class EventOperations : QueryEventStore, IEventOperations, IEve
         // compaction of a destructive operation.
         _events.EnsureAsGuidStorage();
 
+        // #1250 (StreamIdentityGuardCompliance): refused naming the caller's own argument, not the request built from it
+        if (streamId == Guid.Empty)
+        {
+            throw new ArgumentOutOfRangeException(nameof(streamId), "The empty Guid identifies no stream to compact.");
+        }
+
         var request = new StreamCompactingRequest<T>(streamId);
         configure?.Invoke(request);
         await PolecatStreamCompacting.Instance.ExecuteAsync(request, this).ConfigureAwait(false);
@@ -1096,6 +1102,12 @@ internal partial class EventOperations : QueryEventStore, IEventOperations, IEve
         // carries a null StreamId into ExecuteAsync, and the caller got "Nullable object must have
         // a value" — an error that names nothing the caller can act on.
         _events.EnsureAsStringStorage();
+
+        // #1250 (StreamIdentityGuardCompliance): refused naming the caller's own argument, not the request built from it
+        if (string.IsNullOrEmpty(streamKey))
+        {
+            throw new ArgumentOutOfRangeException(nameof(streamKey), "An empty or null key identifies no stream to compact.");
+        }
 
         var request = new StreamCompactingRequest<T>(streamKey);
         configure?.Invoke(request);

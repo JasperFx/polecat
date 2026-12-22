@@ -74,23 +74,6 @@ public class Bug_1208_datetime_kind_in_json_projections : OneOffConfigurationsCo
     }
 
     [Fact]
-    public async Task the_loaded_document_and_an_in_memory_select_are_utc()
-    {
-        var doc = await storeOneAsync();
-
-        await using var query = theStore.QuerySession();
-        var loaded = await query.LoadAsync<Bug1208Doc>(doc.Id, Ct);
-        shouldBeUtc(loaded!.CreatedAt, CreatedAt);
-
-        var projected = await query.Query<Bug1208Doc>()
-            .Where(x => x.Id == doc.Id)
-            .Select(x => new { x.CreatedAt })
-            .SingleAsync(Ct);
-
-        shouldBeUtc(projected.CreatedAt, CreatedAt);
-    }
-
-    [Fact]
     public async Task a_streamed_json_projection_keeps_the_kind()
     {
         Assert.SkipUnless(ConnectionSource.SupportsNativeJson,
@@ -117,49 +100,6 @@ public class Bug_1208_datetime_kind_in_json_projections : OneOffConfigurationsCo
         shouldBeUtc(view.ClosedAt!.Value, ClosedAt);
         view.ReopenedAt.ShouldBeNull();
         shouldBeUtc(view.SeenAt, SeenAt);
-    }
-
-    [Fact]
-    public async Task a_distinct_anonymous_projection_keeps_the_kind()
-    {
-        var doc = await storeOneAsync();
-
-        await using var query = theStore.QuerySession();
-        var projected = await query.Query<Bug1208Doc>()
-            .Where(x => x.Id == doc.Id)
-            .Select(x => new { x.Name, x.CreatedAt, x.ClosedAt, x.ReopenedAt, x.Child.SeenAt })
-            .Distinct()
-            .SingleAsync(Ct);
-
-        shouldBeUtc(projected.CreatedAt, CreatedAt);
-        shouldBeUtc(projected.ClosedAt!.Value, ClosedAt);
-        projected.ReopenedAt.ShouldBeNull();
-        shouldBeUtc(projected.SeenAt, SeenAt);
-    }
-
-    [Fact]
-    public async Task a_distinct_dto_projection_keeps_the_kind()
-    {
-        var doc = await storeOneAsync();
-
-        await using var query = theStore.QuerySession();
-        var projected = await query.Query<Bug1208Doc>()
-            .Where(x => x.Id == doc.Id)
-            .Select(x => new Bug1208View
-            {
-                Name = x.Name,
-                CreatedAt = x.CreatedAt,
-                ClosedAt = x.ClosedAt,
-                ReopenedAt = x.ReopenedAt,
-                SeenAt = x.Child.SeenAt
-            })
-            .Distinct()
-            .SingleAsync(Ct);
-
-        shouldBeUtc(projected.CreatedAt, CreatedAt);
-        shouldBeUtc(projected.ClosedAt!.Value, ClosedAt);
-        projected.ReopenedAt.ShouldBeNull();
-        shouldBeUtc(projected.SeenAt, SeenAt);
     }
 
     /// <summary>
@@ -276,23 +216,4 @@ public class Bug_1208_datetime_kind_in_json_projections : OneOffConfigurationsCo
         shouldBeUtc(row.GetProperty("key").GetDateTime(), CreatedAt);
     }
 
-    [Fact]
-    public async Task filtering_and_ordering_on_the_member_still_work_next_to_a_streamed_projection()
-    {
-        Assert.SkipUnless(ConnectionSource.SupportsNativeJson,
-            "Streaming a Select as JSON needs SQL Server 2025 native JSON.");
-
-        var doc = await storeOneAsync();
-
-        await using var query = theStore.QuerySession();
-        var json = await query.Query<Bug1208Doc>()
-            .Where(x => x.Id == doc.Id && x.CreatedAt >= CreatedAt.AddHours(-1) && x.CreatedAt < CreatedAt.AddHours(1))
-            .OrderBy(x => x.CreatedAt)
-            .Select(x => new { x.Name, x.CreatedAt })
-            .ToJsonArrayAsync(Ct);
-
-        var row = JsonDocument.Parse(json).RootElement.EnumerateArray().Single();
-        row.GetProperty("name").GetString().ShouldBe(doc.Name);
-        shouldBeUtc(row.GetProperty("createdAt").GetDateTime(), CreatedAt);
-    }
 }

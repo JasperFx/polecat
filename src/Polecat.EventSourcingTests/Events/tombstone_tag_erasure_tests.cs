@@ -86,41 +86,6 @@ public class tombstone_tag_erasure_tests : OneOffConfigurationsContext
 
     private Task DeleteVersionRowsAsync() => ExecuteAsync($"DELETE FROM [{Schema}].[pc_dcb_tag_version]");
 
-    /// <summary>
-    ///     The sequence in the issue, which lost the conflict when the row was simply deleted: the counter
-    ///     came back at 1 and C's <c>WHERE version = 1</c> matched a row it had never seen.
-    /// </summary>
-    [Fact]
-    public async Task the_stale_capture_in_the_issue_cannot_match_the_row_created_after_the_tombstone()
-    {
-        await ConfigureAsync();
-        var course = new CourseId(Guid.NewGuid());
-        var query = new EventTagQuery().Or<CourseId>(course);
-        var stream = await AppendAsync(course);
-
-        // Boundary C reads the tag
-        await using var c = theStore.LightweightSession();
-        var boundaryC = await c.Events.FetchForWritingByTags<StudentCourseEnrollment>(query, Ct);
-        boundaryC.Events.Count.ShouldBe(1);
-
-        await TombstoneAsync(stream);
-        (await VersionRowsAsync(course.Value)).ShouldBe(0);
-
-        // Boundary E reads nothing, and creates the row again
-        await using (var e = theStore.LightweightSession())
-        {
-            var boundaryE = await e.Events.FetchForWritingByTags<StudentCourseEnrollment>(query, Ct);
-            boundaryE.Events.ShouldBeEmpty();
-            boundaryE.AppendOne(Tagged(e, course));
-            await e.SaveChangesAsync(Ct);
-        }
-
-        (await VersionRowsAsync(course.Value)).ShouldBe(1);
-
-        boundaryC.AppendOne(Tagged(c, course));
-        await Should.ThrowAsync<DcbConcurrencyException>(() => c.SaveChangesAsync(Ct));
-    }
-
     [Fact]
     public async Task the_row_goes_with_the_last_stream_carrying_the_tag()
     {
@@ -259,36 +224,6 @@ public class tombstone_tag_erasure_tests : OneOffConfigurationsContext
 
         await TombstoneAsync(doomed);
         (await VersionRowsAsync()).ShouldBe(0);
-
-        boundary.AppendOne(Tagged(session, course));
-        await Should.ThrowAsync<DcbConcurrencyException>(() => session.SaveChangesAsync(Ct));
-    }
-
-    /// <summary>
-    ///     A tag assigned after the fact. Through the Polecat 6 alphas this was the way a tag legitimately had
-    ///     events and no row; since #1070 the assignment creates the row, and the tombstone conflicts either way.
-    /// </summary>
-    [Fact]
-    public async Task a_tag_assigned_after_the_fact_still_conflicts()
-    {
-        await ConfigureAsync();
-        var course = new CourseId(Guid.NewGuid());
-        var doomed = await AppendAsync(new CourseId(Guid.NewGuid()));
-
-        await using (var assign = theStore.LightweightSession())
-        {
-            assign.Events.AssignTagWhere(x => x.StreamId == doomed, course);
-            await assign.SaveChangesAsync(Ct);
-        }
-
-        (await VersionRowsAsync(course.Value)).ShouldBe(1);
-
-        await using var session = theStore.LightweightSession();
-        var boundary = await session.Events.FetchForWritingByTags<StudentCourseEnrollment>(
-            new EventTagQuery().Or<CourseId>(course), Ct);
-        boundary.Events.Count.ShouldBe(1);
-
-        await TombstoneAsync(doomed);
 
         boundary.AppendOne(Tagged(session, course));
         await Should.ThrowAsync<DcbConcurrencyException>(() => session.SaveChangesAsync(Ct));
@@ -440,21 +375,6 @@ public class tombstone_tag_erasure_tests : OneOffConfigurationsContext
         await session.SaveChangesAsync(Ct);
 
         (await VersionRowsAsync(course.Value)).ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task an_append_to_the_tombstoned_stream_in_the_same_save_does_not_keep_the_tag()
-    {
-        await ConfigureAsync();
-        var course = new CourseId(Guid.NewGuid());
-        var doomed = await AppendAsync(course);
-
-        await using var session = theStore.LightweightSession();
-        session.Events.Append(doomed, Tagged(session, course));
-        session.Events.TombstoneStream(doomed);
-        await session.SaveChangesAsync(Ct);
-
-        (await VersionRowsAsync(course.Value)).ShouldBe(0);
     }
 
     [Fact]

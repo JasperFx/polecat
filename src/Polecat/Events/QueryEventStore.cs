@@ -806,9 +806,12 @@ internal partial class QueryEventStore : IQueryEventStore, IReadOnlyEventStore
     ///     polecat#1049 (marten#5799): a <c>FetchLatest</c> that found nothing, for an Async aggregate whose
     ///     snapshot document outlived its stream, refuses rather than answer null. Only runs on the null path.
     /// </summary>
-    private async Task assertNotASnapshotWithoutItsStreamAsync<T>(object streamId, CancellationToken token)
+    private async Task assertNotASnapshotWithoutItsStreamAsync<T>(object? streamId, CancellationToken token)
         where T : class
     {
+        // #1250 (StreamIdentityGuardCompliance): a null key names no stream, so there is no snapshot to have outlived it
+        if (streamId is null) return;
+
         var snapshots = _session.AsyncSnapshotProviderFor<T>(streamId.GetType());
         if (snapshots == null) return;
 

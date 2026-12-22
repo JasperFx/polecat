@@ -96,84 +96,6 @@ public class compare_to_operator_tests : OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task int_compare_to_with_every_operator()
-    {
-        var query = await seedAsync();
-
-        await assertMatches(query, x => x.Number.CompareTo(10) > 0);
-        await assertMatches(query, x => x.Number.CompareTo(10) >= 0);
-        await assertMatches(query, x => x.Number.CompareTo(10) < 0);
-        await assertMatches(query, x => x.Number.CompareTo(10) <= 0);
-        await assertMatches(query, x => x.Number.CompareTo(10) == 0);
-        await assertMatches(query, x => x.Number.CompareTo(10) != 0);
-    }
-
-    [Fact]
-    public async Task the_other_primitives()
-    {
-        var query = await seedAsync();
-        var date = new DateTime(2026, 1, 11, 0, 0, 0, DateTimeKind.Utc);
-        var stamp = new DateTimeOffset(2026, 1, 11, 0, 0, 0, TimeSpan.Zero);
-
-        await assertMatches(query, x => x.Long.CompareTo(7000L) >= 0);
-        await assertMatches(query, x => x.Double.CompareTo(15.0) < 0);
-        await assertMatches(query, x => x.Decimal.CompareTo(25.0m) > 0);
-        await assertMatches(query, x => x.Float.CompareTo(5.0f) < 0);
-        await assertMatches(query, x => x.Date.CompareTo(date) > 0);
-        await assertMatches(query, x => x.Stamp.CompareTo(stamp) <= 0);
-        await assertMatches(query, x => x.Day.CompareTo(new DateOnly(2026, 1, 8)) < 0);
-    }
-
-    [Fact]
-    public async Task string_compare_to()
-    {
-        var query = await seedAsync();
-
-        await assertMatches(query, x => x.Name.CompareTo("name-10") > 0);
-        await assertMatches(query, x => x.Name.CompareTo("name-10") <= 0);
-        await assertMatches(query, x => x.Name.CompareTo("name-10") == 0);
-    }
-
-    [Fact]
-    public async Task guid_compare_to()
-    {
-        var query = await seedAsync();
-
-        await assertMatches(query, x => x.Other.CompareTo(OrderedGuid(15)) < 0);
-        await assertMatches(query, x => x.Other.CompareTo(OrderedGuid(15)) >= 0);
-    }
-
-    [Fact]
-    public async Task the_call_can_sit_on_either_side_of_the_operator()
-    {
-        var query = await seedAsync();
-
-        await assertMatches(query, x => 0 < x.Number.CompareTo(10));
-        await assertMatches(query, x => 0 >= x.Number.CompareTo(10));
-        await assertMatches(query, x => 0 == x.Name.CompareTo("name-04"));
-    }
-
-    [Fact]
-    public async Task the_document_can_sit_on_either_side_of_the_call()
-    {
-        var query = await seedAsync();
-
-        await assertMatches(query, x => 10.CompareTo(x.Number) > 0);
-        await assertMatches(query, x => "name-10".CompareTo(x.Name) <= 0);
-        await assertMatches(query, x => OrderedGuid(15).CompareTo(x.Other) > 0);
-        await assertMatches(query, x => 0 > 10.CompareTo(x.Number));
-    }
-
-    [Fact]
-    public async Task compare_to_composes_with_other_predicates()
-    {
-        var query = await seedAsync();
-
-        await assertMatches(query, x => x.Number.CompareTo(5) > 0 && x.Number.CompareTo(15) < 0);
-        await assertMatches(query, x => !(x.Number.CompareTo(5) > 0) || x.Name.CompareTo("name-19") >= 0);
-    }
-
-    [Fact]
     public async Task value_type_members()
     {
         var query = await seedAsync();
@@ -253,15 +175,4 @@ public class compare_to_operator_tests : OneOffConfigurationsContext
             query.Query<CompareToDoc>().Where(x => x.Number.CompareTo(10) > x.Long).ToListAsync(Ct));
     }
 
-    [Fact]
-    public async Task compare_to_used_as_a_value_is_refused()
-    {
-        var query = await seedAsync();
-
-        // Not compared at all: the result of CompareTo() has no SQL form
-        await Should.ThrowAsync<BadLinqExpressionException>(() =>
-            query.Query<CompareToDoc>().Where(x => x.Number.CompareTo(10) + 1 > 0).ToListAsync(Ct));
-        await Should.ThrowAsync<BadLinqExpressionException>(() =>
-            query.Query<CompareToDoc>().OrderBy(x => x.Number.CompareTo(10)).ToListAsync(Ct));
-    }
 }

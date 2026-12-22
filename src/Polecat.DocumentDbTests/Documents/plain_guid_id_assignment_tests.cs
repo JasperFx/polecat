@@ -37,42 +37,6 @@ public class plain_guid_id_assignment_tests : IntegrationContext
     }
 
     [Fact]
-    public async Task store_assigns_a_new_guid_when_id_is_empty()
-    {
-        var user = new User { FirstName = "Marco", LastName = "Minerva" };
-        user.Id.ShouldBe(Guid.Empty);
-
-        await using var session = theStore.LightweightSession();
-        session.Store(user);
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        // The in-memory instance is updated...
-        user.Id.ShouldNotBe(Guid.Empty);
-
-        // ...and the row actually persisted under that id (not Guid.Empty).
-        await using var query = theStore.QuerySession();
-        var loaded = await query.LoadAsync<User>(user.Id, TestContext.Current.CancellationToken);
-        loaded.ShouldNotBeNull();
-        loaded.FirstName.ShouldBe("Marco");
-    }
-
-    [Fact]
-    public async Task store_preserves_an_explicitly_set_guid()
-    {
-        var id = Guid.NewGuid();
-        var user = new User { Id = id, FirstName = "Explicit" };
-
-        await using var session = theStore.LightweightSession();
-        session.Store(user);
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        user.Id.ShouldBe(id); // not overwritten
-
-        await using var query = theStore.QuerySession();
-        (await query.LoadAsync<User>(id, TestContext.Current.CancellationToken)).ShouldNotBeNull();
-    }
-
-    [Fact]
     public async Task identity_attribute_on_guid_id_is_assigned()
     {
         var doc = new IdentityAttributedUser { Name = "Attr" };

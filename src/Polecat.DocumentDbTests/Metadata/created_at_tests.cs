@@ -112,25 +112,6 @@ public class created_at_tests : IntegrationContext
     }
 
     [Fact]
-    public async Task created_before_linq_filter()
-    {
-        await StoreOptions(opts => opts.DatabaseSchemaName = "created_at_before");
-
-        var doc = new CreatedDoc { Id = Guid.NewGuid(), Name = "older" };
-        theSession.Store(doc);
-        await theSession.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        var after = DateTimeOffset.UtcNow.AddSeconds(1);
-
-        await using var query = theStore.QuerySession();
-        var results = await query.Query<CreatedDoc>()
-            .CreatedBefore(after)
-            .ToListAsync(TestContext.Current.CancellationToken);
-
-        results.ShouldContain(d => d.Id == doc.Id);
-    }
-
-    [Fact]
     public async Task plain_doc_without_icreated_still_works()
     {
         await StoreOptions(opts => opts.DatabaseSchemaName = "created_at_plain");

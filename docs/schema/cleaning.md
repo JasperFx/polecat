@@ -10,7 +10,9 @@ Delete all data from all document tables:
 await store.Advanced.CleanAllDocumentsAsync();
 ```
 
-This executes `DELETE FROM` on every `pc_doc_*` table.
+This executes `DELETE FROM` on every `pc_doc_*` table. <Badge type="tip" text="6.4" /> When documents reference each
+other through foreign keys (`Schema.For<T>().ForeignKey<TReferenced>(...)`), a table is emptied before the tables it references, so
+the clean is not refused by its own constraints.
 
 ## Cleaning a Specific Type
 

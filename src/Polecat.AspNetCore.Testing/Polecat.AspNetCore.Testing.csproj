@@ -6,6 +6,8 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <!-- #1250 / jasperfx#1475: the shared streaming results suite, compiled into this assembly -->
+        <PackageReference Include="JasperFx.Events.ComplianceTests.DotNet" />
         <PackageReference Include="Alba" />
         <PackageReference Include="NSubstitute" />
         <PackageReference Include="Shouldly" />

@@ -14,6 +14,8 @@
         <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" />
         <PackageReference Include="xunit.v3" />
         <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
+        <!-- #1250 / jasperfx#1475: the shared EF Core projection suites, compiled into this assembly -->
+        <PackageReference Include="JasperFx.Events.ComplianceTests.DotNet" />
     </ItemGroup>
 
     <ItemGroup>

@@ -41,28 +41,12 @@ public class group_by_terminal_operator_tests : OneOffConfigurationsContext
     // ---- counting ---------------------------------------------------------------------------------
 
     [Fact]
-    public async Task count_counts_the_groups_rather_than_the_rows()
-    {
-        await SeedAsync();
-
-        (await Targets().GroupBy(x => x.Name).Select(g => g.Key).CountAsync(Token)).ShouldBe(3);
-    }
-
-    [Fact]
     public async Task count_over_a_projection()
     {
         await SeedAsync();
 
         (await Targets().GroupBy(x => x.Name).Select(g => new { g.Key, C = g.Count() }).CountAsync(Token))
             .ShouldBe(3);
-    }
-
-    [Fact]
-    public async Task long_count()
-    {
-        await SeedAsync();
-
-        (await Targets().GroupBy(x => x.Name).Select(g => g.Key).LongCountAsync(Token)).ShouldBe(3L);
     }
 
     [Fact]
@@ -109,12 +93,6 @@ public class group_by_terminal_operator_tests : OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task count_of_no_groups()
-    {
-        (await NoTargets().GroupBy(x => x.Name).Select(g => g.Key).CountAsync(Token)).ShouldBe(0);
-    }
-
-    [Fact]
     public async Task distinct_values_of_a_grouped_scalar()
     {
         await SeedAsync();
@@ -127,15 +105,6 @@ public class group_by_terminal_operator_tests : OneOffConfigurationsContext
     }
 
     // ---- any --------------------------------------------------------------------------------------
-
-    [Fact]
-    public async Task any_is_true_with_groups_and_false_without()
-    {
-        await SeedAsync();
-
-        (await Targets().GroupBy(x => x.Name).Select(g => g.Key).AnyAsync(Token)).ShouldBeTrue();
-        (await NoTargets().GroupBy(x => x.Name).Select(g => g.Key).AnyAsync(Token)).ShouldBeFalse();
-    }
 
     [Fact]
     public async Task any_with_a_predicate_filters_the_groups()
@@ -166,18 +135,6 @@ public class group_by_terminal_operator_tests : OneOffConfigurationsContext
 
         (await Targets().GroupBy(x => x.Name).Select(g => g.Count()).OrderByDescending(x => x).FirstAsync(Token))
             .ShouldBe(3);
-    }
-
-    [Fact]
-    public async Task first_of_a_projection()
-    {
-        await SeedAsync();
-
-        var row = await Targets().GroupBy(x => x.Name).Select(g => new { g.Key, C = g.Count() })
-            .OrderByDescending(x => x.C).FirstAsync(Token);
-
-        row.Key.ShouldBe("C");
-        row.C.ShouldBe(3);
     }
 
     [Fact]
@@ -262,20 +219,6 @@ public class group_by_terminal_operator_tests : OneOffConfigurationsContext
 
         (await Targets().GroupBy(x => x.Name).Where(g => g.Key == "B").Select(g => new { g.Key, C = g.Count() })
             .ToListAsync(Token)).ShouldHaveSingleItem().C.ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task two_wheres_each_become_having_clauses()
-    {
-        await SeedAsync();
-
-        // Each lambda has a parameter of its own, and the second used to be resolved against the first's.
-        var keys = await Targets().GroupBy(x => x.Name)
-            .Where(g => g.Count() > 1)
-            .Where(g => g.Max(x => x.Age) < 6)
-            .Select(g => g.Key).ToListAsync(Token);
-
-        keys.ShouldBe(["B"]);
     }
 
     [Fact]

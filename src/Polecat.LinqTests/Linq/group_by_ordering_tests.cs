@@ -40,88 +40,6 @@ public class group_by_ordering_tests : OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task by_the_scalar_it_selected()
-    {
-        await SeedAsync();
-
-        var rows = await Targets().GroupBy(x => x.Name).Select(g => g.Count())
-            .OrderByDescending(x => x).ToListAsync(Token);
-
-        rows.ShouldBe([3, 2, 1]);
-    }
-
-    [Fact]
-    public async Task by_a_scalar_sum()
-    {
-        await SeedAsync();
-
-        var rows = await Targets().GroupBy(x => x.Name).Select(g => g.Sum(x => x.Age))
-            .OrderBy(x => x).ToListAsync(Token);
-
-        rows.ShouldBe([5, 6, 13]);
-    }
-
-    [Fact]
-    public async Task by_the_key_it_selected()
-    {
-        await SeedAsync();
-
-        var rows = await Targets().GroupBy(x => x.Name).Select(g => g.Key).OrderBy(x => x).ToListAsync(Token);
-
-        rows.ShouldBe(["A", "B", "C"]);
-    }
-
-    [Fact]
-    public async Task by_the_key_descending()
-    {
-        await SeedAsync();
-
-        var rows = await Targets().GroupBy(x => x.Name).Select(g => g.Key)
-            .OrderByDescending(x => x).ToListAsync(Token);
-
-        rows.ShouldBe(["C", "B", "A"]);
-    }
-
-    [Fact]
-    public async Task by_a_projected_member()
-    {
-        await SeedAsync();
-
-        var rows = await Targets().GroupBy(x => x.Name)
-            .Select(g => new { K = g.Key, C = g.Count() })
-            .OrderBy(x => x.C).ThenBy(x => x.K).ToListAsync(Token);
-
-        rows.Select(x => x.K).ShouldBe(["B", "C", "A"]);
-    }
-
-    [Fact]
-    public async Task by_a_renamed_member_of_a_projected_dto()
-    {
-        await SeedAsync();
-
-        var rows = await Targets().GroupBy(x => x.Name)
-            .Select(g => new GroupRow { Category = g.Key!, Total = g.Sum(x => x.Age), Smallest = g.Min(x => x.Age) })
-            .OrderByDescending(x => x.Total).ToListAsync(Token);
-
-        rows.Select(x => x.Category).ShouldBe(["C", "A", "B"]);
-    }
-
-    [Fact]
-    public async Task by_the_group_itself_before_the_select()
-    {
-        await SeedAsync();
-
-        var byKey = await Targets().GroupBy(x => x.Name).OrderByDescending(g => g.Key)
-            .Select(g => g.Key).ToListAsync(Token);
-
-        var byCount = await Targets().GroupBy(x => x.Name).OrderBy(g => g.Count())
-            .Select(g => g.Key).ToListAsync(Token);
-
-        byKey.ShouldBe(["C", "B", "A"]);
-        byCount.ShouldBe(["B", "C", "A"]);
-    }
-
-    [Fact]
     public async Task by_an_aggregate_with_a_bound_predicate()
     {
         await SeedAsync();
@@ -150,29 +68,6 @@ public class group_by_ordering_tests : OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task with_skip_and_take()
-    {
-        await SeedAsync();
-
-        var page = await Targets().GroupBy(x => x.Name)
-            .Select(g => new { K = g.Key, Total = g.Sum(x => x.Age) })
-            .OrderByDescending(x => x.Total).Skip(1).Take(1).ToListAsync(Token);
-
-        page.ShouldHaveSingleItem().K.ShouldBe("A");
-    }
-
-    [Fact]
-    public async Task with_take_alone()
-    {
-        await SeedAsync();
-
-        var page = await Targets().GroupBy(x => x.Name).Select(g => g.Count())
-            .OrderByDescending(x => x).Take(2).ToListAsync(Token);
-
-        page.ShouldBe([3, 2]);
-    }
-
-    [Fact]
     public async Task skip_without_an_ordering_pages_by_the_key()
     {
         await SeedAsync();
@@ -194,19 +89,6 @@ public class group_by_ordering_tests : OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task a_member_the_projection_does_not_have_is_refused()
-    {
-        await SeedAsync();
-
-        var ex = await Should.ThrowAsync<BadLinqExpressionException>(async () =>
-            await Targets().GroupBy(x => x.Name)
-                .Select(g => new GroupRow { Category = g.Key!, Total = g.Count() })
-                .OrderBy(x => x.Smallest).ToListAsync(Token));
-
-        ex.Message.ShouldContain("Smallest");
-    }
-
-    [Fact]
     public async Task an_order_by_in_front_of_the_group_by_is_refused()
     {
         await Should.ThrowAsync<BadLinqExpressionException>(async () =>
@@ -223,19 +105,4 @@ public class group_by_ordering_tests : OneOffConfigurationsContext
 
     // ---- what the fix has to leave alone: an ordering on a real, ungrouped aggregate ----------------
 
-    [Fact]
-    public async Task an_ungrouped_count_still_ignores_an_ordering()
-    {
-        await SeedAsync();
-
-        (await Targets().OrderBy(x => x.Age).CountAsync(Token)).ShouldBe(6);
-    }
-
-    [Fact]
-    public async Task an_ungrouped_sum_still_ignores_an_ordering()
-    {
-        await SeedAsync();
-
-        (await Targets().OrderBy(x => x.Age).SumAsync(x => x.Age, Token)).ShouldBe(24);
-    }
 }

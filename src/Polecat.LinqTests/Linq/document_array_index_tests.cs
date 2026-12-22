@@ -150,44 +150,6 @@ public class document_array_index_tests : OneOffConfigurationsContext
             r => r.ShouldAllBe(x => x == 0));
     }
 
-    // marten#5949: a negative index is refused with BadLinqExpressionException in Marten
-    [Fact]
-    public async Task a_negative_index_in_where_is_refused()
-    {
-        await SeedAsync();
-        await using var session = theStore.QuerySession();
-        var index = -1;
-
-        await Should.ThrowAsync<BadLinqExpressionException>(() =>
-            session.Query<CalcIndexedDoc>().Where(x => x.Values[index] == 3).ToListAsync(Ct));
-        await Should.ThrowAsync<BadLinqExpressionException>(() =>
-            session.Query<CalcIndexedDoc>().Where(x => x.Grid[0][index] == 3).ToListAsync(Ct));
-    }
-
-    // marten#5949
-    [Fact]
-    public async Task a_negative_index_in_order_by_is_refused()
-    {
-        await SeedAsync();
-        await using var session = theStore.QuerySession();
-        var index = -1;
-
-        await Should.ThrowAsync<BadLinqExpressionException>(() =>
-            session.Query<CalcIndexedDoc>().OrderBy(x => x.Values[index]).ToListAsync(Ct));
-    }
-
-    // marten#5949
-    [Fact]
-    public async Task a_negative_index_in_select_is_refused()
-    {
-        await SeedAsync();
-        await using var session = theStore.QuerySession();
-        var index = -1;
-
-        await Should.ThrowAsync<BadLinqExpressionException>(() =>
-            session.Query<CalcIndexedDoc>().Select(x => x.List[index]).ToListAsync(Ct));
-    }
-
     #endregion
 
     #region OrderBy
@@ -285,20 +247,6 @@ public class document_array_index_tests : OneOffConfigurationsContext
     [InlineData(true)]
     public Task order_by_member_of_jagged_indexed_child(bool descending) =>
         orderingMatchesOrRefused(x => x.ChildGrid[1][0].Score, descending);
-
-    // marten#5949
-    [Fact]
-    public async Task then_by_an_index()
-    {
-        await SeedAsync();
-        var expected = Docs.OrderBy(x => x.Category).ThenByDescending(x => x.Grid[1][1]).Select(x => x.Number).ToList();
-
-        await using var session = theStore.QuerySession();
-        await CalcQueries.ShouldMatchAsync(
-            () => session.Query<CalcIndexedDoc>().OrderBy(x => x.Category)
-                .ThenByDescending(x => x.Grid[1][1]).Select(x => x.Number).ToListAsync(Ct),
-            actual => actual.ShouldBe(expected));
-    }
 
     #endregion
 

@@ -64,25 +64,6 @@ public class stream_paged_by_cursor_tests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task first_page_sets_cursor_and_continuation_header()
-    {
-        var (numbers, nextCursor, header) = await GetPageAsync(3, null);
-
-        numbers.ShouldBe([0, 1, 2]);
-        nextCursor.ShouldNotBeNull();
-        header.ShouldBe(nextCursor);
-    }
-
-    [Fact]
-    public async Task follows_cursor_to_next_page()
-    {
-        var (_, firstCursor, _) = await GetPageAsync(3, null);
-        var (numbers, _, _) = await GetPageAsync(3, firstCursor);
-
-        numbers.ShouldBe([3, 4, 5]);
-    }
-
-    [Fact]
     public async Task paginates_entire_set_in_order()
     {
         var all = new List<int>();
@@ -113,14 +94,4 @@ public class stream_paged_by_cursor_tests : IAsyncLifetime
         });
     }
 
-    [Fact]
-    public async Task last_page_has_null_cursor_and_no_header()
-    {
-        // Page size 25 → all 10 items in one page → end of set, no continuation.
-        var (numbers, nextCursor, header) = await GetPageAsync(25, null);
-
-        numbers.Length.ShouldBe(10);
-        nextCursor.ShouldBeNull();
-        header.ShouldBeNull();
-    }
 }

@@ -11,62 +11,6 @@ public class hilo_sequence_tests : IntegrationContext
     }
 
     [Fact]
-    public async Task can_store_and_load_int_id_document()
-    {
-        var doc = new IntDoc { Name = "Test Int" };
-        doc.Id.ShouldBe(0);
-
-        theSession.Store(doc);
-        doc.Id.ShouldBeGreaterThan(0);
-
-        await theSession.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var query = theStore.QuerySession();
-        var loaded = await query.LoadAsync<IntDoc>(doc.Id, TestContext.Current.CancellationToken);
-
-        loaded.ShouldNotBeNull();
-        loaded.Name.ShouldBe("Test Int");
-        loaded.Id.ShouldBe(doc.Id);
-    }
-
-    [Fact]
-    public async Task can_store_and_load_long_id_document()
-    {
-        var doc = new LongDoc { Name = "Test Long" };
-        doc.Id.ShouldBe(0L);
-
-        theSession.Store(doc);
-        doc.Id.ShouldBeGreaterThan(0L);
-
-        await theSession.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var query = theStore.QuerySession();
-        var loaded = await query.LoadAsync<LongDoc>(doc.Id, TestContext.Current.CancellationToken);
-
-        loaded.ShouldNotBeNull();
-        loaded.Name.ShouldBe("Test Long");
-        loaded.Id.ShouldBe(doc.Id);
-    }
-
-    [Fact]
-    public async Task sequential_ids_are_generated()
-    {
-        var doc1 = new IntDoc { Name = "First" };
-        var doc2 = new IntDoc { Name = "Second" };
-        var doc3 = new IntDoc { Name = "Third" };
-
-        theSession.Store(doc1);
-        theSession.Store(doc2);
-        theSession.Store(doc3);
-
-        doc1.Id.ShouldBeGreaterThan(0);
-        doc2.Id.ShouldBe(doc1.Id + 1);
-        doc3.Id.ShouldBe(doc2.Id + 1);
-
-        await theSession.SaveChangesAsync(TestContext.Current.CancellationToken);
-    }
-
-    [Fact]
     public async Task can_establish_hilo_starting_point()
     {
         await theStore.Advanced.ResetHiloSequenceFloor<IntDoc>(2500);

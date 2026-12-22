@@ -68,35 +68,4 @@ public class stream_paged_tests : IAsyncLifetime
         ItemNumbers(envelope).ShouldBe([0, 1, 2]);
     }
 
-    [Fact]
-    public async Task middle_page()
-    {
-        var envelope = await GetPageAsync(2, 3);
-
-        envelope.GetProperty("hasNextPage").GetBoolean().ShouldBeTrue();
-        envelope.GetProperty("hasPreviousPage").GetBoolean().ShouldBeTrue();
-        ItemNumbers(envelope).ShouldBe([3, 4, 5]);
-    }
-
-    [Fact]
-    public async Task last_partial_page()
-    {
-        var envelope = await GetPageAsync(4, 3);
-
-        envelope.GetProperty("hasNextPage").GetBoolean().ShouldBeFalse();
-        envelope.GetProperty("hasPreviousPage").GetBoolean().ShouldBeTrue();
-        ItemNumbers(envelope).ShouldBe([9]);
-    }
-
-    [Fact]
-    public async Task single_page()
-    {
-        var envelope = await GetPageAsync(1, 25);
-
-        envelope.GetProperty("totalItemCount").GetInt32().ShouldBe(10);
-        envelope.GetProperty("pageCount").GetInt32().ShouldBe(1);
-        envelope.GetProperty("hasNextPage").GetBoolean().ShouldBeFalse();
-        envelope.GetProperty("hasPreviousPage").GetBoolean().ShouldBeFalse();
-        envelope.GetProperty("items").GetArrayLength().ShouldBe(10);
-    }
 }

@@ -112,106 +112,6 @@ public class add_async_daemon_hosting_tests
         throw new TimeoutException("The event was never projected");
     }
 
-    [Fact]
-    public async Task a_second_hot_cold_node_runs_nothing_until_the_first_one_goes_away()
-    {
-        var token = TestContext.Current.CancellationToken;
-        var schema = NewSchema();
-
-        using var first = BuildNode(schema, DaemonMode.HotCold);
-        using var second = BuildNode(schema, DaemonMode.HotCold);
-
-        await first.StartAsync(token);
-        await WaitUntilAsync(() => IsRunning(first, CoordinatedShard) && IsRunning(first, AgentShard),
-            "the first node ran both shards");
-
-        await second.StartAsync(token);
-
-        // Ten leadership cycles: plenty for a node that was going to start something to have started it.
-        await Task.Delay(1.Seconds(), token);
-        IsRunning(second, CoordinatedShard).ShouldBeFalse();
-        IsRunning(second, AgentShard).ShouldBeFalse();
-
-        await first.StopAsync(token);
-        await WaitUntilAsync(() => IsRunning(second, CoordinatedShard) && IsRunning(second, AgentShard),
-            "the second node took over both shards");
-
-        var id = Guid.NewGuid();
-        await AppendTickAsync(second, id);
-        await WaitForTallyAsync(second, id);
-
-        await second.StopAsync(token);
-    }
-
-    /// <summary>
-    ///     marten#5754. A failure past the Polly retries pauses the agent, and only the coordinator's loop
-    ///     restarts a paused one. After a database restart the shard would stay paused until the process did.
-    /// </summary>
-    [Fact]
-    public async Task a_paused_shard_resumes_on_its_own()
-    {
-        var token = TestContext.Current.CancellationToken;
-        var schema = NewSchema();
-        const string shard = "PausingTally:All";
-
-        using var host = Host.CreateDefaultBuilder()
-            .ConfigureServices(services => services.AddPolecat(opts =>
-            {
-                Configure(opts, schema);
-                opts.DaemonSettings.HealthCheckPollingTime = 250.Milliseconds();
-                opts.DaemonSettings.AgentPauseTime = 100.Milliseconds();
-
-                // An application failure pauses the agent exactly as a failed load does: both end in
-                // ReportCriticalFailureAsync. The default skips it into a dead letter instead.
-                opts.Projections.Errors.SkipApplyErrors = false;
-                opts.Projections.Add<PausingTallyProjection>(ProjectionLifecycle.Async);
-            }).AddAsyncDaemon(DaemonMode.Solo))
-            .Build();
-
-        var store = host.Services.GetRequiredService<IDocumentStore>();
-        var daemons = host.Services.GetRequiredService<PolecatDaemonHostedService>();
-
-        AgentStatus? status() => daemons.Daemons.SelectMany(x => x.CurrentAgents())
-            .FirstOrDefault(x => x.Name.Identity == shard)?.Status;
-
-        PausingTallyProjection.Failing = true;
-        try
-        {
-            await host.StartAsync(token);
-
-            var id = Guid.NewGuid();
-            await using (var session = store.LightweightSession())
-            {
-                session.Events.StartStream(id, new PausingTick());
-                await session.SaveChangesAsync(token);
-            }
-
-            await WaitUntilAsync(() => status() == AgentStatus.Paused, "the shard paused");
-
-            PausingTallyProjection.Failing = false;
-
-            var deadline = DateTimeOffset.UtcNow.Add(Timeout);
-            while (DateTimeOffset.UtcNow < deadline)
-            {
-                await using var query = store.QuerySession();
-                if (await query.LoadAsync<PausingTally>(id, token) != null)
-                {
-                    status().ShouldBe(AgentStatus.Running);
-                    await host.StopAsync(token);
-                    return;
-                }
-
-                await Task.Delay(100, token);
-            }
-
-            throw new TimeoutException($"The shard never resumed. Its status is still {status()}.");
-        }
-        finally
-        {
-            PausingTallyProjection.Failing = false;
-        }
-    }
-
     /// <summary>
     ///     The old hosted service never read the mode at all, so <see cref="DaemonMode.Disabled" /> ran every
     ///     shard. <see cref="DaemonMode.ExternallyManaged" /> means another system runs them.
@@ -250,27 +150,6 @@ public class add_async_daemon_hosting_tests
         host.Services.GetRequiredService<JasperFx.Events.Daemon.IProjectionCoordinator>().ShouldBeSameAs(coordinator);
         host.Services.GetServices<IHostedService>().OfType<PolecatCoordinator>().ShouldHaveSingleItem()
             .ShouldBeSameAs(coordinator);
-    }
-
-    /// <summary>
-    ///     Both used to register their own hosted service, so a host calling both ran every shard twice. A
-    ///     repeated registration would also have the host stop one coordinator twice (marten#5056).
-    /// </summary>
-    [Fact]
-    public void registering_twice_still_hosts_one_coordinator()
-    {
-        var schema = NewSchema();
-
-        using var host = Host.CreateDefaultBuilder()
-            .ConfigureServices(services => services.AddPolecat(opts => Configure(opts, schema))
-                .AddAsyncDaemon(DaemonMode.Solo)
-                .AddProjectionCoordinator(DaemonMode.Solo)
-                .AddAsyncDaemon(DaemonMode.Solo))
-            .Build();
-
-        host.Services.GetServices<IHostedService>().OfType<PolecatCoordinator>().ShouldHaveSingleItem();
-        host.Services.GetServices<PolecatCoordinator>().ShouldHaveSingleItem();
-        host.Services.GetServices<PolecatDaemonHostedService>().ShouldHaveSingleItem();
     }
 
     /// <summary>

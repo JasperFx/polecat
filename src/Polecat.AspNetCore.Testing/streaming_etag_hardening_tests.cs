@@ -35,90 +35,7 @@ public class streaming_etag_hardening_tests : IAsyncLifetime
 
     // ---- marten#5120: a numerically revisioned document still gets an ETag --------------------
 
-    /// <summary>
-    ///     Marten gated the StreamOne ETag on a Guid version, so the common CQRS read-model shape — a
-    ///     projection-target document, which <c>ProjectionDocumentPolicy</c> forces onto numeric
-    ///     revisioning — could never emit one. Polecat's <c>version</c> column is <c>bigint</c> for
-    ///     every document, so no such gate exists; pinned here rather than assumed.
-    /// </summary>
-    [Fact]
-    public async Task a_revisioned_document_emits_an_etag()
-    {
-        var result = await _host.Scenario(s =>
-        {
-            s.Get.Url($"/api/revisioned/{_revisionedId}");
-            s.StatusCodeShouldBeOk();
-        });
-
-        var etag = result.Context.Response.Headers.ETag.ToString();
-        etag.ShouldNotBeNullOrEmpty();
-        etag.ShouldStartWith("\"");
-    }
-
-    [Fact]
-    public async Task a_revisioned_documents_etag_round_trips_to_304()
-    {
-        var first = await _host.Scenario(s =>
-        {
-            s.Get.Url($"/api/revisioned/{_revisionedId}");
-            s.StatusCodeShouldBeOk();
-        });
-
-        var etag = first.Context.Response.Headers.ETag.ToString();
-
-        var second = await _host.Scenario(s =>
-        {
-            s.Get.Url($"/api/revisioned/{_revisionedId}");
-            s.WithRequestHeader("If-None-Match", etag);
-            s.StatusCodeShouldBe(304);
-        });
-
-        second.ReadAsText().ShouldBeEmpty();
-    }
-
     // ---- marten#5157: a 304 writes no body at all ---------------------------------------------
-
-    /// <summary>
-    ///     A conditional-request hit must not copy the payload into the response. Observably: an empty
-    ///     body and <c>Content-Length: 0</c>, with the validator echoed back so a cache can refresh its
-    ///     freshness without a second request.
-    /// </summary>
-    [Fact]
-    public async Task a_304_has_an_empty_body_and_zero_content_length()
-    {
-        var first = await _host.Scenario(s =>
-        {
-            s.Get.Url($"/api/issues/{_issueId}");
-            s.StatusCodeShouldBeOk();
-        });
-
-        var etag = first.Context.Response.Headers.ETag.ToString();
-
-        var second = await _host.Scenario(s =>
-        {
-            s.Get.Url($"/api/issues/{_issueId}");
-            s.WithRequestHeader("If-None-Match", etag);
-            s.StatusCodeShouldBe(304);
-        });
-
-        second.ReadAsText().ShouldBeEmpty();
-        second.Context.Response.ContentLength.ShouldBe(0);
-        second.Context.Response.Headers.ETag.ToString().ShouldBe(etag);
-    }
-
-    [Fact]
-    public async Task a_wildcard_if_none_match_also_yields_an_empty_304()
-    {
-        var result = await _host.Scenario(s =>
-        {
-            s.Get.Url($"/api/issues/{_issueId}");
-            s.WithRequestHeader("If-None-Match", "*");
-            s.StatusCodeShouldBe(304);
-        });
-
-        result.ReadAsText().ShouldBeEmpty();
-        result.Context.Response.ContentLength.ShouldBe(0);
-    }
 
     // ---- marten#5158: a Select() projection keeps its ETag source column ----------------------
 
@@ -165,29 +82,6 @@ public class streaming_etag_hardening_tests : IAsyncLifetime
     }
 
     // ---- marten#5166: a tracking session streams the body, not the id ------------------------
-
-    /// <summary>
-    ///     Marten aliased the payload column BY POSITION, on the strength of a comment claiming the
-    ///     selection order is "data, id, everything else". Through an identity-map session the order
-    ///     differed and <c>StreamOne</c> streamed the document's <em>id</em> as the body. Polecat names
-    ///     both columns explicitly, so this pins that the payload is the document.
-    /// </summary>
-    [Fact]
-    public async Task a_tracking_session_streams_the_document_body_not_its_id()
-    {
-        var result = await _host.Scenario(s =>
-        {
-            s.Get.Url($"/api/issues-tracked/{_issueId}");
-            s.StatusCodeShouldBeOk();
-            s.ContentTypeShouldBe("application/json");
-        });
-
-        var body = result.ReadAsText();
-        body.ShouldContain("\"title\"");
-        body.ShouldContain("Original");
-        body.ShouldStartWith("{");
-        body.Trim().ShouldNotBe($"\"{_issueId}\"");
-    }
 
     [Fact]
     public async Task a_tracking_session_emits_the_same_etag_as_a_lightweight_one()

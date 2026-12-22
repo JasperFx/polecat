@@ -901,6 +901,36 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
         }
     }
 
+    /// <summary>
+    ///     #1250 (jasperfx#503, TenantPartitionedEventsCompliance): the head of one tenant's own sequence under
+    ///     <c>Events.UseTenantPartitionedEvents</c>, where each tenant draws its own seq_id. Null is store-global.
+    /// </summary>
+    async Task<long> IEventDatabase.FetchHighestEventSequenceNumber(string? tenantId, CancellationToken token)
+    {
+        if (tenantId == null) return await FetchHighestEventSequenceNumber(token).ConfigureAwait(false);
+
+        try
+        {
+            return await executeAsync(static async (state, ct) =>
+            {
+                var (connections, eventsTable, tenant) = state;
+                await using var conn = connections.Create();
+                await conn.OpenAsync(ct).ConfigureAwait(false);
+
+                await using var cmd = conn.CreateCommand();
+                cmd.CommandText = $"SELECT ISNULL(MAX(seq_id), 0) FROM {eventsTable} WHERE tenant_id = @tenant_id;";
+                cmd.Parameters.AddWithValue("@tenant_id", tenant);
+
+                var result = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+                return result is long seq ? seq : 0;
+            }, (Connections, _events.EventsTableName, tenantId), token).ConfigureAwait(false);
+        }
+        catch (Exception e) when (MissingStorageDetection.IsMissingStorage(e))
+        {
+            return 0;
+        }
+    }
+
     public async Task<long?> FindEventStoreFloorAtTimeAsync(DateTimeOffset timestamp, CancellationToken token)
     {
         try

@@ -406,6 +406,10 @@ public class AdvancedOperations
                 }
             }
 
+            // #1250: a document foreign key makes the order matter. A table is emptied before the tables its rows
+            // reference, or the DELETE of a referenced table fails on the REFERENCE constraint.
+            tables = await orderForDeleteAsync(conn, schemaName, tables, ct).ConfigureAwait(false);
+
             foreach (var table in tables)
             {
                 await using var deleteCmd = conn.CreateCommand();
@@ -633,6 +637,67 @@ public class AdvancedOperations
             .Select(p => p.Table.Identifier.QualifiedName)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
+    }
+
+    /// <summary>
+    ///     #1250: the document tables in an order that empties a referencing table before the table it references,
+    ///     read from the foreign keys between them in <c>sys.foreign_keys</c>. A key from a table to itself needs no
+    ///     ordering, since one DELETE removes every row at once, and a cycle keeps the remaining tables in name order.
+    /// </summary>
+    private static async Task<List<string>> orderForDeleteAsync(SqlConnection conn, string schemaName,
+        List<string> tables, CancellationToken ct)
+    {
+        if (tables.Count < 2) return tables;
+
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT OBJECT_NAME(fk.parent_object_id), OBJECT_NAME(fk.referenced_object_id)
+            FROM sys.foreign_keys fk
+            WHERE OBJECT_SCHEMA_NAME(fk.parent_object_id) = @schema
+              AND OBJECT_SCHEMA_NAME(fk.referenced_object_id) = @schema
+              AND fk.parent_object_id <> fk.referenced_object_id;
+            """;
+        cmd.Parameters.AddWithValue("@schema", schemaName);
+
+        // referenced table -> the tables whose rows point at it, each of which has to be emptied first
+        var referencedBy = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        await using (var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                var referencing = reader.GetString(0);
+                var referenced = reader.GetString(1);
+                if (!referencedBy.TryGetValue(referenced, out var set))
+                {
+                    referencedBy[referenced] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                }
+
+                set.Add(referencing);
+            }
+        }
+
+        if (referencedBy.Count == 0) return tables;
+
+        var known = new HashSet<string>(tables, StringComparer.OrdinalIgnoreCase);
+        var remaining = new List<string>(tables);
+        var ordered = new List<string>(tables.Count);
+        var emptied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        while (remaining.Count > 0)
+        {
+            var ready = remaining.FirstOrDefault(table =>
+                !referencedBy.TryGetValue(table, out var children)
+                || children.All(child => emptied.Contains(child) || !known.Contains(child)));
+
+            // A cycle: nothing is free to go first, so the rest go in name order, as before
+            ready ??= remaining[0];
+
+            ordered.Add(ready);
+            emptied.Add(ready);
+            remaining.Remove(ready);
+        }
+
+        return ordered;
     }
 
     private static async Task DeleteFlatTablesAsync(SqlConnection conn, string[] qualifiedNames,

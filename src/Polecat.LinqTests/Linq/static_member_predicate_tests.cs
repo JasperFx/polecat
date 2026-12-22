@@ -135,30 +135,6 @@ public class static_member_predicate_tests : OneOffConfigurationsContext
         (await run()).ShouldBe(expected, name);
     }
 
-    // marten#5943
-    [Fact]
-    public async Task the_static_value_is_read_on_every_execution()
-    {
-        await SeedAsync();
-        await using var session = theStore.QuerySession();
-        var original = CalcStaticProbe.Jagged[1][0];
-
-        try
-        {
-            (await session.Query<CalcStaticProbeDoc>().Where(x => x.Number == CalcStaticProbe.Jagged[1][0])
-                .Select(x => x.Number).ToListAsync(Ct)).ShouldBe([3]);
-
-            CalcStaticProbe.Jagged[1][0] = 5;
-
-            (await session.Query<CalcStaticProbeDoc>().Where(x => x.Number == CalcStaticProbe.Jagged[1][0])
-                .Select(x => x.Number).ToListAsync(Ct)).ShouldBe([5]);
-        }
-        finally
-        {
-            CalcStaticProbe.Jagged[1][0] = original;
-        }
-    }
-
     // gh-1014: a dictionary entry read as a JSON path in a Select
     [Fact]
     public async Task select_a_document_dictionary_entry()

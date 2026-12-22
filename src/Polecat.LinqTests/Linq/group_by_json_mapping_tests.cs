@@ -318,19 +318,6 @@ public class group_by_json_mapping_tests : OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task a_decimal_sum_and_average()
-    {
-        await SeedAsync(new GroupedDoc { Text = "x", Price = 1.25m }, new GroupedDoc { Text = "x", Price = 2.25m });
-
-        var row = (await Docs().GroupBy(x => x.Text)
-            .Select(g => new { Sum = g.Sum(x => x.Price), Average = g.Average(x => x.Price) })
-            .ToListAsync(Token)).ShouldHaveSingleItem();
-
-        row.Sum.ShouldBe(3.5m);
-        row.Average.ShouldBe(1.75m);
-    }
-
-    [Fact]
     public async Task a_composite_key_of_awkward_types()
     {
         var owner = Guid.NewGuid();

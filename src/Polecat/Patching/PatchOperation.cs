@@ -66,11 +66,22 @@ internal class PatchOperation : Polecat.Internal.IStorageOperation, Weasel.Stora
         {
             builder.Append($"UPDATE {_mapping.QualifiedTableName} SET data = ");
             action(builder);
-            builder.Append(", last_modified = SYSDATETIMEOFFSET() WHERE ");
+            builder.Append($", last_modified = SYSDATETIMEOFFSET(){versionChange} WHERE (");
             _whereClauseWriter(builder);
-            builder.Append(";\n");
+            builder.Append($"){liveRowsOnly};\n");
         }
     }
+
+    /// <summary>
+    ///     #1250: a patch is a write, so it moves a Guid-versioned document's version on as any other write does, and
+    ///     a document read with the old version is refused on its next optimistic write (PatchingCompliance).
+    /// </summary>
+    private string versionChange => _mapping.UseOptimisticConcurrency ? ", guid_version = NEWID()" : "";
+
+    /// <summary>
+    ///     #1250: a soft-deleted row is not there to any other read, so a patch does not reach one either.
+    /// </summary>
+    private string liveRowsOnly => _mapping.DeleteStyle == DeleteStyle.SoftDelete ? " AND is_deleted = 0" : "";
 
     /// <summary>
     ///     #916: a filtered patch with several actions, against the rows its filter matched before any of
@@ -100,15 +111,15 @@ internal class PatchOperation : Polecat.Internal.IStorageOperation, Weasel.Stora
         var table = _mapping.QualifiedTableName;
 
         builder.Append($"DECLARE @pc_patched TABLE (id {_mapping.IdSqlType} NOT NULL);\n");
-        builder.Append($"INSERT INTO @pc_patched (id) SELECT id FROM {table} WITH (UPDLOCK) WHERE ");
+        builder.Append($"INSERT INTO @pc_patched (id) SELECT id FROM {table} WITH (UPDLOCK) WHERE (");
         _whereClauseWriter(builder);
-        builder.Append(";\n");
+        builder.Append($"){liveRowsOnly};\n");
 
         foreach (var action in _actions)
         {
             builder.Append($"UPDATE {table} SET data = ");
             action(builder);
-            builder.Append(", last_modified = SYSDATETIMEOFFSET() WHERE ");
+            builder.Append($", last_modified = SYSDATETIMEOFFSET(){versionChange} WHERE ");
             _matchedRowsScope!(builder);
             builder.Append("id IN (SELECT id FROM @pc_patched);\n");
         }

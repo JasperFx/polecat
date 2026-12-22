@@ -206,53 +206,6 @@ public class computed_select_tests : OneOffConfigurationsContext
     public Task computed_select_enum_as_int(string c) =>
         combination(c, x => (int)x.Colour + x.Number, i => i % 2 == 0);
 
-    // marten#5942: Polecat's aggregate selector has to be a member (LinqQueryParser.HandleAggregation), so a
-    // clear refusal is expected; a raw exception or a wrong value is the bug.
-    [Fact]
-    public async Task aggregates_of_a_computed_projection()
-    {
-        await SeedAsync();
-        await using var session = theStore.QuerySession();
-
-        await CalcQueries.ShouldMatchAsync(() => session.Query<CalcComputedDoc>().SumAsync(x => x.Number % 3, Ct),
-            v => v.ShouldBe(Docs.Sum(x => x.Number % 3)));
-        await CalcQueries.ShouldMatchAsync(
-            () => session.Query<CalcComputedDoc>().MaxAsync(x => x.Number * 7 % 10, Ct),
-            v => v.ShouldBe(Docs.Max(x => x.Number * 7 % 10)));
-        await CalcQueries.ShouldMatchAsync(
-            () => session.Query<CalcComputedDoc>().MinAsync(x => x.Number - 20, Ct),
-            v => v.ShouldBe(Docs.Min(x => x.Number - 20)));
-        await CalcQueries.ShouldMatchAsync(
-            () => session.Query<CalcComputedDoc>().AverageAsync(x => x.Number * 2, Ct),
-            v => v.ShouldBe(Docs.Average(x => x.Number * 2), 0.0000001));
-    }
-
-    // marten#5942
-    [Fact]
-    public async Task single_of_a_computed_projection()
-    {
-        await SeedAsync();
-        await using var session = theStore.QuerySession();
-
-        (await session.Query<CalcComputedDoc>().Where(x => x.Number == 7).Select(x => x.Number * 3).SingleAsync(Ct))
-            .ShouldBe(21);
-    }
-
-    // marten#5942
-    [Fact]
-    public async Task computed_projection_with_a_captured_value()
-    {
-        await SeedAsync();
-        await using var session = theStore.QuerySession();
-
-        foreach (var divisor in new[] { 2, 3, 4 })
-        {
-            (await session.Query<CalcComputedDoc>().OrderBy(x => x.Number).Select(x => x.Number % divisor)
-                    .ToListAsync(Ct))
-                .ShouldBe(Docs.OrderBy(x => x.Number).Select(x => x.Number % divisor).ToList());
-        }
-    }
-
     public static TheoryData<string> UntranslatableShapes =>
     [
         "math_call", "conditional", "substring", "collection_count", "decimal_division", "narrowing", "floating_modulo"
@@ -306,24 +259,4 @@ public class computed_select_tests : OneOffConfigurationsContext
         }
     }
 
-    // marten#5942 "skip_take_before_and_after", isolated from the computed projection: Polecat's HandleSkip and
-    // HandleTake assign Statement.Offset/Limit rather than composing them with an earlier page.
-    [Fact]
-    public async Task paging_twice_composes_the_pages()
-    {
-        await SeedAsync();
-        await using var session = theStore.QuerySession();
-
-        (await session.Query<CalcComputedDoc>().OrderBy(x => x.Number).Skip(2).Take(5).Skip(1).Take(2)
-                .Select(x => x.Number).ToListAsync(Ct))
-            .ShouldBe([4, 5]);
-
-        (await session.Query<CalcComputedDoc>().OrderBy(x => x.Number).Take(5).Skip(1)
-                .Select(x => x.Number).ToListAsync(Ct))
-            .ShouldBe([2, 3, 4, 5]);
-
-        (await session.Query<CalcComputedDoc>().OrderBy(x => x.Number).Take(2).Take(5)
-                .Select(x => x.Number).ToListAsync(Ct))
-            .ShouldBe([1, 2]);
-    }
 }

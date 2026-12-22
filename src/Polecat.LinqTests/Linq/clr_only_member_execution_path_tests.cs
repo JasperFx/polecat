@@ -81,17 +81,6 @@ public class clr_only_member_execution_path_tests : OneOffConfigurationsContext
     // ── Select ─────────────────────────────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task select_reads_each_translation_per_row()
-    {
-        await using var query = await SeededAsync();
-        var ordered = query.Query<ClrOnlyPathDoc>().OrderBy(x => x.Name);
-
-        (await ordered.Select(x => x.Items.Count).ToListAsync(Token)).ShouldBe([3, 0, 1]);
-        (await ordered.Select(x => x.Created.Year).ToListAsync(Token)).ShouldBe([2024, 2024, 2025]);
-        (await ordered.Select(x => x.Name.Length).ToListAsync(Token)).ShouldBe([3, 3, 6]);
-    }
-
-    [Fact]
     public async Task select_of_nullable_value_reads_the_stored_value()
     {
         await using var query = await SeededAsync();

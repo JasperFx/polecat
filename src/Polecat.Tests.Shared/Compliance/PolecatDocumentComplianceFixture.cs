@@ -17,7 +17,7 @@ namespace Polecat.Tests.Compliance;
 ///     session pair: every member of the document contract is reachable through the shared
 ///     <see cref="IDocumentSessionFactory" />, so there is nothing for a generic to carry.
 /// </summary>
-public class PolecatDocumentComplianceFixture : DocumentStorageComplianceFixture
+public partial class PolecatDocumentComplianceFixture : DocumentStorageComplianceFixture
 {
     private DocumentStore? _store;
 
@@ -237,6 +237,10 @@ public class PolecatDocumentComplianceFixture : DocumentStorageComplianceFixture
         {
             Invoke(options, documentType, "MultiTenanted", []);
         }
+
+        // #1250 / jasperfx#1488: mapped metadata members, created timestamps and document foreign keys, see
+        // PolecatDocumentComplianceFixture.Jfx335.cs
+        ReplayJfx335Declarations(options, config);
 
         _store = new DocumentStore(options);
 

@@ -129,20 +129,6 @@ public class operators_after_group_join_tests : OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task where_on_the_inner_side_of_a_left_join_is_refused()
-    {
-        await using var session = await SeedAsync();
-
-        var ex = await Should.ThrowAsync<BadLinqExpressionException>(() => session.Query<AfterJoinCustomer>()
-            .GroupJoin(session.Query<AfterJoinOrder>(), c => c.Id, o => o.CustomerId, (c, os) => new { c, os })
-            .SelectMany(x => x.os.DefaultIfEmpty(),
-                (x, o) => new { x.c.Name, Amount = o != null ? (decimal?)o.Amount : null })
-            .Where(r => r.Amount == null)
-            .ToListAsync(Ct));
-        ex.Message.ShouldContain("left join");
-    }
-
-    [Fact]
     public async Task where_on_the_outer_side_of_a_left_join_keeps_the_unmatched_rows()
     {
         await using var session = await SeedAsync();
@@ -171,19 +157,6 @@ public class operators_after_group_join_tests : OneOffConfigurationsContext
 
         (await Joined(session).FirstOrDefaultAsync(r => r.Amount == 9999m, Ct)).ShouldBeNull();
         await Should.ThrowAsync<InvalidOperationException>(() => Joined(session).FirstAsync(r => r.Amount == 9999m, Ct));
-    }
-
-    [Fact]
-    public async Task where_order_by_then_first()
-    {
-        await using var session = await SeedAsync();
-
-        var row = await Joined(session)
-            .Where(r => r.Index == 2)
-            .OrderByDescending(r => r.Amount)
-            .FirstAsync(Ct);
-
-        (row.Number, row.Index).ShouldBe((3, 2));
     }
 
     // --- ordering and paging --------------------------------------------------------------------------------
@@ -279,35 +252,6 @@ public class operators_after_group_join_tests : OneOffConfigurationsContext
     }
 
     // --- Count / Any ----------------------------------------------------------------------------------------
-
-    [Fact]
-    public async Task count_after_take_counts_the_page()
-    {
-        await using var session = await SeedAsync();
-
-        (await Joined(session).CountAsync(Ct)).ShouldBe(Orders.Length);
-        (await Joined(session).Take(4).CountAsync(Ct)).ShouldBe(4);
-        (await Joined(session).OrderBy(r => r.Amount).Skip(8).CountAsync(Ct)).ShouldBe(Orders.Length - 8);
-        (await Joined(session).OrderBy(r => r.Amount).Skip(2).Take(3).LongCountAsync(Ct)).ShouldBe(3L);
-    }
-
-    [Fact]
-    public async Task any_asks_whether_the_join_has_a_row()
-    {
-        await using var session = await SeedAsync();
-
-        (await Joined(session).AnyAsync(Ct)).ShouldBeTrue();
-
-        // Customer 4 has no orders
-        (await session.Query<AfterJoinCustomer>().Where(c => c.Number == 4)
-            .GroupJoin(session.Query<AfterJoinOrder>(), c => c.Id, o => o.CustomerId, (c, os) => new { c, os })
-            .SelectMany(x => x.os, (x, o) => new { x.c.Number, o.Index })
-            .AnyAsync(Ct)).ShouldBeFalse();
-
-        (await Joined(session).AnyAsync(r => r.Amount > 500m, Ct)).ShouldBeFalse();
-        (await Joined(session).AnyAsync(r => r.Amount == 500m, Ct)).ShouldBeTrue();
-        (await Joined(session).OrderBy(r => r.Amount).Skip(Orders.Length).AnyAsync(Ct)).ShouldBeFalse();
-    }
 
     // --- Select ---------------------------------------------------------------------------------------------
 

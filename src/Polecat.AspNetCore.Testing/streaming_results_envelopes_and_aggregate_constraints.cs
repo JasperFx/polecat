@@ -57,26 +57,6 @@ public class streaming_results_envelopes_and_aggregate_constraints : IAsyncLifet
     }
 
     [Fact]
-    public async Task the_paged_body_reads_back_as_the_advertised_envelope()
-    {
-        var result = await _host.Scenario(s =>
-        {
-            s.Get.Url("/api/issues/paged/2/2");
-            s.StatusCodeShouldBeOk();
-        });
-
-        var page = Read<PagedResult<StreamingIssue>>(result);
-
-        page.PageNumber.ShouldBe(2);
-        page.PageSize.ShouldBe(2);
-        page.TotalItemCount.ShouldBe(5);
-        page.PageCount.ShouldBe(3);
-        page.HasNextPage.ShouldBeTrue();
-        page.HasPreviousPage.ShouldBeTrue();
-        page.Items.Select(x => x.Number).ShouldBe([2, 3]);
-    }
-
-    [Fact]
     public async Task the_cursor_paged_body_reads_back_as_the_advertised_envelope()
     {
         var first = await _host.Scenario(s =>

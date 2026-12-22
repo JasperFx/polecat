@@ -4,4 +4,11 @@
          and Polecat's fixtures for them compile into Polecat.Tests.Shared. -->
     <Import Project="..\Polecat.Tests.Common.props" />
 
+    <ItemGroup>
+        <!-- #1250 / jasperfx#1475: the shared vector projection suite (vector_projection_compliance). The package's
+             ASP.NET Core and EF Core suites compile here too, and are enrolled in Polecat.AspNetCore.Testing and
+             Polecat.EntityFrameworkCore.Tests. -->
+        <PackageReference Include="JasperFx.Events.ComplianceTests.DotNet" />
+    </ItemGroup>
+
 </Project>

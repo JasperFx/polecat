@@ -101,25 +101,4 @@ public class json_value_returning_tests : OneOffConfigurationsContext
         sql.ShouldNotContain("' RETURNING ");
     }
 
-    [Fact]
-    public async Task returning_query_returns_correct_rows_end_to_end()
-    {
-        ConfigureStore(_ => { });
-        var t0 = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
-
-        await using (var session = theStore.LightweightSession())
-        {
-            session.Store(new Doc { Id = Guid.NewGuid(), Count = 1, Price = 5m, BucketEnd = t0, Status = Status.Active });
-            session.Store(new Doc { Id = Guid.NewGuid(), Count = 7, Price = 50m, BucketEnd = t0.AddHours(3), Status = Status.Inactive });
-            session.Store(new Doc { Id = Guid.NewGuid(), Count = 9, Price = 99m, BucketEnd = t0.AddHours(6), Status = Status.Inactive });
-            await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-
-        await using var session2 = theStore.QuerySession();
-
-        (await session2.Query<Doc>().Where(x => x.Count >= 7).ToListAsync(TestContext.Current.CancellationToken)).Count.ShouldBe(2);
-        (await session2.Query<Doc>().Where(x => x.Price > 10m).ToListAsync(TestContext.Current.CancellationToken)).Count.ShouldBe(2);
-        (await session2.Query<Doc>().Where(x => x.BucketEnd >= t0.AddHours(1)).ToListAsync(TestContext.Current.CancellationToken)).Count.ShouldBe(2);
-        (await session2.Query<Doc>().Where(x => x.Status == Status.Inactive).ToListAsync(TestContext.Current.CancellationToken)).Count.ShouldBe(2);
-    }
 }

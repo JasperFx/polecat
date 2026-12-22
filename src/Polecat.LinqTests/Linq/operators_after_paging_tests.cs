@@ -111,57 +111,6 @@ public class operators_after_paging_tests : OneOffConfigurationsContext
     public Task a_where_after_a_page_filters_that_page() => numbersShouldMatch(q =>
         q.OrderBy(x => x.Number).Take(5).Where(x => x.Number > 3).Select(x => x.Number));
 
-    [Fact]
-    public async Task single_values_after_a_reordered_or_filtered_page_read_that_page()
-    {
-        await using var session = await SeededAsync();
-        var docs = Docs.AsQueryable();
-        var q = session.Query<PagedOperatorDoc>();
-
-        (await q.OrderBy(x => x.Number).Take(5).Where(x => x.Number > 3).CountAsync(Ct))
-            .ShouldBe(docs.OrderBy(x => x.Number).Take(5).Count(x => x.Number > 3));
-        (await q.OrderBy(x => x.Number).Take(5).CountAsync(x => x.Number > 3, Ct))
-            .ShouldBe(docs.OrderBy(x => x.Number).Take(5).Count(x => x.Number > 3));
-        (await q.OrderBy(x => x.Number).Take(5).AnyAsync(x => x.Number > 5, Ct)).ShouldBeFalse();
-        (await q.OrderBy(x => x.Number).Take(5).OrderByDescending(x => x.Number).Take(2).CountAsync(Ct))
-            .ShouldBe(2);
-        (await q.OrderBy(x => x.Number).Take(4).OrderByDescending(x => x.Number).FirstAsync(Ct)).Number
-            .ShouldBe(4);
-        (await q.OrderBy(x => x.Number).Take(4).OrderByDescending(x => x.Number).SumAsync(x => x.Number, Ct))
-            .ShouldBe(1 + 2 + 3 + 4);
-    }
-
-    // Last() reversed the statement's ordering and took one row: the last row of the whole query
-    [Fact]
-    public async Task last_after_a_page_is_the_last_row_of_the_page()
-    {
-        await using var session = await SeededAsync();
-        var ordered = session.Query<PagedOperatorDoc>().OrderBy(x => x.Number);
-
-        (await ordered.Take(3).LastAsync(Ct)).Number.ShouldBe(3);
-        (await ordered.Skip(2).Take(3).LastOrDefaultAsync(Ct))!.Number.ShouldBe(5);
-        (await ordered.Skip(4).LastAsync(Ct)).Number.ShouldBe(10);
-        (await ordered.Take(4).OrderByDescending(x => x.Number).LastAsync(Ct)).Number.ShouldBe(1);
-        (await ordered.Take(0).LastOrDefaultAsync(Ct)).ShouldBeNull();
-    }
-
-    // Removing duplicates from a page is not paging the distinct values: Numbers 2..4 are three colors, and
-    // the distinct colors past the first are two
-    [Fact]
-    public async Task a_distinct_after_a_page_is_over_that_page()
-    {
-        await using var session = await SeededAsync();
-        var expected = Docs.OrderBy(x => x.Number).Skip(1).Take(3).Select(x => x.Color).Distinct().Count();
-        expected.ShouldBe(3);
-
-        var colors = await session.Query<PagedOperatorDoc>().OrderBy(x => x.Number).Skip(1).Take(3)
-            .Select(x => x.Color).Distinct().ToListAsync(Ct);
-        colors.OrderBy(x => x).ShouldBe(["Blue", "Green", "Red"]);
-
-        (await session.Query<PagedOperatorDoc>().OrderBy(x => x.Number).Skip(1).Take(3)
-            .Select(x => x.Color).Distinct().CountAsync(Ct)).ShouldBe(expected);
-    }
-
     // A second page that is itself reordered or filtered would take another level of derived table
     [Fact]
     public async Task a_second_reordered_page_is_refused()

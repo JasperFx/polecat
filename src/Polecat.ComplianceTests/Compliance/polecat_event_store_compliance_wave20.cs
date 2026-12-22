@@ -24,7 +24,22 @@ public class polecat_soft_delete_compliance
     : SoftDeleteCompliance<PolecatDocumentComplianceFixture>;
 
 public class polecat_document_metadata_compliance
-    : DocumentMetadataCompliance<PolecatDocumentComplianceFixture>;
+    : DocumentMetadataCompliance<PolecatDocumentComplianceFixture>
+{
+    // #1250: the timestamp-filter facts run since PolecatDocumentComplianceFixture claims SupportsMetadataTimestampQueries
+    private static readonly Dictionary<string, string> Gaps = new()
+    {
+        [nameof(created_since_finds_the_documents_created_after_the_instant)] =
+            "a divergence, documented: Polecat's CreatedSince is on or after the instant (>=), where the shared fact "
+            + "and Marten mean strictly after (>)"
+    };
+
+    public override async ValueTask InitializeAsync()
+    {
+        await base.InitializeAsync();
+        PolecatComplianceKnownGaps.SkipIfKnownGap(Gaps);
+    }
+}
 
 public class polecat_projection_floor_compliance
     : ProjectionFloorCompliance<PolecatComplianceFixture, IDocumentSession, IQuerySession>;

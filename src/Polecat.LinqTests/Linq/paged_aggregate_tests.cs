@@ -106,36 +106,6 @@ public class paged_aggregate_tests : OneOffConfigurationsContext
         (await session.Query<PagedAggregateDoc>().Skip(k).Take(n).AnyAsync(Ct)).ShouldBe(expected);
     }
 
-    // marten#5920: Take(0).Any() widened TOP(0) to TOP(1)
-    [Fact]
-    public async Task any_after_take_zero_is_false()
-    {
-        await SeedAsync();
-        await using var session = theStore.QuerySession();
-
-        (await session.Query<PagedAggregateDoc>().Take(0).AnyAsync(Ct)).ShouldBeFalse();
-        (await session.Query<PagedAggregateDoc>().Where(x => x.Number > 0).Take(0).AnyAsync(x => x.Number > 1, Ct))
-            .ShouldBeFalse();
-    }
-
-    // Beyond marten#5920, which fixed counts only: Sum/Min/Max/Average took the same path
-    [Fact]
-    public async Task aggregates_after_take_or_skip_aggregate_the_page()
-    {
-        await SeedAsync();
-        await using var session = theStore.QuerySession();
-        var ordered = session.Query<PagedAggregateDoc>().OrderBy(x => x.Number);
-
-        (await ordered.Take(3).SumAsync(x => x.Number, Ct)).ShouldBe(6);
-        (await ordered.Take(3).MaxAsync(x => x.Number, Ct)).ShouldBe(3);
-        (await ordered.Skip(8).MinAsync(x => x.Number, Ct)).ShouldBe(9);
-        (await ordered.Take(4).AverageAsync(x => x.Number, Ct)).ShouldBe(2.5, 0.0000001);
-        (await ordered.Skip(2).Take(3).SumAsync(x => x.Number, Ct)).ShouldBe(3 + 4 + 5);
-        (await ordered.Skip(20).SumAsync(x => x.Number, Ct)).ShouldBe(0);
-        (await session.Query<PagedAggregateDoc>().OrderByDescending(x => x.Number).Take(2)
-            .MinAsync(x => x.Number, Ct)).ShouldBe(9);
-    }
-
     // Unpaged, the aggregate is still the select list: nothing about these changed
     [Fact]
     public async Task unpaged_aggregates_are_unchanged()
@@ -146,22 +116,6 @@ public class paged_aggregate_tests : OneOffConfigurationsContext
         (await session.Query<PagedAggregateDoc>().OrderBy(x => x.Number).CountAsync(Ct)).ShouldBe(10);
         (await session.Query<PagedAggregateDoc>().SumAsync(x => x.Number, Ct)).ShouldBe(55);
         (await session.Query<PagedAggregateDoc>().Where(x => x.Number > 20).AnyAsync(Ct)).ShouldBeFalse();
-    }
-
-    // The same narrowing for the operators that read one row: Take(1).Single() fetched two rows and threw,
-    // and Take(0).First() fetched one
-    [Fact]
-    public async Task first_and_single_after_take_read_the_page()
-    {
-        await SeedAsync();
-        await using var session = theStore.QuerySession();
-        var ordered = session.Query<PagedAggregateDoc>().OrderBy(x => x.Number);
-
-        (await ordered.Take(1).SingleAsync(Ct)).Number.ShouldBe(1);
-        (await ordered.Skip(4).Take(1).SingleOrDefaultAsync(Ct))!.Number.ShouldBe(5);
-        (await ordered.Take(0).FirstOrDefaultAsync(Ct)).ShouldBeNull();
-        (await ordered.Skip(3).Take(0).FirstOrDefaultAsync(Ct)).ShouldBeNull();
-        await Should.ThrowAsync<InvalidOperationException>(() => ordered.Take(0).FirstAsync(Ct));
     }
 
     // The event store's provider applies single-value operators the same way

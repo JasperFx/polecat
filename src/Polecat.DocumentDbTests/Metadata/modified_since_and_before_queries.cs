@@ -46,56 +46,6 @@ public class modified_since_and_before_queries : IntegrationContext
     }
 
     [Fact]
-    public async Task modified_since_filters_documents()
-    {
-        var doc1 = new LinqTarget { Id = Guid.NewGuid(), Name = "old-doc" };
-
-        theSession.Store(doc1);
-        await theSession.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        var cutoff = await serverCutoffAsync();
-
-        var doc2 = new LinqTarget { Id = Guid.NewGuid(), Name = "new-doc" };
-        await using var session2 = theStore.LightweightSession();
-        session2.Store(doc2);
-        await session2.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var query = theStore.QuerySession();
-        var results = await query.Query<LinqTarget>()
-            .ModifiedSince(cutoff)
-            .Where(x => x.Id == doc1.Id || x.Id == doc2.Id)
-            .ToListAsync(TestContext.Current.CancellationToken);
-
-        results.Count.ShouldBe(1);
-        results[0].Id.ShouldBe(doc2.Id);
-    }
-
-    [Fact]
-    public async Task modified_before_filters_documents()
-    {
-        var doc1 = new LinqTarget { Id = Guid.NewGuid(), Name = "early-doc" };
-
-        theSession.Store(doc1);
-        await theSession.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        var cutoff = await serverCutoffAsync();
-
-        var doc2 = new LinqTarget { Id = Guid.NewGuid(), Name = "late-doc" };
-        await using var session2 = theStore.LightweightSession();
-        session2.Store(doc2);
-        await session2.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var query = theStore.QuerySession();
-        var results = await query.Query<LinqTarget>()
-            .ModifiedBefore(cutoff)
-            .Where(x => x.Id == doc1.Id || x.Id == doc2.Id)
-            .ToListAsync(TestContext.Current.CancellationToken);
-
-        results.Count.ShouldBe(1);
-        results[0].Id.ShouldBe(doc1.Id);
-    }
-
-    [Fact]
     public async Task modified_since_and_before_combined()
     {
         var doc1 = new LinqTarget { Id = Guid.NewGuid(), Name = "before-window" };

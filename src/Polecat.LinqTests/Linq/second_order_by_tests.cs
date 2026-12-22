@@ -141,19 +141,6 @@ public class second_order_by_tests : OneOffConfigurationsContext
         orderBy.Split("$.name").Length.ShouldBe(2, sql);
     }
 
-    // The page's ordering stays inside the page AND follows the later ordering outside it
-    [Fact]
-    public async Task an_ordering_after_a_page_is_tie_broken_by_the_pages_ordering()
-    {
-        await using var session = theStore.QuerySession();
-
-        var sql = session.ToSql(session.Query<ReorderedDoc>().OrderBy(x => x.Name).Take(6).OrderBy(x => x.Category));
-        var outer = sql[sql.LastIndexOf("ORDER BY", StringComparison.OrdinalIgnoreCase)..];
-
-        outer.ShouldBe("ORDER BY JSON_VALUE(data, '$.category'), JSON_VALUE(data, '$.name')", sql);
-        sql.ShouldContain("TOP(6)", Case.Sensitive, sql);
-    }
-
     [Fact]
     public async Task last_after_an_ordering_after_a_page()
     {
@@ -163,32 +150,6 @@ public class second_order_by_tests : OneOffConfigurationsContext
         var expected = Docs.OrderBy(x => x.Name).Take(6).OrderBy(x => x.Category).Last();
         var actual = await session.Query<ReorderedDoc>().OrderBy(x => x.Name).Take(6).OrderBy(x => x.Category)
             .LastAsync(TestContext.Current.CancellationToken);
-
-        actual.Number.ShouldBe(expected.Number);
-    }
-
-    [Fact]
-    public async Task first_after_a_second_order_by()
-    {
-        await SeedAsync();
-        await using var session = theStore.QuerySession();
-
-        var expected = Docs.OrderBy(x => x.Number).OrderByDescending(x => x.Score).First();
-        var actual = await session.Query<ReorderedDoc>().OrderBy(x => x.Number)
-            .OrderByDescending(x => x.Score).FirstAsync(TestContext.Current.CancellationToken);
-
-        actual.Number.ShouldBe(expected.Number);
-    }
-
-    [Fact]
-    public async Task last_after_a_second_order_by()
-    {
-        await SeedAsync();
-        await using var session = theStore.QuerySession();
-
-        var expected = Docs.OrderBy(x => x.Name).OrderBy(x => x.Category).Last();
-        var actual = await session.Query<ReorderedDoc>().OrderBy(x => x.Name)
-            .OrderBy(x => x.Category).LastAsync(TestContext.Current.CancellationToken);
 
         actual.Number.ShouldBe(expected.Number);
     }

@@ -140,30 +140,4 @@ public class ef_core_single_stream_live_tests : IAsyncLifetime
         return ValueTask.CompletedTask;
     }
 
-    [Fact]
-    public async Task live_aggregation_builds_aggregate_on_the_fly()
-    {
-        var orderId = Guid.NewGuid();
-        await using var session = _store.LightweightSession();
-        session.Events.StartStream(orderId,
-            new OrderPlaced(orderId, "Grace", 500.00m, 10),
-            new OrderShipped(orderId));
-        await session.SaveChangesAsync();
-
-        await using var query = _store.QuerySession();
-        var order = await query.Events.AggregateStreamAsync<Order>(orderId);
-
-        order.ShouldNotBeNull();
-        order.CustomerName.ShouldBe("Grace");
-        order.TotalAmount.ShouldBe(500.00m);
-        order.IsShipped.ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task live_aggregation_returns_null_for_unknown_stream()
-    {
-        await using var query = _store.QuerySession();
-        var order = await query.Events.AggregateStreamAsync<Order>(Guid.NewGuid());
-        order.ShouldBeNull();
-    }
 }

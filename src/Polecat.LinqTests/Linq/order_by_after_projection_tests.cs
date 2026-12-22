@@ -123,23 +123,6 @@ public class order_by_after_projection_tests : OneOffConfigurationsContext
         _ => throw new ArgumentOutOfRangeException(nameof(shape))
     };
 
-    // marten#5955 "paged_before", without a projection: an ordering written after Take() re-sorts the page
-    // Take() chose; it does not choose a different page.
-    [Fact]
-    public async Task an_ordering_after_take_reorders_the_page_rather_than_choosing_another()
-    {
-        await SeedAsync();
-        await using var session = theStore.QuerySession();
-
-        var expected = Docs.OrderBy(x => x.Number).Take(4).OrderByDescending(x => x.Name)
-            .Select(x => x.Number).ToList();
-        var actual = await session.Query<OrderKeyProjDoc>().OrderBy(x => x.Number).Take(4)
-            .OrderByDescending(x => x.Name).Select(x => x.Number)
-            .ToListAsync(TestContext.Current.CancellationToken);
-
-        actual.ShouldBe(expected);
-    }
-
     public static TheoryData<string> MartenRefusedShapes => ["anonymous_type", "same_type_document"];
 
     // marten#5955 refuses these two because it could not order them correctly ("same_type_document" used to

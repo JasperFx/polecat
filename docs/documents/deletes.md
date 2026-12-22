@@ -19,6 +19,12 @@ session.DeleteWhere<User>(x => x.Internal == true);
 await session.SaveChangesAsync();
 ```
 
+### Deleting by Predicate in a Hierarchy <Badge type="tip" text="6.4" /> {#deleting-by-predicate-in-a-hierarchy}
+
+A sub-class shares its root type's table, and `DeleteWhere<TSubClass>()` deletes only that sub-class's rows, as
+`Query<TSubClass>()` reads only them. `DeleteWhere<TRoot>()` still reaches every row of the hierarchy. Before 6.4,
+`DeleteWhere<TSubClass>()` deleted every row of the hierarchy that matched the predicate, whatever its sub-class.
+
 ## Soft Deletes
 
 Soft deletes mark documents as deleted without removing them from the database. Enable soft deletes in one of three ways:

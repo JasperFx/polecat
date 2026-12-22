@@ -226,22 +226,6 @@ public class large_in_list_tests: OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task contains_over_three_thousand_ids()
-    {
-        var stored = await StoredIdsAsync();
-        var probe = Enumerable.Range(0, 3000).Select(i => $"doc-{i}").ToArray();
-
-        await using var query = theStore.QuerySession();
-
-        // Threw "The incoming request has too many parameters" before #710 -- and at 2099, not 2100,
-        // because the rest of the query carried parameters too.
-        var found = await query.Query<Doc>().Where(x => probe.Contains(x.Id))
-            .ToListAsync(TestContext.Current.CancellationToken);
-
-        found.Select(x => x.Id).OrderBy(x => x).ShouldBe(stored.OrderBy(x => x));
-    }
-
-    [Fact]
     public async Task is_one_of_over_three_thousand_ids()
     {
         var stored = await StoredIdsAsync();
@@ -252,21 +236,6 @@ public class large_in_list_tests: OneOffConfigurationsContext
             .ToListAsync(TestContext.Current.CancellationToken);
 
         found.Select(x => x.Id).OrderBy(x => x).ShouldBe(stored.OrderBy(x => x));
-    }
-
-    /// <summary>
-    ///     A large list that matches NOTHING still matches nothing — the fact that would catch an
-    ///     OPENJSON form accidentally rendering as an unconstrained join.
-    /// </summary>
-    [Fact]
-    public async Task a_large_list_with_no_matches_returns_nothing()
-    {
-        await StoredIdsAsync();
-        var probe = Enumerable.Range(5000, 3000).Select(i => $"doc-{i}").ToArray();
-
-        await using var query = theStore.QuerySession();
-        (await query.Query<Doc>().Where(x => probe.Contains(x.Id))
-            .ToListAsync(TestContext.Current.CancellationToken)).ShouldBeEmpty();
     }
 
     /// <summary>

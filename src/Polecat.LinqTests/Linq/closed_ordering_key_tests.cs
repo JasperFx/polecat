@@ -96,40 +96,6 @@ public class closed_ordering_key_tests : OneOffConfigurationsContext
         actual.ShouldBe(expected, name);
     }
 
-    // marten#5950
-    [Fact]
-    public async Task only_closed_keys_leave_no_order_by()
-    {
-        await SeedAsync();
-        await using var session = theStore.QuerySession();
-        var local = 5;
-
-        var query = session.Query<OrderKeyClosedDoc>().OrderBy(x => OrderKeyClosedProbe.Value)
-            .ThenByDescending(x => local).ThenBy(x => 1);
-
-        session.ToSql(query).ShouldNotContain("ORDER BY", Case.Insensitive);
-
-        var actual = await query.Select(x => x.Number).ToListAsync(TestContext.Current.CancellationToken);
-        actual.OrderBy(x => x).ShouldBe(Docs.Select(x => x.Number));
-    }
-
-    // marten#5950: before the fix Marten resolved the static's NAME against the document and silently
-    // ordered by the document's own Name. This is the parity probe (Marten's answer).
-    [Fact]
-    public async Task a_static_named_like_a_document_member_is_not_read_from_the_document()
-    {
-        await SeedAsync();
-        await using var session = theStore.QuerySession();
-
-        var expected = Docs.OrderBy(x => OrderKeyClosedProbe.Name).ThenByDescending(x => x.Number)
-            .Select(x => x.Number).ToList();
-        var actual = await session.Query<OrderKeyClosedDoc>().OrderBy(x => OrderKeyClosedProbe.Name)
-            .ThenByDescending(x => x.Number).Select(x => x.Number)
-            .ToListAsync(TestContext.Current.CancellationToken);
-
-        actual.ShouldBe(expected);
-    }
-
     // marten#5950: the safety half of the case above -- the static is never read off the document's own Name
     [Fact]
     public async Task a_static_named_like_a_document_member_is_never_read_from_the_document()
@@ -147,50 +113,4 @@ public class closed_ordering_key_tests : OneOffConfigurationsContext
         actual.ShouldBe(expected);
     }
 
-    // marten#5950
-    [Fact]
-    public async Task first_after_a_closed_key()
-    {
-        await SeedAsync();
-        await using var session = theStore.QuerySession();
-
-        var expected = Docs.OrderBy(x => OrderKeyClosedProbe.Value).ThenByDescending(x => x.Number).First();
-        var actual = await session.Query<OrderKeyClosedDoc>().OrderBy(x => OrderKeyClosedProbe.Value)
-            .ThenByDescending(x => x.Number).FirstAsync(TestContext.Current.CancellationToken);
-
-        actual.Number.ShouldBe(expected.Number);
-    }
-
-    // marten#5950
-    [Fact]
-    public async Task paging_after_a_closed_key()
-    {
-        await SeedAsync();
-        await using var session = theStore.QuerySession();
-
-        var expected = Docs.OrderBy(x => OrderKeyClosedProbe.Jagged[1][0]).ThenBy(x => x.Name).Skip(1).Take(3)
-            .Select(x => x.Number).ToList();
-        var actual = await session.Query<OrderKeyClosedDoc>().OrderBy(x => OrderKeyClosedProbe.Jagged[1][0])
-            .ThenBy(x => x.Name).Skip(1).Take(3).Select(x => x.Number)
-            .ToListAsync(TestContext.Current.CancellationToken);
-
-        actual.ShouldBe(expected);
-    }
-
-    // marten#5950: the comparer of a closed key compares one value with itself, so it is dropped with the key.
-    // gh-1011 still refuses a comparer on a key that reads the document.
-    [Fact]
-    public async Task a_closed_key_with_a_comparer()
-    {
-        await SeedAsync();
-        await using var session = theStore.QuerySession();
-
-        var expected = Docs.OrderBy(x => OrderKeyClosedProbe.Name, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(x => x.Name).Select(x => x.Number).ToList();
-        var actual = await session.Query<OrderKeyClosedDoc>()
-            .OrderBy(x => OrderKeyClosedProbe.Name, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Name)
-            .Select(x => x.Number).ToListAsync(TestContext.Current.CancellationToken);
-
-        actual.ShouldBe(expected);
-    }
 }

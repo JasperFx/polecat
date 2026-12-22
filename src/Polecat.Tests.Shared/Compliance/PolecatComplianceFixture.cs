@@ -21,7 +21,7 @@ namespace Polecat.Tests.Compliance;
 ///     Polecat's implementation of the cross-store event sourcing compliance seam, closing it over
 ///     Polecat's <c>IEventStore&lt;IDocumentSession, IQuerySession&gt;</c> session pair.
 /// </summary>
-public class PolecatComplianceFixture : EventStoreComplianceFixture<IDocumentSession, IQuerySession>
+public partial class PolecatComplianceFixture : EventStoreComplianceFixture<IDocumentSession, IQuerySession>
 {
     private readonly List<object> _disposables = new();
     private DocumentStore _store = null!;
@@ -200,6 +200,19 @@ public class PolecatComplianceFixture : EventStoreComplianceFixture<IDocumentSes
         // projection backfills land (#1055), so this only keeps the configuration replayed faithfully.
         options.EventGraph.HasJobHost = config.HasJobHost;
 
+        // #1250 / jasperfx#1478: the shared fast daemon, a half-second shard heartbeat and 100 ms / 50 ms polls
+        ComplianceDaemonTimings.Apply(options.DaemonSettings);
+
+        // #1250 / jasperfx#1467 / jasperfx#1468: the fixture axes, see PolecatComplianceFixture.Jfx335.cs
+        applyAxisOptions(options, config);
+
+        // #1250 / jasperfx#1470. On by default since Polecat 6, so this only ever turns it on, and a suite that leaves
+        // the flag false runs on Polecat's own default.
+        if (config.EnableExtendedProgressionTracking)
+        {
+            options.Events.EnableExtendedProgressionTracking = true;
+        }
+
         config.ApplyTo(new PolecatComplianceRegistrar(options));
 
         return options;
@@ -264,6 +277,9 @@ public class PolecatComplianceFixture : EventStoreComplianceFixture<IDocumentSes
 
     public override IComplianceBatch CreateBatch(IQuerySession session)
         => new PolecatComplianceBatch(session.CreateBatchQuery());
+
+    /// <summary>jasperfx#1466: <see cref="PolecatComplianceBatch" /> implements the batched aggregate fetches.</summary>
+    public override bool SupportsBatchedAggregateFetching => true;
 
     public override IEventRegistry Registry => _store.Options.EventGraph;
 
@@ -708,25 +724,79 @@ public class PolecatComplianceFixture : EventStoreComplianceFixture<IDocumentSes
     ///     coordinator since #847. Solo mode because the suite runs one node and HotCold would have it
     ///     race itself for the shard locks.
     /// </remarks>
-    protected override async Task<IComplianceCoordinatorHost<IDocumentSession>> StartCoordinatorHostAsync(
+    protected override Task<IComplianceCoordinatorHost<IDocumentSession>> StartCoordinatorHostAsync(
         ComplianceStoreConfig config, bool includeAncillaryStore)
+        => StartCoordinatorHostAsync(config,
+            new ComplianceCoordinatorHostOptions { IncludeAncillaryStore = includeAncillaryStore });
+
+    /// <summary>
+    ///     #1250 / jasperfx#1493. Every coordinator host goes through here: the mode is handed to the registration
+    ///     exactly as an application would, a repeated registration registers the daemon a second time on each
+    ///     store, and a fast loop shortens the coordinator's own timings on top of the usual compliance ones.
+    /// </summary>
+    protected override async Task<IComplianceCoordinatorHost<IDocumentSession>> StartCoordinatorHostAsync(
+        ComplianceStoreConfig config, ComplianceCoordinatorHostOptions hostOptions)
     {
         var builder = Host.CreateApplicationBuilder();
         builder.Services.AddLogging();
 
-        // The same options the fixture's own store was built from -- same database, same schema --
-        // so CleanEventDataAsync between tests covers the hosted store too.
-        builder.Services.AddPolecat(OptionsFor(config))
-            .AddProjectionCoordinator(DaemonMode.Solo);
-
-        if (includeAncillaryStore)
+        StoreOptions optionsFor(string? schemaSuffix)
         {
-            var ancillary = OptionsFor(config);
-            ancillary.DatabaseSchemaName = ancillary.DatabaseSchemaName + "_ancillary";
+            // The same options the fixture's own store was built from -- same database, same schema --
+            // so CleanEventDataAsync between tests covers the hosted store too.
+            var options = OptionsFor(config);
+            if (schemaSuffix != null)
+            {
+                options.DatabaseSchemaName += schemaSuffix;
+            }
 
-            builder.Services.AddPolecatStore<IComplianceAncillaryStore>(_ => ancillary);
-            builder.Services.AddPolecat(OptionsFor(config))
-                .AddProjectionCoordinator<IComplianceAncillaryStore>(DaemonMode.Solo);
+            if (hostOptions.FastCoordinatorLoop)
+            {
+                ComplianceDaemonTimings.ApplyCoordinatorTimings(options.DaemonSettings);
+            }
+
+            return options;
+        }
+
+        // AddProjectionCoordinator for the Solo default, as before #1250, so the existing coordinator facts keep
+        // the locks they ran under; AddAsyncDaemon for any other mode, which is what the docs say an application calls.
+        var polecat = builder.Services.AddPolecat(optionsFor(null));
+        void register()
+        {
+            if (hostOptions.Mode == DaemonMode.Solo)
+            {
+                polecat.AddProjectionCoordinator(DaemonMode.Solo);
+            }
+            else
+            {
+                polecat.AddAsyncDaemon(hostOptions.Mode);
+            }
+        }
+
+        register();
+        if (hostOptions.RegisterDaemonTwice) register();
+
+        if (hostOptions.IncludeAncillaryStore)
+        {
+            // jasperfx#1493: the suite's configuration is replayed onto the ancillary store too, so its coordinator
+            // has the suite's projections to run.
+            var ancillary = optionsFor("_ancillary");
+            var expression = builder.Services.AddPolecatStore<IComplianceAncillaryStore>(_ => ancillary);
+
+            void registerAncillary()
+            {
+                if (hostOptions.Mode == DaemonMode.Solo)
+                {
+                    expression.AddProjectionCoordinator(DaemonMode.Solo);
+                }
+                else
+                {
+                    expression.AddAsyncDaemon(hostOptions.Mode);
+                }
+            }
+
+            registerAncillary();
+            if (hostOptions.RegisterDaemonTwice) registerAncillary();
         }
 
         var host = builder.Build();
@@ -949,6 +1019,13 @@ public class PolecatComplianceFixture : EventStoreComplianceFixture<IDocumentSes
             => _host.Services.GetRequiredService<IDocumentStore>().LightweightSession();
 
         /// <summary>
+        ///     #1250 / jasperfx#1493. A session on the hosted ancillary store, which hands out the same session types
+        ///     as the primary one.
+        /// </summary>
+        public IDocumentSession OpenAncillarySession()
+            => _host.Services.GetRequiredService<IComplianceAncillaryStore>().LightweightSession();
+
+        /// <summary>
         ///     #591 / jasperfx#818 — the HOSTED store as IEventStore, which is the one store in the
         ///     suite set with a genuinely discoverable running daemon.
         /// </summary>
@@ -1003,6 +1080,13 @@ public class PolecatComplianceFixture : EventStoreComplianceFixture<IDocumentSes
 
         public ITagTypeRegistration RegisterTagType<TTag>(string tableSuffix) where TTag : notnull
             => _options.Events.RegisterTagType<TTag>(tableSuffix);
+
+        /// <summary>
+        ///     #1250 / jasperfx#1472: the explicit, trim and AOT safe registration.
+        /// </summary>
+        public ITagTypeRegistration RegisterTagType<TTag, TInner>(Func<TTag, TInner> unwrapper, string tableSuffix)
+            where TTag : notnull where TInner : notnull
+            => _options.Events.RegisterTagType(unwrapper, tableSuffix);
 
         /// <summary>
         ///     jasperfx#1343 (#1179): the shared <c>EventRegistry</c> rule, through Polecat's public
@@ -1103,6 +1187,13 @@ public class PolecatComplianceFixture : EventStoreComplianceFixture<IDocumentSes
             {
                 x.Name = ComplianceSubscription.SubscriptionName;
 
+                // #1250 / jasperfx#1493: the start position lives on Polecat's wrapper, so only the registrar can
+                // carry it
+                if (subscription.StartsFromPresent)
+                {
+                    x.Options.SubscribeFromPresent();
+                }
+
                 foreach (var eventType in subscription.IncludedEventTypes)
                 {
                     x.IncludeType(eventType);
@@ -1175,6 +1266,35 @@ public class PolecatComplianceFixture : EventStoreComplianceFixture<IDocumentSes
 
         public Task<IEventBoundary<T>> FetchForWritingByTags<T>(EventTagQuery query) where T : class
             => _batch.FetchForWritingByTags<T>(query);
+
+        // jasperfx#1466: the batched rows of the fetch matrix
+        public Task<IEventStream<T>> FetchForWriting<T>(Guid id) where T : class
+            => _batch.Events.FetchForWriting<T>(id);
+
+        public Task<IEventStream<T>> FetchForWriting<T>(Guid id, long expectedVersion) where T : class
+            => _batch.Events.FetchForWriting<T>(id, expectedVersion);
+
+        public Task<IEventStream<T>> FetchForExclusiveWriting<T>(Guid id) where T : class
+            => _batch.Events.FetchForExclusiveWriting<T>(id);
+
+        public Task<T?> FetchLatest<T>(Guid id) where T : class => _batch.Events.FetchLatest<T>(id);
+
+        public Task<IEventStream<T>> FetchForWriting<T>(string key) where T : class
+            => _batch.Events.FetchForWriting<T>(key);
+
+        public Task<IEventStream<T>> FetchForWriting<T>(string key, long expectedVersion) where T : class
+            => _batch.Events.FetchForWriting<T>(key, expectedVersion);
+
+        public Task<IEventStream<T>> FetchForExclusiveWriting<T>(string key) where T : class
+            => _batch.Events.FetchForExclusiveWriting<T>(key);
+
+        public Task<T?> FetchLatest<T>(string key) where T : class => _batch.Events.FetchLatest<T>(key);
+
+        // #1250 / jasperfx#1472: the batched tag reads, under the same names on Polecat's IBatchEvents
+        public Task<IReadOnlyList<IEvent>> QueryByTags(EventTagQuery query) => _batch.Events.QueryByTags(query);
+
+        public Task<T?> AggregateByTags<T>(EventTagQuery query) where T : class
+            => _batch.Events.AggregateByTags<T>(query);
 
         public Task Execute(CancellationToken token = default) => _batch.Execute(token);
     }

@@ -31,19 +31,6 @@ public class linq_string_methods_tests : IntegrationContext
     }
 
     [Fact]
-    public async Task where_to_lower_equals()
-    {
-        await SeedData("linq_tolower");
-
-        var results = await theSession.Query<StringMethodDoc>()
-            .Where(x => x.Name.ToLower() == "alice")
-            .ToListAsync(TestContext.Current.CancellationToken);
-
-        results.Count.ShouldBe(1);
-        results[0].Name.ShouldBe("Alice");
-    }
-
-    [Fact]
     public async Task where_to_lower_invariant_equals()
     {
         await SeedData("linq_tolowerinv");
@@ -54,32 +41,6 @@ public class linq_string_methods_tests : IntegrationContext
 
         results.Count.ShouldBe(1);
         results[0].Name.ShouldBe("Bob");
-    }
-
-    [Fact]
-    public async Task where_to_upper_equals()
-    {
-        await SeedData("linq_toupper");
-
-        var results = await theSession.Query<StringMethodDoc>()
-            .Where(x => x.Name.ToUpper() == "ALICE")
-            .ToListAsync(TestContext.Current.CancellationToken);
-
-        results.Count.ShouldBe(1);
-        results[0].Name.ShouldBe("Alice");
-    }
-
-    [Fact]
-    public async Task where_trim_equals()
-    {
-        await SeedData("linq_trim");
-
-        var results = await theSession.Query<StringMethodDoc>()
-            .Where(x => x.Code.Trim() == "ABC")
-            .ToListAsync(TestContext.Current.CancellationToken);
-
-        results.Count.ShouldBe(1);
-        results[0].Name.ShouldBe("Alice");
     }
 
     [Fact]
@@ -108,28 +69,4 @@ public class linq_string_methods_tests : IntegrationContext
         results[0].Name.ShouldBe("Alice");
     }
 
-    [Fact]
-    public async Task where_string_length_equals()
-    {
-        await SeedData("linq_strlen");
-
-        var results = await theSession.Query<StringMethodDoc>()
-            .Where(x => x.Name.Length == 3)
-            .ToListAsync(TestContext.Current.CancellationToken);
-
-        results.Count.ShouldBe(1);
-        results[0].Name.ShouldBe("Bob");
-    }
-
-    [Fact]
-    public async Task where_string_length_greater_than()
-    {
-        await SeedData("linq_strlen_gt");
-
-        var results = await theSession.Query<StringMethodDoc>()
-            .Where(x => x.Name.Length > 3)
-            .ToListAsync(TestContext.Current.CancellationToken);
-
-        results.Count.ShouldBe(2);
-    }
 }

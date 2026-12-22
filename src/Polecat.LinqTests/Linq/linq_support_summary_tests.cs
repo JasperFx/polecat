@@ -57,18 +57,6 @@ public class linq_support_summary_tests : OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task a_case_insensitive_equals_is_translated()
-    {
-        await using var query = await aSeededSessionAsync();
-
-        var found = await query.Query<LinqSummaryDoc>()
-            .Where(x => x.Name.Equals("ALPHA", StringComparison.OrdinalIgnoreCase))
-            .ToListAsync(Ct);
-
-        found.ShouldHaveSingleItem().Name.ShouldBe("alpha");
-    }
-
-    [Fact]
     public async Task a_string_method_with_a_string_comparison_is_refused()
     {
         await using var query = await aSeededSessionAsync();

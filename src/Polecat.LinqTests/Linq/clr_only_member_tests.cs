@@ -209,44 +209,12 @@ public class clr_only_member_tests : OneOffConfigurationsContext
     // ── The rows of the issue's table ──────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task nullable_value_reads_the_stored_value()
-    {
-        await using var query = await SeededAsync();
-
-        (await NamesAsync(query, x => x.N.Value == 5)).ShouldBe(["Ann"]);
-        (await NamesAsync(query, x => 5 == x.N!.Value)).ShouldBe(["Ann"]);
-        (await NamesAsync(query, x => x.N!.Value > 5)).ShouldBe(["Calvin"]);
-    }
-
-    [Fact]
     public async Task nullable_value_keeps_the_stored_form_of_the_member()
     {
         await using var query = await SeededAsync();
 
         (await NamesAsync(query, x => x.Flag!.Value)).ShouldBe(["Ann"]);
         (await NamesAsync(query, x => x.Color!.Value == TargetColor.Green)).ShouldBe(["Ann"]);
-    }
-
-    [Fact]
-    public async Task has_value_compared_to_a_bool_is_a_null_check()
-    {
-        await using var query = await SeededAsync();
-
-        (await NamesAsync(query, x => x.N.HasValue == false)).ShouldBe(["Bob  "]);
-        (await NamesAsync(query, x => false == x.N.HasValue)).ShouldBe(["Bob  "]);
-        (await NamesAsync(query, x => x.N.HasValue != true)).ShouldBe(["Bob  "]);
-        (await NamesAsync(query, x => x.N.HasValue == true)).ShouldBe(["Ann", "Calvin"]);
-        (await NamesAsync(query, x => x.N.HasValue != false)).ShouldBe(["Ann", "Calvin"]);
-    }
-
-    [Fact]
-    public async Task has_value_alone_still_translates()
-    {
-        await using var query = await SeededAsync();
-
-        (await NamesAsync(query, x => x.N.HasValue)).ShouldBe(["Ann", "Calvin"]);
-        (await NamesAsync(query, x => !x.N.HasValue)).ShouldBe(["Bob  "]);
-        (await NamesAsync(query, x => x.N.HasValue && x.N.Value > 5)).ShouldBe(["Calvin"]);
     }
 
     [Fact]
@@ -267,27 +235,6 @@ public class clr_only_member_tests : OneOffConfigurationsContext
         (await NamesAsync(query, x => x.Items.Count > 0)).ShouldBe(["Ann", "Calvin"]);
         (await NamesAsync(query, x => x.Items.Count == 2)).ShouldBe(["Ann"]);
         (await NamesAsync(query, x => 1 == x.Items.Count)).ShouldBe(["Calvin"]);
-    }
-
-    [Fact]
-    public async Task an_empty_captured_nullable_answers_the_guard_before_the_query_runs()
-    {
-        await using var query = await SeededAsync();
-
-        int? empty = null;
-        (await NamesAsync(query, x => !empty.HasValue || x.Age != empty)).Length.ShouldBe(3);
-        (await NamesAsync(query, x => empty == null || x.Age != empty)).Length.ShouldBe(3);
-        (await NamesAsync(query, x => empty.HasValue && x.Age == empty)).ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task a_populated_captured_nullable_reaches_the_right_hand_side()
-    {
-        await using var query = await SeededAsync();
-
-        int? thirty = 30;
-        (await NamesAsync(query, x => !thirty.HasValue || x.Age != thirty)).ShouldBe(["Bob  ", "Calvin"]);
-        (await NamesAsync(query, x => thirty.HasValue && x.Age == thirty.Value)).ShouldBe(["Ann"]);
     }
 
     [Fact]
@@ -394,29 +341,6 @@ public class clr_only_member_tests : OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task date_time_offset_parts_are_the_local_parts_dotnet_reports()
-    {
-        await using var query = await SeededAsync();
-
-        // In UTC this instant is 2023, so a translation that normalized would miss it.
-        (await NamesAsync(query, x => x.Created.Year == 2024)).ShouldBe(["Ann"]);
-        (await NamesAsync(query, x => x.Created.Month == 1 && x.Created.Day == 1)).ShouldBe(["Ann"]);
-        (await NamesAsync(query, x => x.Created.Hour == 1)).ShouldBe(["Ann"]);
-        (await NamesAsync(query, x => x.Created.Minute == 20 && x.Created.Second == 30)).ShouldBe(["Ann"]);
-        (await NamesAsync(query, x => x.Created.Millisecond == 456)).ShouldBe(["Ann"]);
-    }
-
-    [Fact]
-    public async Task date_time_parts()
-    {
-        await using var query = await SeededAsync();
-
-        (await NamesAsync(query, x => x.Stamp.Year == 2024)).ShouldBe(["Ann"]);
-        (await NamesAsync(query, x => x.Stamp.DayOfYear == Ann.Stamp.DayOfYear)).ShouldBe(["Ann"]);
-        (await NamesAsync(query, x => x.Stamp.Date == new DateTime(2025, 6, 2))).ShouldBe(["Bob  "]);
-    }
-
-    [Fact]
     public async Task day_of_week_matches_dotnet_whatever_the_server_thinks_a_week_starts_on()
     {
         await using var query = await SeededAsync();
@@ -432,35 +356,6 @@ public class clr_only_member_tests : OneOffConfigurationsContext
 
         var rows = await query.Query<ClrOnlyDoc>().OrderBy(x => x.Age).Select(x => x.Stamp.DayOfWeek).ToListAsync(Token);
         rows.ShouldBe([Ann.Stamp.DayOfWeek, Bob.Stamp.DayOfWeek, Cal.Stamp.DayOfWeek]);
-    }
-
-    [Fact]
-    public async Task date_only_and_time_only_parts()
-    {
-        await using var query = await SeededAsync();
-
-        (await NamesAsync(query, x => x.Day.Year == 2024 && x.Day.Month == 2 && x.Day.Day == 29)).ShouldBe(["Ann"]);
-        (await NamesAsync(query, x => x.At.Hour == 13 && x.At.Minute == 14)).ShouldBe(["Ann"]);
-        (await NamesAsync(query, x => x.At.Second == 15 && x.At.Millisecond == 678)).ShouldBe(["Ann"]);
-    }
-
-    [Fact]
-    public async Task a_date_part_of_a_nullable_date()
-    {
-        await using var query = await SeededAsync();
-
-        (await NamesAsync(query, x => x.Due!.Value.Year == 2023)).ShouldBe(["Ann"]);
-    }
-
-    [Fact]
-    public async Task string_length_counts_trailing_spaces_as_dotnet_does()
-    {
-        await using var query = await SeededAsync();
-
-        // LEN ignores them, so this used to be 3 and match the wrong rows.
-        Bob.Name.Length.ShouldBe(5);
-        (await NamesAsync(query, x => x.Name.Length == 5)).ShouldBe(["Bob  "]);
-        (await NamesAsync(query, x => x.Name.Length == 3)).ShouldBe(["Ann"]);
     }
 
     [Fact]

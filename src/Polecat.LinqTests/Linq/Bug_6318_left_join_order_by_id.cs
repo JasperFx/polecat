@@ -51,37 +51,6 @@ public class Bug_6318_left_join_order_by_id : OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task order_by_outer_id_after_left_join()
-    {
-        await using var query = await seedAsync();
-
-        var rows = await query.Query<Bug6318Item>()
-            .LeftJoin(query.Query<Bug6318Item>(), c => c.ParentId, p => (Guid?)p.Id,
-                (c, p) => new Bug6318Row(c, p == null ? null : p.Code))
-            .OrderBy(r => r.Item.Id)
-            .ToListAsync(Ct);
-
-        rows.Select(r => r.Item.Id).ShouldBe(_items.Select(x => x.Id).OrderBy(sqlOrder));
-    }
-
-    [Fact]
-    public async Task then_by_outer_id_descending_with_paging_after_left_join()
-    {
-        await using var query = await seedAsync();
-
-        var rows = await query.Query<Bug6318Item>()
-            .LeftJoin(query.Query<Bug6318Item>(), c => c.ParentId, p => (Guid?)p.Id,
-                (c, p) => new Bug6318Row(c, p == null ? null : p.Code))
-            .OrderBy(r => r.Item.Code).ThenByDescending(r => r.Item.Id)
-            .Skip(1).Take(2)
-            .ToListAsync(Ct);
-
-        var expected = _items.OrderBy(x => x.Code, StringComparer.Ordinal).ThenByDescending(x => sqlOrder(x.Id))
-            .Skip(1).Take(2).Select(x => x.Id);
-        rows.Select(r => r.Item.Id).ShouldBe(expected);
-    }
-
-    [Fact]
     public async Task order_by_inner_id_when_the_inner_key_is_not_id()
     {
         await using var query = await seedAsync();

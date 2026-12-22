@@ -102,38 +102,6 @@ public class join_operator_tests : OneOffConfigurationsContext
         .Join(Orders, c => c.Id, o => o.CustomerId, (c, o) => new JoinOpRow(c.Name, o.Status, o.Amount));
 
     [Fact]
-    public async Task join_returns_the_matching_rows()
-    {
-        await using var session = await SeedAsync();
-
-        var rows = await Joined(session).ToListAsync(Ct);
-
-        Sorted(rows).ShouldBe(Sorted(JoinedInMemory()));
-        rows.Count.ShouldBe(3);
-    }
-
-    [Fact]
-    public async Task join_with_where_before_on_both_sources_and_after()
-    {
-        await using var session = await SeedAsync();
-
-        var rows = await session.Query<JoinOpCustomer>()
-            .Where(c => c.City == "Seattle")
-            .Join(session.Query<JoinOpOrder>().Where(o => o.Status != "Cancelled"), c => c.Id, o => o.CustomerId,
-                (c, o) => new JoinOpRow(c.Name, o.Status, o.Amount))
-            .Where(x => x.Amount > 150m)
-            .ToListAsync(Ct);
-
-        var expected = Customers.Where(c => c.City == "Seattle")
-            .Join(Orders.Where(o => o.Status != "Cancelled"), c => c.Id, o => o.CustomerId,
-                (c, o) => new JoinOpRow(c.Name, o.Status, o.Amount))
-            .Where(x => x.Amount > 150m);
-
-        Sorted(rows).ShouldBe(Sorted(expected));
-        rows.Single().Amount.ShouldBe(200m);
-    }
-
-    [Fact]
     public async Task join_where_after_on_the_outer_side()
     {
         await using var session = await SeedAsync();
@@ -141,16 +109,6 @@ public class join_operator_tests : OneOffConfigurationsContext
         var rows = await Joined(session).Where(x => x.Customer == "Alice").ToListAsync(Ct);
 
         Sorted(rows).ShouldBe(Sorted(JoinedInMemory().Where(x => x.Customer == "Alice")));
-    }
-
-    [Fact]
-    public async Task join_then_order_by_skip_and_take()
-    {
-        await using var session = await SeedAsync();
-
-        var rows = await Joined(session).OrderByDescending(x => x.Amount).Skip(1).Take(2).ToListAsync(Ct);
-
-        rows.ShouldBe(JoinedInMemory().OrderByDescending(x => x.Amount).Skip(1).Take(2).ToList());
     }
 
     [Fact]
@@ -165,22 +123,6 @@ public class join_operator_tests : OneOffConfigurationsContext
             .ShouldBe(JoinedInMemory().FirstOrDefault(x => x.Status == "Shipped"));
 
         (await Joined(session).FirstOrDefaultAsync(x => x.Status == "Orphaned", Ct)).ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task join_then_count_and_any()
-    {
-        await using var session = await SeedAsync();
-
-        (await Joined(session).CountAsync(Ct)).ShouldBe(JoinedInMemory().Count());
-        (await Joined(session).CountAsync(x => x.Status == "Active", Ct))
-            .ShouldBe(JoinedInMemory().Count(x => x.Status == "Active"));
-        (await Joined(session).AnyAsync(Ct)).ShouldBeTrue();
-
-        // The orphaned order has no customer, so no joined row has its status
-        (await Joined(session).AnyAsync(x => x.Status == "Orphaned", Ct)).ShouldBeFalse();
-        Customers.Join(Orders, c => c.Id, o => o.CustomerId, (c, o) => o.Status).Any(x => x == "Orphaned")
-            .ShouldBeFalse();
     }
 
     [Fact]
@@ -272,17 +214,6 @@ public class join_operator_tests : OneOffConfigurationsContext
             (c, o) => new JoinOpRow(c.Name, o == null ? null : o.Status, o == null ? null : o.Amount));
 
     [Fact]
-    public async Task left_join_keeps_an_outer_row_with_no_match()
-    {
-        await using var session = await SeedAsync();
-
-        var rows = await LeftJoined(session).ToListAsync(Ct);
-
-        Sorted(rows).ShouldBe(Sorted(LeftJoinedInMemory()));
-        rows.ShouldContain(new JoinOpRow("Charlie", null, null));
-    }
-
-    [Fact]
     public async Task left_join_with_a_filtered_inner_source_keeps_the_outer_rows_it_leaves_unmatched()
     {
         await using var session = await SeedAsync();
@@ -321,26 +252,6 @@ public class join_operator_tests : OneOffConfigurationsContext
         rows.Count.ShouldBe(3);
     }
 
-    [Fact]
-    public async Task left_join_count_and_any_count_the_unmatched_rows()
-    {
-        await using var session = await SeedAsync();
-
-        (await LeftJoined(session).CountAsync(Ct)).ShouldBe(LeftJoinedInMemory().Count());
-        (await LeftJoined(session).CountAsync(Ct)).ShouldBe(4);
-        (await LeftJoined(session).AnyAsync(x => x.Customer == "Charlie", Ct)).ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task left_join_where_after_on_the_inner_side_is_refused()
-    {
-        await using var session = await SeedAsync();
-
-        // Filtering the inner rows before joining would keep Charlie, whom this filter removes in memory
-        await RefusedAsync(() => LeftJoined(session).Where(x => x.Amount > 150m).ToListAsync(Ct),
-            "LeftJoin()", "the inner side of a left join");
-    }
-
     // --- RightJoin --------------------------------------------------------------------------------------------
 
     private static IQueryable<JoinOpRow> RightJoined(IQuerySession session) => session.Query<JoinOpCustomer>()
@@ -350,39 +261,6 @@ public class join_operator_tests : OneOffConfigurationsContext
     private static IEnumerable<JoinOpRow> RightJoinedInMemory() => Customers
         .RightJoin(Orders, c => c.Id, o => o.CustomerId,
             (c, o) => new JoinOpRow(c == null ? null : c.Name, o.Status, o.Amount));
-
-    [Fact]
-    public async Task right_join_keeps_an_inner_row_with_no_match()
-    {
-        await using var session = await SeedAsync();
-
-        var rows = await RightJoined(session).ToListAsync(Ct);
-
-        Sorted(rows).ShouldBe(Sorted(RightJoinedInMemory()));
-        rows.ShouldContain(new JoinOpRow(null, "Orphaned", 400m));
-        rows.ShouldNotContain(x => x.Customer == "Charlie");
-    }
-
-    [Fact]
-    public async Task right_join_with_where_before_on_both_sources()
-    {
-        await using var session = await SeedAsync();
-
-        var rows = await session.Query<JoinOpCustomer>()
-            .Where(c => c.City == "Seattle")
-            .RightJoin(session.Query<JoinOpOrder>().Where(o => o.Amount >= 200m), c => c.Id, o => o.CustomerId,
-                (c, o) => new JoinOpRow(c == null ? null : c.Name, o.Status, o.Amount))
-            .ToListAsync(Ct);
-
-        var expected = Customers.Where(c => c.City == "Seattle")
-            .RightJoin(Orders.Where(o => o.Amount >= 200m), c => c.Id, o => o.CustomerId,
-                (c, o) => new JoinOpRow(c == null ? null : c.Name, o.Status, o.Amount));
-
-        Sorted(rows).ShouldBe(Sorted(expected));
-
-        // Bob lives in Portland, so his order is kept without him
-        rows.ShouldContain(new JoinOpRow(null, "Active", 300m));
-    }
 
     [Fact]
     public async Task right_join_where_after_on_the_inner_side_then_order_and_page()
@@ -578,21 +456,6 @@ public class join_operator_tests : OneOffConfigurationsContext
     }
 
 #if NET11_0_OR_GREATER
-    // .NET 11 adds Join/LeftJoin/RightJoin overloads with no result selector, returning (Outer, Inner) tuples
-    [Fact]
-    public async Task the_tuple_overload_of_join_returns_both_documents()
-    {
-        await using var session = await SeedAsync();
-
-        var rows = await session.Query<JoinOpCustomer>()
-            .Join(session.Query<JoinOpOrder>(), c => c.Id, o => o.CustomerId)
-            .Where(t => t.Inner.Amount > 150m)
-            .ToListAsync(Ct);
-
-        rows.Select(t => (t.Outer.Name, t.Inner.Amount)).OrderBy(x => x.Amount)
-            .ShouldBe([("Alice", 200m), ("Bob", 300m)]);
-    }
-
     [Fact]
     public async Task full_join_is_still_refused()
     {

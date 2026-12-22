@@ -25,26 +25,6 @@ public class stream_event_result_types_tests : IAsyncLifetime
     public async ValueTask DisposeAsync() => await _host.DisposeAsync();
 
     [Fact]
-    public async Task stream_event_state_returns_200_with_the_metadata()
-    {
-        var streamId = await StartPartyAsync();
-
-        var result = await _host.Scenario(s =>
-        {
-            s.Get.Url($"/api/streams/{streamId}/state");
-            s.StatusCodeShouldBeOk();
-            s.ContentTypeShouldBe("application/json");
-        });
-
-        var state = Read<StreamStateResponse>(result);
-        state.Id.ShouldBe(streamId);
-        state.Version.ShouldBe(2);
-        state.IsArchived.ShouldBeFalse();
-        state.Created.ShouldNotBe(default);
-        state.LastTimestamp.ShouldNotBe(default);
-    }
-
-    [Fact]
     public async Task stream_event_state_returns_404_for_a_missing_stream()
     {
         await _host.Scenario(s =>
@@ -66,47 +46,6 @@ public class stream_event_result_types_tests : IAsyncLifetime
         });
 
         Read<StreamStateResponse>(result).Version.ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task stream_events_returns_200_with_the_serialized_events()
-    {
-        var streamId = await StartPartyAsync();
-
-        var result = await _host.Scenario(s =>
-        {
-            s.Get.Url($"/api/streams/{streamId}/events");
-            s.StatusCodeShouldBeOk();
-            s.ContentTypeShouldBe("application/json");
-        });
-
-        var events = Read<EventResponse[]>(result);
-        events.Length.ShouldBe(2);
-        events[0].Version.ShouldBe(1);
-        events[1].Version.ShouldBe(2);
-        events.ShouldAllBe(x => x.StreamId == streamId);
-        events.ShouldAllBe(x => x.Id != Guid.Empty);
-        events.ShouldAllBe(x => x.Sequence > 0);
-    }
-
-    /// <summary>
-    ///     The event body itself has to survive the DTO projection — an endpoint that returned only
-    ///     metadata would pass every other assertion here.
-    /// </summary>
-    [Fact]
-    public async Task stream_events_writes_the_event_body()
-    {
-        var streamId = await StartPartyAsync();
-
-        var result = await _host.Scenario(s =>
-        {
-            s.Get.Url($"/api/streams/{streamId}/events");
-            s.StatusCodeShouldBeOk();
-        });
-
-        var body = result.ReadAsText();
-        body.ShouldContain("Fellowship");
-        body.ShouldContain("Frodo");
     }
 
     /// <summary>

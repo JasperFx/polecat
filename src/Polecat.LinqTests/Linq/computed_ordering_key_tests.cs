@@ -131,35 +131,6 @@ public class computed_ordering_key_tests : OneOffConfigurationsContext
         actual.ShouldBe(expected, $"{name} descending={descending}");
     }
 
-    // marten#5957: the report — this sent `order by Number` in Marten
-    [Fact]
-    public async Task negation_is_not_ordered_by_the_member_underneath()
-    {
-        await SeedAsync();
-        await using var session = theStore.QuerySession();
-
-        var actual = await session.Query<OrderKeyComputedDoc>().OrderBy(x => -x.Number).Select(x => x.Number)
-            .ToListAsync(TestContext.Current.CancellationToken);
-
-        actual.ShouldBe(Docs.Select(x => x.Number).OrderByDescending(x => x).ToList());
-    }
-
-    // marten#5957
-    [Fact]
-    public async Task then_by_a_computed_key()
-    {
-        await SeedAsync();
-        await using var session = theStore.QuerySession();
-
-        var expected = Docs.OrderBy(x => x.Code).ThenByDescending(x => x.Number % 4).ThenBy(x => -x.Inner.Level)
-            .ThenBy(x => x.Number).Select(x => x.Number).ToList();
-        var actual = await session.Query<OrderKeyComputedDoc>().OrderBy(x => x.Code)
-            .ThenByDescending(x => x.Number % 4).ThenBy(x => -x.Inner.Level).ThenBy(x => x.Number)
-            .Select(x => x.Number).ToListAsync(TestContext.Current.CancellationToken);
-
-        actual.ShouldBe(expected);
-    }
-
     // marten#5957
     [Fact]
     public async Task paging_after_a_computed_key_pages_the_ordered_rows()
@@ -171,36 +142,6 @@ public class computed_ordering_key_tests : OneOffConfigurationsContext
             .Select(x => x.Number).ToList();
         var actual = await session.Query<OrderKeyComputedDoc>().OrderBy(x => x.Number % 3)
             .ThenByDescending(x => x.Number).Skip(2).Take(4).Select(x => x.Number)
-            .ToListAsync(TestContext.Current.CancellationToken);
-
-        actual.ShouldBe(expected);
-    }
-
-    // marten#5957
-    [Fact]
-    public async Task first_after_a_computed_key()
-    {
-        await SeedAsync();
-        await using var session = theStore.QuerySession();
-
-        var expected = Docs.OrderBy(x => x.Inner.Level - x.Number).ThenBy(x => x.Number).First();
-        var actual = await session.Query<OrderKeyComputedDoc>().OrderBy(x => x.Inner.Level - x.Number)
-            .ThenBy(x => x.Number).FirstAsync(TestContext.Current.CancellationToken);
-
-        actual.Number.ShouldBe(expected.Number);
-    }
-
-    // marten#5957
-    [Fact]
-    public async Task where_and_a_computed_key()
-    {
-        await SeedAsync();
-        await using var session = theStore.QuerySession();
-
-        var expected = Docs.Where(x => x.Number > 2).OrderByDescending(x => x.Name.Length).ThenBy(x => x.Name)
-            .Select(x => x.Number).ToList();
-        var actual = await session.Query<OrderKeyComputedDoc>().Where(x => x.Number > 2)
-            .OrderByDescending(x => x.Name.Length).ThenBy(x => x.Name).Select(x => x.Number)
             .ToListAsync(TestContext.Current.CancellationToken);
 
         actual.ShouldBe(expected);

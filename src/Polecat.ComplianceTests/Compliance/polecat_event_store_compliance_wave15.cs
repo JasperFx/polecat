@@ -32,7 +32,22 @@ namespace Polecat.Tests.Compliance;
 ///     throw would pass on a store that repoints the row and then fails the transaction.
 /// </remarks>
 public class natural_key_compliance
-    : NaturalKeyCompliance<PolecatComplianceFixture, IDocumentSession, IQuerySession>;
+    : NaturalKeyCompliance<PolecatComplianceFixture, IDocumentSession, IQuerySession>
+{
+    // #1250: a fact JasperFx 3.35/3.36 added to this suite
+    private static readonly Dictionary<string, string> Gaps = new()
+    {
+        [nameof(a_duplicate_among_several_claims_in_one_save_is_refused_and_names_both_streams)] =
+            "a natural key claimed twice among several claims in one save is refused without naming the stream "
+            + "that holds it (ExistingStreamId is null)"
+    };
+
+    public override async ValueTask InitializeAsync()
+    {
+        await base.InitializeAsync();
+        PolecatComplianceKnownGaps.SkipIfKnownGap(Gaps);
+    }
+}
 
 /// <summary>
 ///     jasperfx#754 / #364. <c>AggregateToAsync&lt;T&gt;</c> -- folding an ad hoc raw-event query

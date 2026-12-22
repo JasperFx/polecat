@@ -4,6 +4,13 @@ using Polecat.Tests.Harness;
 
 namespace Polecat.Tests.Linq;
 
+// #1250: moved here from select_projections.cs, whose tests the shared LINQ suites replaced
+public class NameAge
+{
+    public string? Name { get; set; }
+    public int Age { get; set; }
+}
+
 public class distinct_by_operator : OneOffConfigurationsContext
 {
     private async Task StoreSeedDataAsync()

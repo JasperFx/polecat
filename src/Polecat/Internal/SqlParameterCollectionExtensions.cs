@@ -75,6 +75,10 @@ internal static class SqlParameterCollectionExtensions
         return id switch
         {
             string text => parameters.AddKey(name, text, unicode),
+
+            // #1250 (StreamIdentityGuardCompliance): a null key binds as NULL, which matches no row. Left as a null
+            // value, SqlClient sends no parameter at all and the command fails with "expects the parameter".
+            null => parameters.AddWithValue(name, DBNull.Value),
             _ => parameters.AddWithValue(name, id)
         };
     }

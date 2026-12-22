@@ -822,7 +822,18 @@ internal abstract class DocumentSessionBase : QuerySession, IDocumentSession
         assertNotDisposed();
         var provider = _providers.GetProvider<T>();
         var memberFactory = new MemberFactory(Options, provider.Mapping);
-        return new WhereClauseParser(memberFactory).Parse(predicate.Body);
+        var fragment = new WhereClauseParser(memberFactory).Parse(predicate.Body);
+
+        // #1250: a subclass shares its root's table, so DeleteWhere<TSub>() has to narrow to its own rows, as
+        // Query<TSub>() does (ImplicitFilters). It used to delete every matching row of the hierarchy.
+        var mapping = provider.Mapping;
+        if (mapping.IsHierarchy() && typeof(T) != mapping.DocumentType)
+        {
+            fragment = new Linq.SqlGeneration.CompoundWhereFragment("AND", fragment,
+                new Linq.SqlGeneration.ComparisonFilter("doc_type", "=", mapping.AliasFor(typeof(T))));
+        }
+
+        return fragment;
     }
 
     private Storage.ClosedShape.IPolecatDeletionStorage ClosedShapeDeletionStorageFor<T>() where T : notnull
