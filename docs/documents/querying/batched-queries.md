@@ -16,6 +16,25 @@ var batch = session.CreateBatchQuery();
 var userTask = batch.Load<User>(userId);
 ```
 
+### Load by a DateOnly ID <Badge type="tip" text="6.4" /> {#load-by-a-dateonly-id}
+
+A document keyed by a `DateOnly`, or by a strong-typed id wrapping one, joins the batch through `Load<T>(DateOnly)`.
+Both kinds of id are stored as the date, so the raw date loads either:
+
+<!-- snippet: sample_polecat_batch_load_by_date_only -->
+<a id='snippet-sample_polecat_batch_load_by_date_only'></a>
+```cs
+await using var query = theStore.QuerySession();
+var batch = query.CreateBatchQuery();
+
+var tally = batch.Load<DailyTally>(new DateOnly(2026, 12, 21));
+var missing = batch.Load<DailyTally>(new DateOnly(2026, 1, 1));
+
+await batch.Execute(token);
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.DocumentDbTests/Batching/batch_load_by_date_only_tests.cs#L40-L48' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_batch_load_by_date_only' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
 ### Load Many
 
 ```cs

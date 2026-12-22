@@ -80,6 +80,9 @@ internal class BatchedQuery : IBatchedQuery
     public Task<T?> Load<T>(int id) where T : class => AddLoad<T>(id);
     public Task<T?> Load<T>(long id) where T : class => AddLoad<T>(id);
 
+    // #1247: the id column of a DateOnly-keyed document is a date, raw or wrapped, so the raw date binds as one
+    public Task<T?> Load<T>(DateOnly id) where T : class => AddLoad<T>(id);
+
     public Task<IReadOnlyList<T>> LoadMany<T>(params Guid[] ids) where T : class
         => AddLoadMany<T>(ids.Cast<object>().ToArray());
 

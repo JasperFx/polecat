@@ -50,6 +50,14 @@ public interface IBatchedQuery
     Task<T?> Load<T>(int id) where T : class;
     Task<T?> Load<T>(long id) where T : class;
 
+    /// <summary>
+    ///     #1247: load a document keyed by a <see cref="DateOnly" /> in this batch, whether its id member is a raw
+    ///     <c>DateOnly</c> or a strong-typed id wrapping one. Both are stored as the date, so the raw date finds
+    ///     either.
+    /// </summary>
+    Task<T?> Load<T>(DateOnly id) where T : class
+        => throw new NotSupportedException($"{GetType().FullName} does not load documents by a DateOnly id.");
+
     Task<IReadOnlyList<T>> LoadMany<T>(params Guid[] ids) where T : class;
     Task<IReadOnlyList<T>> LoadMany<T>(params string[] ids) where T : class;
 
