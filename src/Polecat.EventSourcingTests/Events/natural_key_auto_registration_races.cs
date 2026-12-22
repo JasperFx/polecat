@@ -40,6 +40,7 @@ public class natural_key_auto_registration_races : OneOffConfigurationsContext
         return DocumentStore.For(opts =>
         {
             opts.ConnectionString = ConnectionSource.ConnectionString;
+            opts.UseNativeJsonType = ConnectionSource.SupportsNativeJson; // the SQL Server 2022 edge leg has no json type
             opts.DatabaseSchemaName = "nk_registration_races";
 
             // Enough registered projections that reading them all takes long enough to overlap the registration
@@ -269,6 +270,7 @@ public class natural_key_auto_registration_races : OneOffConfigurationsContext
         await using var store = DocumentStore.For(opts =>
         {
             opts.ConnectionString = ConnectionSource.ConnectionString;
+            opts.UseNativeJsonType = ConnectionSource.SupportsNativeJson; // the SQL Server 2022 edge leg has no json type
             opts.DatabaseSchemaName = "nk_registration_in_flight";
         });
 
