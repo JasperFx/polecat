@@ -120,8 +120,13 @@ public class PolecatProjectionOptions
     ///     appended to <c>All</c> (see <see cref="AllIncludingRegisteredAfterBuild" />), and the generation bump makes
     ///     every cached inline set stale, so a rebuild that started before this cannot be kept over it.
     /// </remarks>
+    /// <param name="afterPublishing">
+    ///     #1254: what has to happen before another fetch may use the published projection, run under the same lock
+    ///     (the natural key lookup table's schema check being forgotten). A fetch that finds a projection registered
+    ///     this way waits for it through <see cref="WaitForAnyRegistrationInFlight" />.
+    /// </param>
     internal IAggregateProjection RegisterInlineAggregateAfterTheStoreWasBuilt(Type aggregateType,
-        Func<IProjectionSource<IDocumentSession, IQuerySession>> build)
+        Func<IProjectionSource<IDocumentSession, IQuerySession>> build, Action? afterPublishing = null)
     {
         lock (_registrationLock)
         {
@@ -135,9 +140,38 @@ public class PolecatProjectionOptions
             Volatile.Write(ref _inlineProjectedProviders, inlineProjectedProviders(registered));
             Volatile.Write(ref _registrationGeneration, generation);
 
+            AfterRuntimeRegistrationForTesting?.Invoke(aggregateType);
+            afterPublishing?.Invoke();
+
             return (IAggregateProjection)projection;
         }
     }
+
+    /// <summary>
+    ///     #1254 (port of marten#6404): whether <paramref name="aggregateType" />'s projection was registered after the
+    ///     store was built. Such a registration publishes the projection before it has finished, inside the
+    ///     registration lock.
+    /// </summary>
+    internal bool WasRegisteredAfterBuild(Type aggregateType)
+        => Volatile.Read(ref _registeredAfterBuild).TryFind(aggregateType, out _);
+
+    /// <summary>
+    ///     #1254: wait for a registration that may still be between publishing its projection and finishing, by taking
+    ///     the registration lock once.
+    /// </summary>
+    internal void WaitForAnyRegistrationInFlight()
+    {
+        lock (_registrationLock)
+        {
+        }
+    }
+
+    /// <summary>
+    ///     #1254: called inside the registration lock after a runtime registration publishes its projection and before
+    ///     it finishes. Lets a test hold a registration at the one point where another fetch can already see the
+    ///     projection but its lookup table may not exist yet.
+    /// </summary>
+    internal Action<Type>? AfterRuntimeRegistrationForTesting { get; set; }
 
     internal void SetStoreOptions(StoreOptions options) => _storeOptions = options;
 

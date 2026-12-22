@@ -255,6 +255,77 @@ public class natural_key_auto_registration_races : OneOffConfigurationsContext
             (await query.Events.FetchLatest<NkSkuProduct, NkSku>(sku, Ct)).ShouldNotBeNull(sku.Value);
         }
     }
+
+    /// <summary>
+    ///     #1254 (port of marten#6404): the interleaving the races above could only hit by chance. The registering
+    ///     fetch is held at the point where its projection is published but the event store schema check is not
+    ///     forgotten yet, and a second first fetch runs right then. It finds the projection, so it doesn't register
+    ///     one, and it must not query the natural key lookup table before that table exists: it has to wait for the
+    ///     registration to finish. Without the wait it fails with "Invalid object name" on pc_natural_key_*.
+    /// </summary>
+    [Fact]
+    public async Task a_fetch_that_finds_a_registration_in_flight_waits_for_its_table()
+    {
+        await using var store = DocumentStore.For(opts =>
+        {
+            opts.ConnectionString = ConnectionSource.ConnectionString;
+            opts.DatabaseSchemaName = "nk_registration_in_flight";
+        });
+
+        // A cold schema, so the lookup table is created by this test's fetches and no earlier run's
+        await store.Advanced.Clean.CompletelyRemoveAllAsync(Ct);
+
+        // The event store schema check is now cached as done, before the lookup table is part of it
+        await using (var session = store.LightweightSession())
+        {
+            session.Events.StartStream(Guid.NewGuid(), new NkRaceTicked());
+            await session.SaveChangesAsync(Ct);
+        }
+
+        // Opened before the registration, as a session already in use when it happens would be
+        await using var secondSession = store.LightweightSession();
+
+        Task<NkSkuProduct?>? second = null;
+        var secondFinishedWhileHeld = false;
+
+        store.Options.Projections.AfterRuntimeRegistrationForTesting = type =>
+        {
+            if (type != typeof(NkSkuProduct) || second != null) return;
+
+            second = Task.Run(async () =>
+                (await secondSession.Events.FetchForWriting<NkSkuProduct, NkSku>(new NkSku("second"), Ct))
+                    .Aggregate, Ct);
+
+            // Without the fix the second fetch runs straight through to its query and fails while this one is held.
+            // With it, the second fetch waits on this registration, so it can't finish here; give it ample time.
+            try
+            {
+                secondFinishedWhileHeld = second.Wait(TimeSpan.FromSeconds(2), Ct);
+            }
+            catch (AggregateException)
+            {
+                // Finished, by failing: awaited below so the failure is the one the test reports
+                secondFinishedWhileHeld = true;
+            }
+        };
+
+        try
+        {
+            await using (var first = store.LightweightSession())
+            {
+                (await first.Events.FetchForWriting<NkSkuProduct, NkSku>(new NkSku("first"), Ct)).Aggregate
+                    .ShouldBeNull();
+            }
+
+            second.ShouldNotBeNull();
+            (await second).ShouldBeNull();
+            secondFinishedWhileHeld.ShouldBeFalse("the second fetch should have waited for the registration in flight");
+        }
+        finally
+        {
+            store.Options.Projections.AfterRuntimeRegistrationForTesting = null;
+        }
+    }
 }
 
 public record NkRaceTicked;

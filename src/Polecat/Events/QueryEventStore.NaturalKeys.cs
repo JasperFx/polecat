@@ -64,6 +64,15 @@ internal partial class QueryEventStore
         {
             if (!tryAutoRegisterNaturalKeyProjection<T, TId>(out projection)) return null;
         }
+        else if (projections.WasRegisteredAfterBuild(typeof(T)))
+        {
+            // #1254 (port of marten#6404): another fetch registered it and may still be inside the registration lock,
+            // between publishing the projection and forgetting the event store schema check. Until then the check
+            // still says the schema exists, so this fetch would query the natural key lookup table before anything
+            // created it ("Invalid object name"). Taking the lock waits for that registration to finish, and this
+            // fetch's own EnsureEventStoreSchemaAsync then creates the table.
+            projections.WaitForAnyRegistrationInFlight();
+        }
 
         var key = FindNaturalKey(projection, typeof(TId));
         return key == null ? null : new NaturalKeyFetchPlan<T>(_events, key);
@@ -115,10 +124,12 @@ internal partial class QueryEventStore
             }
 
             return single;
-        });
+        },
+        // #1254: forgotten inside the registration lock, so a fetch that found the published projection waits for it
+        _session.ForgetEventStoreSchema);
 
-        // Also when another fetch registered it first: that fetch may not have reached its own forget yet, and this
-        // session's next save must not skip the check that creates the lookup table
+        // Also when another fetch registered it first, which RegisterInlineAggregateAfterTheStoreWasBuilt returns once
+        // that registration has finished: this session's next save must not skip the check that creates the table
         _session.ForgetEventStoreSchema();
         return true;
     }
