@@ -61,7 +61,13 @@ public class operation_result_set_census_tests : OneOffConfigurationsContext
     [Fact]
     public void every_operation_type_declares_whether_it_returns_a_result_set()
     {
-        var returnsResultSet = new[] { typeof(PolecatQuickAppendEventsOperation) };
+        var returnsResultSet = new[]
+        {
+            typeof(PolecatQuickAppendEventsOperation),
+
+            // #1252: the SELECT of the stored version, read in PostprocessAsync
+            typeof(Polecat.Internal.Operations.ExpectedVersionAssertion)
+        };
 
         var undeclared = typeof(DocumentStore).Assembly
             .GetTypes()
@@ -180,6 +186,11 @@ public class operation_result_set_census_tests : OneOffConfigurationsContext
         await queued("UpdateRevision valid", s => s.UpdateRevision(revisioned, revisioned.Version + 1));
         await queued("UpdateRevision stale", s => s.UpdateRevision(revisioned, revisioned.Version));
         await queued("Insert IRevisioned", s => s.Insert(new Revisioned { Id = Guid.NewGuid() }));
+
+        // #1252: the commit-time version checks, a SELECT that returns its row or none
+        await queued("AssertExpectedVersion", s => s.AssertExpectedVersion<Versioned>(versioned.Id, versioned.Version));
+        await queued("AssertExpectedVersion stale", s => s.AssertExpectedVersion<Versioned>(versioned.Id, Guid.NewGuid()));
+        await queued("AssertExpectedRevision", s => s.AssertExpectedRevision<Revisioned>(revisioned.Id, revisioned.Version));
 
         // The full-text @pc_output variant, where the trigger forces OUTPUT ... INTO plus a SELECT.
         await queued("full-text Store new", s => s.Store(new Searchable { Id = Guid.NewGuid(), Body = "x y" }));
