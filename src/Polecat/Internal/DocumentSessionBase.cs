@@ -1094,8 +1094,12 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
             var queuedOps = _workTracker.Operations.Any(Patching.PatchOperation.IsEmptyPatch)
                 ? _workTracker.Operations.Where(op => !Patching.PatchOperation.IsEmptyPatch(op)).ToList()
                 : (IReadOnlyList<Weasel.Storage.IStorageOperation>)_workTracker.Operations;
-            var remainingOps = Operations.DocumentWriteLockOrder.Arrange(queuedOps,
-                type => _providers.GetProvider(type).Mapping);
+            //
+            // #1255: and before that in foreign key order, so a referenced document is written before what references
+            // it and deleted after it. See DocumentWriteForeignKeyOrder for what it will not move.
+            Func<Type, Storage.DocumentMapping> mappingFor = type => _providers.GetProvider(type).Mapping;
+            var remainingOps = Operations.DocumentWriteLockOrder.Arrange(
+                Operations.DocumentWriteForeignKeyOrder.Arrange(queuedOps, mappingFor), mappingFor);
             if (remainingOps.Count > 0)
             {
                 await using var batch = new SqlBatch();
