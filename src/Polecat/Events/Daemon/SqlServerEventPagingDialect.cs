@@ -19,10 +19,17 @@ namespace Polecat.Events.Daemon;
 ///     </para>
 ///     <para>
 ///         <b>The type filter matches on <c>dotnet_type</c>, not on the <c>type</c> alias</b>, because
-///         <c>dotnet_type</c> is the sole input to CLR type resolution on every Polecat read path. A row
+///         <c>dotnet_type</c> was the sole input to CLR type resolution on every Polecat read path. A row
 ///         admitted by alias but resolved by .NET name could disagree with the filter that admitted it.
 ///         Upcast sources are the exception: they get a second disjunct, <c>OR type IN (...)</c>, because an
 ///         upcast source may have no CLR type left to carry a <c>dotnet_type</c> (#561, jasperfx#752).
+///     </para>
+///     <para>
+///         ⚠️ Since #1259 a row reads back as the registered type stored under its <c>type</c> name first
+///         (<c>EventGraph.ResolveStoredEventType</c>), so a row whose event type moved to another namespace
+///         resolves to the new type on every other read path, but this filter, keyed on the new type's
+///         <c>dotnet_type</c>, still leaves it out of a filtered shard. Widening it means admitting the
+///         registered types' <c>type</c> names too, on the list rather than in one rendering.
 ///     </para>
 ///     <para>
 ///         The <c>dotnet_type IS NULL</c> disjunct sends a row with no stored .NET type to hydration rather
