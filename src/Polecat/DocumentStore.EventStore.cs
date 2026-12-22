@@ -1153,15 +1153,11 @@ public partial class DocumentStore : IEventStore<IDocumentSession, IQuerySession
                 // docs kept, or vice versa). pc_event_progression therefore stays consistent on cancel.
                 await using var tx = (await SqlTransactionRequests.BeginAsync(conn, ct).ConfigureAwait(false));
 
-                foreach (var identity in identities)
-                {
-                    await using var delProg = conn.CreateCommand();
-                    delProg.Transaction = tx;
-                    delProg.CommandText = $"DELETE FROM {progressionTable} WHERE name = @id;";
-                    delProg.Parameters.AddKey("@id", identity, unicode);
-                    await delProg.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-                }
-
+                // #1271: the documents first, then the progression rows, the order a projection batch takes its locks
+                // in (its MERGEs into the document table, then its progression MERGE). In the other order, under load,
+                // this transaction held a progression row while its DELETE waited on a key-range lock another tenant's
+                // batch held on the document table, and that batch's progression MERGE waited on this transaction: a
+                // deadlock SQL Server ended by killing one of them.
                 foreach (var tableName in tableNames)
                 {
                     await using var delDocs = conn.CreateCommand();
@@ -1178,6 +1174,15 @@ public partial class DocumentStore : IEventStore<IDocumentSession, IQuerySession
                         : $"{exists} DELETE FROM {tableName};";
                     if (isConjoined) delDocs.Parameters.AddKey("@tenant", tenant, unicode);
                     await delDocs.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                }
+
+                foreach (var identity in identities)
+                {
+                    await using var delProg = conn.CreateCommand();
+                    delProg.Transaction = tx;
+                    delProg.CommandText = $"DELETE FROM {progressionTable} WHERE name = @id;";
+                    delProg.Parameters.AddKey("@id", identity, unicode);
+                    await delProg.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
                 }
 
                 await SqlTransactionRequests.CommitAsync(tx, ct).ConfigureAwait(false);
