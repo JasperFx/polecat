@@ -108,22 +108,4 @@ public class daemon_error_handling_compliance
 // jasperfx#1488 part 3: database-per-tenant tenancy. Its three databases are scoped per worker (ConnectionSource.Scoped)
 // and kept between runs, like the explorer arms' (wave 18).
 public class multi_database_tenancy_compliance
-    : MultiDatabaseTenancyCompliance<PolecatComplianceFixture, IDocumentSession, IQuerySession>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        PolecatComplianceKnownGaps.SkipIfKnownGap(Gaps);
-    }
-
-    private const string Positions =
-        "the EventStorePosition a save reports names the store's default database (\"Polecat\") rather than the "
-        + "tenant's own, so a read-your-writes wait cannot find the database";
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(an_appended_position_names_the_tenants_database)] = Positions,
-        [nameof(each_database_is_waited_on_by_its_own_progression)] = Positions,
-        [nameof(a_position_read_back_from_its_text_finds_its_database)] = Positions
-    };
-}
+    : MultiDatabaseTenancyCompliance<PolecatComplianceFixture, IDocumentSession, IQuerySession>;

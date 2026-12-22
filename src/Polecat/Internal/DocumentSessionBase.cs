@@ -1741,7 +1741,40 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
             return;
         }
 
-        LastAppendedPosition = new EventStorePosition(Options.StorageDatabase?.Identifier, tenantId, highest);
+        LastAppendedPosition = new EventStorePosition(positionDatabaseIdentifier(), tenantId, highest);
+    }
+
+    /// <summary>
+    ///     #1261: the database a position names is the one this session wrote to. Under database-per-tenant tenancy that
+    ///     is the session tenant's database, not the store's default (<c>Options.StorageDatabase</c>, "Polecat"), which
+    ///     a read-your-writes wait then could not find among the tenant databases.
+    /// </summary>
+    private string? positionDatabaseIdentifier()
+    {
+        var tenancy = Options.Tenancy;
+        if (tenancy is not { Cardinality: not JasperFx.Descriptors.DatabaseCardinality.Single })
+        {
+            return Options.StorageDatabase?.Identifier;
+        }
+
+        // By the connection, as assertTenantIsInThisDatabase does: a session bound with SessionOptions.ForDatabase is
+        // not on its tenant's database. The tenant's own database is the likely one, so it is tried first.
+        var connection = _lifetime.ConnectionFactory;
+        bool isThisSessions(Storage.PolecatDatabase database) =>
+            connection.ConnectsToSameDatabaseAs(new ConnectionFactory(database.ConnectionString, Options));
+
+        try
+        {
+            var tenants = tenancy.GetDatabase(TenantId);
+            if (isThisSessions(tenants)) return tenants.Identifier;
+        }
+        catch (Exception)
+        {
+            // An unknown tenant, or the default tenant when it is disabled; the search below still finds the database
+        }
+
+        return tenancy.AllDatabases().FirstOrDefault(isThisSessions)?.Identifier
+               ?? Options.StorageDatabase?.Identifier;
     }
 
     /// <summary>

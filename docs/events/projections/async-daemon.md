@@ -294,7 +294,9 @@ The result is a value, not an exception. `TimedOut` means the projection is stil
 instead of types, and an `ArgumentException` tells you when what you passed isn't an asynchronous projection.
 
 The position is the database, the tenant and the sequence, and with per-tenant partitioned events the wait reads
-that tenant's own row. It serializes as JSON, and `ToString()` / `EventStorePosition.Parse()` give you a compact
+that tenant's own row. With a database per tenant, the database is the one the session wrote to
+<Badge type="tip" text="6.5" />; before 6.5 a position named the store's default database there, so the wait could
+not find it ([#1261](https://github.com/JasperFx/polecat/issues/1261)). It serializes as JSON, and `ToString()` / `EventStorePosition.Parse()` give you a compact
 text form to pass along in a header.
 
 ## Event Progression
