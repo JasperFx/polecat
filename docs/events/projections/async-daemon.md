@@ -431,13 +431,17 @@ both switches.
 #### Skip retention
 
 The rows of `pc_high_water_skips` and `pc_high_water_late_events` are diagnostics, and since Polecat 6.2 they are kept
-for **7 days** by default ([#1226](https://github.com/JasperFx/polecat/issues/1226), marten#6312). About once an hour,
-the node running the lead shard deletes:
+for **7 days** by default ([#1226](https://github.com/JasperFx/polecat/issues/1226), marten#6312). As soon as a node
+takes the lead shard, and then about once an hour, that node deletes:
 
 * the skips closed longer ago than the retention. With late event detection off nothing ever closes a skip, so skips
   recorded longer ago than the retention go too. With it on, an open skip is never deleted;
 * the late events detected longer ago than the retention, once every async single-stream projection has taken them
   in, and while no open skip still covers them.
+
+<Badge type="tip" text="6.5" /> Before 6.5 the high water poll at daemon start-up, which runs before any shard is
+running, used up the first purge, so the first one waited a full hour and a node restarted more often than that never
+purged ([#1264](https://github.com/JasperFx/polecat/issues/1264), marten#6409).
 
 A retention shorter than `LateEventDetectionWindow` is treated as the window. Set it to null to keep every row:
 

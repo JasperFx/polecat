@@ -281,9 +281,13 @@ internal sealed class LateEventRecovery
         var due = Interlocked.Read(ref _nextPurgeTicks);
         if (due != 0 && now < due) return;
 
-        // A node that is not the owner checks again an interval later rather than on every poll
-        if (Interlocked.CompareExchange(ref _nextPurgeTicks, now + PurgeInterval.Ticks, due) != due) return;
+        // #1264 (marten#6409): claim the slot only as the owner. High water detection starts before any shard is
+        // Running, so IsOwner() is false on the daemon's first poll, and claiming the slot then would push the first
+        // owner purge back a whole PurgeInterval (forever, on a node restarted more often than that). A later poll
+        // that finds this node running the lead shard still sees the slot unclaimed. CompareExchange keeps two
+        // concurrent owner polls from both purging.
         if (!IsOwner()) return;
+        if (Interlocked.CompareExchange(ref _nextPurgeTicks, now + PurgeInterval.Ticks, due) != due) return;
 
         try
         {
