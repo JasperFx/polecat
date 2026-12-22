@@ -32,6 +32,14 @@ public partial class PolecatDocumentComplianceFixture
     /// </summary>
     public override bool SupportsPatchingByElementPredicate => false;
 
+    /// <summary>
+    ///     #1267 (JasperFx 3.37.0, jasperfx#1498): a patch Remove from an array member the stored document does not have
+    ///     leaves the document unchanged, the member still absent. <c>PatchRemoveByPredicateHonoursRemoveAction</c>
+    ///     stays false with <see cref="SupportsPatchingByElementPredicate" />: the predicate form is not translated yet
+    ///     (#1270).
+    /// </summary>
+    public override bool PatchRemoveLeavesAnAbsentMemberAbsent => true;
+
     public override IPatchExpression<T> Patch<T>(IDocumentSessionOperations session, object id)
     {
         var operations = PolecatSession(session);
