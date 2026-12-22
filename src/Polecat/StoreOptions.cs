@@ -614,12 +614,13 @@ public class StoreOptions
             serializer.WritesToNativeJson = UseNativeJsonType;
         }
 
-        // Port of marten#6351: whatever replaced the resolver since the serializer was built (NonPublicMembersStorage,
-        // or Configure() called through the Weasel base type), IBinaryDocument.BinaryData stays out of the JSON. A
-        // custom ISerializer is its own business, and the docs say so.
+        // Port of marten#6351: Weasel's SystemTextJsonSerializer keeps IBinaryDocument.BinaryData out of the JSON in its
+        // constructors and Configure() (weasel#956). This catches what those cannot see, a resolver assigned straight
+        // onto serializer.Options. ExcludeFrom is idempotent. A custom ISerializer is its own business, and the docs
+        // say so.
         if (Serializer is Weasel.Core.SystemTextJsonSerializer stj)
         {
-            Polecat.Serialization.BinaryDocumentTypeInfoResolver.ExcludeFrom(stj.Options);
+            Weasel.Core.BinaryDocumentTypeInfoResolver.ExcludeFrom(stj.Options);
         }
     }
 
