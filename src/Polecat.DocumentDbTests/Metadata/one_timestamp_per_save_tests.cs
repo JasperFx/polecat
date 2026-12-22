@@ -44,6 +44,8 @@ public class one_timestamp_per_save_tests : OneOffConfigurationsContext
             await seed.SaveChangesAsync(Ct);
         }
 
+        var seeded = await stampsAsync(existing.Id);
+
         var first = new StampedDoc { Id = Guid.NewGuid(), Name = "first" };
         var second = new StampedDoc { Id = Guid.NewGuid(), Name = "second" };
 
@@ -65,7 +67,10 @@ public class one_timestamp_per_save_tests : OneOffConfigurationsContext
         firstStamps.Created.ShouldBe(firstStamps.Modified);
         secondStamps.ShouldBe(firstStamps);
         patchedStamps.Modified.ShouldBe(firstStamps.Modified);
-        patchedStamps.Created.ShouldBeLessThan(firstStamps.Created);
+
+        // A patch moves last_modified only. Not "earlier than the save": two saves can land in one tick of the server
+        // clock (about 4ms under Linux), so the seed's timestamp can equal this save's.
+        patchedStamps.Created.ShouldBe(seeded.Created);
     }
 
     [Fact]
