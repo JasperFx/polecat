@@ -174,6 +174,32 @@ internal sealed class PolecatStorageRules<TDoc, TId> : IClosedShapeStorageRules<
             tenantId, _descriptor, typeof(TDoc), bindTenant: IsConjoined);
     }
 
+    /// <summary>
+    ///     #1273 (port of marten#6285, weasel#962): the statement behind <c>DeleteExpectedVersion</c> /
+    ///     <c>DeleteExpectedRevision</c>. A Guid version is checked against <c>guid_version</c> and a numeric
+    ///     revision against <c>version</c>. A type that soft-deletes is soft deleted, the way its ordinary
+    ///     <c>Delete()</c> is, stamped with the save's one timestamp (#1263), and only a row that is not deleted
+    ///     yet matches; on a conjoined table only the tenant's row matches. Weasel binds it and records
+    ///     JasperFx's <c>ConcurrencyException</c> when nothing matched.
+    /// </summary>
+    public VersionCheckedDeleteStatement BuildVersionCheckedDeleteStatement(IDocumentStorage<TDoc, TId> storage,
+        ExpectedVersionKind kind)
+    {
+        var table = new VersionCheckedDeleteTable(_mapping.QualifiedTableName)
+        {
+            GuidVersionColumn = "guid_version",
+            RevisionColumn = "version",
+            TenantIdColumn = IsConjoined ? "tenant_id" : null,
+            DeletedColumn = IsSoftDeleted ? "is_deleted" : null,
+            DeletedAtColumn = IsSoftDeleted ? "deleted_at" : null,
+            DeletedAtValueSql = IsSoftDeleted ? Polecat.Internal.Sessions.SaveTimestamp.Sql : null
+        };
+
+        return new VersionCheckedDeleteStatement(
+            PolecatVersionCheckedDeleteDialect.For(_mapping), table,
+            IsSoftDeleted ? VersionCheckedDeleteStyle.Soft : VersionCheckedDeleteStyle.Hard, kind);
+    }
+
     public ISqlFragment FilterDocuments(ISqlFragment query, IStorageSession session)
     {
         var filters = new List<ISqlFragment> { query };

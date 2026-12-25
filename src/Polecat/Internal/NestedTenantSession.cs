@@ -338,6 +338,43 @@ internal class NestedTenantSession : ITenantOperations
     public void AssertExpectedRevision<T>(long id, long revision) where T : notnull
         => _parent.QueueExpectedVersionAssertion<T>(id, isDocument: false, null, revision, _tenantId);
 
+    // #1273: deleted under this scope's tenant
+    public void DeleteExpectedVersion<T>(T entity, Guid version) where T : notnull
+        => _parent.QueueExpectedVersionDeletion<T>(entity, isDocument: true, version, null, StorageScope, _tenantId);
+
+    public void DeleteExpectedVersion<T>(object id, Guid version) where T : notnull
+        => _parent.QueueExpectedVersionDeletion<T>(id, isDocument: false, version, null, StorageScope, _tenantId);
+
+    public void DeleteExpectedVersion<T>(Guid id, Guid version) where T : notnull
+        => _parent.QueueExpectedVersionDeletion<T>(id, isDocument: false, version, null, StorageScope, _tenantId);
+
+    public void DeleteExpectedVersion<T>(string id, Guid version) where T : notnull
+        => _parent.QueueExpectedVersionDeletion<T>(id, isDocument: false, version, null, StorageScope, _tenantId);
+
+    public void DeleteExpectedVersion<T>(int id, Guid version) where T : notnull
+        => _parent.QueueExpectedVersionDeletion<T>(id, isDocument: false, version, null, StorageScope, _tenantId);
+
+    public void DeleteExpectedVersion<T>(long id, Guid version) where T : notnull
+        => _parent.QueueExpectedVersionDeletion<T>(id, isDocument: false, version, null, StorageScope, _tenantId);
+
+    public void DeleteExpectedRevision<T>(T entity, long revision) where T : notnull
+        => _parent.QueueExpectedVersionDeletion<T>(entity, isDocument: true, null, revision, StorageScope, _tenantId);
+
+    public void DeleteExpectedRevision<T>(object id, long revision) where T : notnull
+        => _parent.QueueExpectedVersionDeletion<T>(id, isDocument: false, null, revision, StorageScope, _tenantId);
+
+    public void DeleteExpectedRevision<T>(Guid id, long revision) where T : notnull
+        => _parent.QueueExpectedVersionDeletion<T>(id, isDocument: false, null, revision, StorageScope, _tenantId);
+
+    public void DeleteExpectedRevision<T>(string id, long revision) where T : notnull
+        => _parent.QueueExpectedVersionDeletion<T>(id, isDocument: false, null, revision, StorageScope, _tenantId);
+
+    public void DeleteExpectedRevision<T>(int id, long revision) where T : notnull
+        => _parent.QueueExpectedVersionDeletion<T>(id, isDocument: false, null, revision, StorageScope, _tenantId);
+
+    public void DeleteExpectedRevision<T>(long id, long revision) where T : notnull
+        => _parent.QueueExpectedVersionDeletion<T>(id, isDocument: false, null, revision, StorageScope, _tenantId);
+
     public void QueueSqlCommand(string sql, params object[] parameterValues)
         => _parent.QueueSqlCommand(sql, parameterValues);
 

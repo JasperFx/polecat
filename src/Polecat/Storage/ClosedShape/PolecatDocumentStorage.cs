@@ -66,6 +66,14 @@ internal interface IPolecatObjectWriteStorage
     ///     but not the tracked version.
     /// </summary>
     void ClearTrackedVersions(IStorageSession session, object id);
+
+    /// <summary>
+    ///     #1273: the object-id twin of Weasel's <c>DeleteForIdExpectedVersion</c> (when
+    ///     <paramref name="version" /> is set) or <c>DeleteForIdExpectedRevision</c> (when
+    ///     <paramref name="revision" /> is), for the session's DeleteExpectedVersion / DeleteExpectedRevision.
+    /// </summary>
+    IVersionCheckedDeletion VersionCheckedDeletionForObjectId(object id, Guid? version, long? revision,
+        string tenantId);
 }
 
 /// <summary>
@@ -287,6 +295,12 @@ internal interface IPolecatClosedShapeStorage<TDoc, TId>
         session.Versions.ClearVersion<TDoc, TId>(typed);
         session.Versions.ClearRevision<TDoc, TId>(typed);
     }
+
+    IVersionCheckedDeletion IPolecatObjectWriteStorage.VersionCheckedDeletionForObjectId(object id, Guid? version,
+        long? revision, string tenantId)
+        => version.HasValue
+            ? DeleteForIdExpectedVersion(PolecatRules.NormalizeId(id), version.Value, tenantId)
+            : DeleteForIdExpectedRevision(PolecatRules.NormalizeId(id), revision!.Value, tenantId);
 
     // ---- IPolecatBatchLoadStorage (#273 doc-side convergence) ----
 
