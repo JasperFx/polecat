@@ -3,6 +3,7 @@ using JasperFx.Events;
 using Polecat.Internal;
 using Polecat.Linq.SqlGeneration;
 using Polecat.Serialization;
+using Polecat.Storage;
 using System.Linq.Expressions;
 using System.Text.Json;
 using Weasel.SqlServer;
@@ -27,6 +28,7 @@ internal class PatchExpression<T> : IPatchExpression<T>
     private readonly StoreOptions _options;
     private readonly JsonNamingPolicy? _namingPolicy;
     private readonly bool _nativeJson;
+    private readonly DocumentMapping _mapping;
 
     public PatchExpression(object id, string tenantId, DocumentSessionBase session)
     {
@@ -36,6 +38,7 @@ internal class PatchExpression<T> : IPatchExpression<T>
 
         var provider = session.Providers.GetProvider<T>();
         var mapping = provider.Mapping;
+        _mapping = mapping;
         var operation = new PatchOperation(mapping, _actions, builder =>
         {
             builder.Append("id = ");
@@ -57,6 +60,7 @@ internal class PatchExpression<T> : IPatchExpression<T>
 
         var provider = session.Providers.GetProvider<T>();
         var mapping = provider.Mapping;
+        _mapping = mapping;
 
         var memberFactory = new Linq.Members.MemberFactory(session.Options, mapping);
         var whereParser = new Linq.Parsing.WhereClauseParser(memberFactory);
@@ -186,13 +190,16 @@ internal class PatchExpression<T> : IPatchExpression<T>
     public IPatchExpression<T> Append<TElement>(Expression<Func<T, IEnumerable<TElement>>> expression,
         TElement element)
     {
-        var path = ToPath(expression);
-        var json = ToJson(element);
-        _actions.Add(IsObjectOrArray(json)
-            ? PatchOperation.AppendComplex(path, json)
-            : PatchOperation.AppendScalar(path, Scalar(element, json).Value));
-
+        _actions.Add(AppendAction(ToPath(expression), element));
         return this;
+    }
+
+    private Action<ICommandBuilder> AppendAction<TElement>(string path, TElement element)
+    {
+        var json = ToJson(element);
+        return IsObjectOrArray(json)
+            ? PatchOperation.AppendComplex(path, json)
+            : PatchOperation.AppendScalar(path, Scalar(element, json).Value);
     }
 
     public IPatchExpression<T> Append<TElement>(Expression<Func<T, IDictionary<string, TElement>>> expression,
@@ -294,24 +301,61 @@ internal class PatchExpression<T> : IPatchExpression<T>
 
     public IPatchExpression<T> AppendIfNotExists<TElement>(Expression<Func<T, IEnumerable<TElement>>> expression,
         TElement element, Expression<Func<TElement, bool>> predicate)
-        => throw new NotSupportedException(
-            "Predicate-based AppendIfNotExists is not yet supported by Polecat's SQL Server JSON_MODIFY patch " +
-            "translation (the predicate would need to be translated into a JSON array search). Use the " +
-            "AppendIfNotExists(expression, element) overload instead.");
+    {
+        // #1270: appended unless an element already matches the predicate
+        var path = ToPath(expression);
+        _actions.Add(PatchOperation.UnlessAnElementMatches(path, ElementPredicate(predicate), AppendAction(path, element)));
+        return this;
+    }
 
     public IPatchExpression<T> InsertIfNotExists<TElement>(Expression<Func<T, IEnumerable<TElement>>> expression,
         TElement element, Expression<Func<TElement, bool>> predicate, int? index = null)
-        => throw new NotSupportedException(
-            "Predicate-based InsertIfNotExists is not yet supported by Polecat's SQL Server JSON_MODIFY patch " +
-            "translation (the predicate would need to be translated into a JSON array search). Use the " +
-            "InsertIfNotExists(expression, element, index) overload instead.");
+    {
+        // #1270: inserted unless an element already matches the predicate, and with no index it goes on the end
+        var path = ToPath(expression);
+        var insert = index.HasValue
+            ? PatchOperation.InsertAtIndex(path, index.Value, ToJson(element))
+            : AppendAction(path, element);
+
+        _actions.Add(PatchOperation.UnlessAnElementMatches(path, ElementPredicate(predicate), insert));
+        return this;
+    }
 
     public IPatchExpression<T> Remove<TElement>(Expression<Func<T, IEnumerable<TElement>>> expression,
         Expression<Func<TElement, bool>> predicate, RemoveAction action = RemoveAction.RemoveFirst)
-        => throw new NotSupportedException(
-            "Predicate-based Remove is not yet supported by Polecat's SQL Server JSON_MODIFY patch translation " +
-            "(the predicate would need to be translated into a JSON array search). Use the " +
-            "Remove(expression, element, action) overload instead.");
+    {
+        // #1270 (marten#6406): the action is honoured as the value form honours it, with the same default
+        var path = ToPath(expression);
+        var fragment = ElementPredicate(predicate);
+        _actions.Add(action == RemoveAction.RemoveAll
+            ? PatchOperation.RemoveAllMatching(path, fragment)
+            : PatchOperation.RemoveFirstMatching(path, fragment));
+
+        return this;
+    }
+
+    /// <summary>
+    ///     #1270: an element predicate as SQL over one row of <c>OPENJSON</c> on the array, through the members LINQ
+    ///     reads a <c>SelectMany()</c>'s elements with, so it takes everything a LINQ <c>Where()</c> after a
+    ///     <c>SelectMany()</c> does, and refuses the same things. A scalar element is the <c>Value</c> of a
+    ///     <see cref="Linq.Members.FlattenedValue{T}" /> stand-in, as it is there.
+    /// </summary>
+    private ISqlFragment ElementPredicate<TElement>(Expression<Func<TElement, bool>> predicate)
+    {
+        var elements = new Linq.Members.MemberFactory(_options, _mapping).ForElements()!;
+        var element = Linq.Parsing.FlattenData.For(Expression.Parameter(typeof(T), "x"), typeof(TElement));
+        var body = element.IsScalar
+            ? new ParameterReplacement(predicate.Parameters[0], element.ElementValue).Visit(predicate.Body)
+            : predicate.Body;
+
+        return new Linq.Parsing.WhereClauseParser(elements).Parse(body);
+    }
+
+    private sealed class ParameterReplacement(ParameterExpression parameter, Expression replacement) : ExpressionVisitor
+    {
+        protected override Expression VisitParameter(ParameterExpression node)
+            => node == parameter ? replacement : node;
+    }
 
     public IPatchExpression<T> Delete(string name)
     {

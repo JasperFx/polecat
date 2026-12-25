@@ -662,6 +662,68 @@ internal class PatchOperation : Polecat.Internal.IStorageOperation, Weasel.Stora
         });
     }
 
+    /// <summary>
+    ///     #1270 (marten#6406): the rows of the array at <paramref name="path" />, one per element, under the alias an
+    ///     element predicate is written against. See <see cref="PatchExpression{T}" />'s <c>ElementPredicate</c>.
+    /// </summary>
+    private static string ElementRows(string path)
+        => $"OPENJSON(JSON_QUERY(data, {path})) {Polecat.Linq.Members.MemberFactory.ElementAlias}";
+
+    /// <summary>
+    ///     #1270: <paramref name="write" /> unless an element of the array at <paramref name="jsonPath" /> already
+    ///     matches <paramref name="predicate" />. The predicate form of <c>AppendIfNotExists</c> and
+    ///     <c>InsertIfNotExists</c>.
+    /// </summary>
+    internal static Action<ICommandBuilder> UnlessAnElementMatches(string jsonPath,
+        Polecat.Linq.SqlGeneration.ISqlFragment predicate, Action<ICommandBuilder> write)
+    {
+        var path = PathLiteral(jsonPath);
+        return builder =>
+        {
+            builder.Append($"CASE WHEN NOT EXISTS (SELECT 1 FROM {ElementRows(path)} WHERE ");
+            predicate.Apply(builder);
+            builder.Append(") THEN ");
+            write(builder);
+            builder.Append(" ELSE data END");
+        };
+    }
+
+    /// <summary>
+    ///     #1270 (marten#6406): the predicate form of <c>Remove</c> under <see cref="RemoveAction.RemoveFirst" />, which
+    ///     takes out only the first element the predicate matches, as the value form does.
+    /// </summary>
+    internal static Action<ICommandBuilder> RemoveFirstMatching(string jsonPath,
+        Polecat.Linq.SqlGeneration.ISqlFragment predicate)
+    {
+        var path = PathLiteral(jsonPath);
+        var alias = Polecat.Linq.Members.MemberFactory.ElementAlias;
+        return builder => WriteRebuiltArray(builder, path, keep =>
+        {
+            keep.Append("CAST(j.[key] AS int) != ISNULL((");
+            keep.Append($"SELECT MIN(CAST({alias}.[key] AS int)) FROM {ElementRows(path)} WHERE ");
+            predicate.Apply(keep);
+            keep.Append("), -1)");
+        });
+    }
+
+    /// <summary>
+    ///     #1270: the predicate form of <c>Remove</c> under <see cref="RemoveAction.RemoveAll" />, which takes out every
+    ///     element the predicate matches. An element the predicate reads as unknown, a comparison with a member it
+    ///     doesn't have, is not a match and stays.
+    /// </summary>
+    internal static Action<ICommandBuilder> RemoveAllMatching(string jsonPath,
+        Polecat.Linq.SqlGeneration.ISqlFragment predicate)
+    {
+        var path = PathLiteral(jsonPath);
+        var alias = Polecat.Linq.Members.MemberFactory.ElementAlias;
+        return builder => WriteRebuiltArray(builder, path, keep =>
+        {
+            keep.Append($"CAST(j.[key] AS int) NOT IN (SELECT CAST({alias}.[key] AS int) FROM {ElementRows(path)} WHERE ");
+            predicate.Apply(keep);
+            keep.Append(")");
+        });
+    }
+
     internal static Action<ICommandBuilder> RemoveDictKey(string dictPath, string key)
         => DeleteProperty($"{dictPath}.{key}");
 
