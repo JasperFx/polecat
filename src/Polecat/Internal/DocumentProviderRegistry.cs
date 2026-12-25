@@ -94,6 +94,21 @@ internal class DocumentProviderRegistry
 
     private readonly ConcurrentDictionary<Type, Type> _subClassToParent = new();
 
+    /// <summary>
+    ///     The document type whose table stores <paramref name="documentType" />: its hierarchy's root for a
+    ///     registered sub-class, otherwise the type itself.
+    /// </summary>
+    internal Type HierarchyRootFor(Type documentType)
+    {
+        var type = documentType;
+        while (_subClassToParent.TryGetValue(type, out var parent) && parent != type)
+        {
+            type = parent;
+        }
+
+        return type;
+    }
+
     private void ApplySchemaConfiguration(DocumentMapping mapping)
     {
         foreach (var expr in _options.Schema.Expressions)
@@ -184,7 +199,11 @@ internal class DocumentProviderRegistry
             {
                 foreach (var fk in foreignKeys)
                 {
-                    mapping.ForeignKeys.Add(fk);
+                    // marten#6448: a sub-class's documents live in its hierarchy's table, so a key declared to
+                    // a sub-class references that table. Left alone it referenced a pc_doc_{subclass} table of
+                    // its own, which nothing is ever stored in (and which nothing created, so the key failed).
+                    var root = HierarchyRootFor(fk.ReferenceDocumentType);
+                    mapping.ForeignKeys.Add(root == fk.ReferenceDocumentType ? fk : fk.ReferencingType(root));
                 }
             }
 

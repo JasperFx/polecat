@@ -75,6 +75,12 @@ Documents of one type keep the order you queued them in, which is what a foreign
 a patch or `DeleteWhere()` is never moved past, nor is anything moved past it. A save that both writes and deletes one
 document, or whose types' foreign keys form a cycle, is sent as queued. Before 6.5 every save was sent as queued.
 
+A foreign key to a sub-class of a document hierarchy (`ForeignKey<SubClass>(...)`) references the hierarchy's table,
+where that sub-class's documents are stored, because a sub-class has no table of its own. The constraint therefore
+checks that the id belongs to some document of the hierarchy, not to that sub-class in particular. Earlier versions
+keyed the constraint to a `pc_doc_{subclass}` table that nothing created, so the schema could not be applied
+([marten#6448](https://github.com/JasperFx/marten/issues/6448)).
+
 ## ID Assignment
 
 ### Guid IDs
