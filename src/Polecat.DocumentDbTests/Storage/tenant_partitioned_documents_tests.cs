@@ -312,6 +312,39 @@ public class tenant_partitioned_documents_tests : IAsyncLifetime
         await session.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
+    /// <summary>
+    ///     marten#6396 parity: Marten's <c>DeleteAllDocumentsAsync</c> truncated its managed tenant registry, which
+    ///     unregistered every tenant of a partitioned store while their partitions stayed behind. The registry is
+    ///     configuration, not documents; Polecat's clean only touches the document and flat tables.
+    /// </summary>
+    [Fact]
+    public async Task deleting_all_documents_leaves_the_managed_tenant_registry_alone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var store = CreateStore(opts => opts.Schema.For<PartitionedTenantDoc>());
+        await store.Database.ApplyAllConfiguredChangesToDatabaseAsync(ct: ct);
+        await store.Advanced.AddPolecatManagedTenantsAsync(ct, "t1", "t2");
+
+        await using (var session = store.LightweightSession(new SessionOptions { TenantId = "t1" }))
+        {
+            session.Store(new PartitionedTenantDoc { Id = Guid.NewGuid(), Name = "before the clean" });
+            await session.SaveChangesAsync(ct);
+        }
+
+        var before = await TestSchema.QueryAsync(
+            $"SELECT tenant_id, ordinal FROM [{Schema}].[pc_tenant_partitions] ORDER BY ordinal");
+
+        await store.Advanced.Clean.DeleteAllDocumentsAsync(ct);
+
+        var after = await TestSchema.QueryAsync(
+            $"SELECT tenant_id, ordinal FROM [{Schema}].[pc_tenant_partitions] ORDER BY ordinal");
+        after.Count.ShouldBe(2);
+        after.Select(r => (r[0], r[1])).ShouldBe(before.Select(r => (r[0], r[1])));
+
+        await using var query = store.QuerySession("t1");
+        (await query.Query<PartitionedTenantDoc>().CountAsync(ct)).ShouldBe(0);
+    }
+
     [Fact]
     public async Task remove_managed_tenants_with_delete_data_purges_the_tenants_rows()
     {
