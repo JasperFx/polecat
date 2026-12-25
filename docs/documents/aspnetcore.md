@@ -129,6 +129,12 @@ await session.Query<Issue>().OrderBy(x => x.Number)
     .StreamPagedJsonArray(pageNumber, pageSize, destinationStream);
 ```
 
+A query that pages its own rows first is paged the way it reads <Badge type="tip" text="6.6" />:
+`OrderBy(x => x.Number).Take(100)` streamed in pages of 25 is four pages of those 100 documents, and
+`totalItemCount` is 100. Before 6.6 the envelope's page replaced the query's `Take()` or `Skip()`, and its total
+counted the whole match. A query whose page was reordered or filtered and then paged again, or a paged `Distinct()`,
+is refused with a `BadLinqExpressionException`.
+
 ### StreamPagedByCursor — keyset (cursor) pagination
 
 ```csharp
