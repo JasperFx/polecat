@@ -61,11 +61,14 @@ internal interface IPolecatObjectWriteStorage
     IDeletion HardDeletionForDocument(object document, string tenantId);
 
     /// <summary>
-    ///     #959: forget the version or revision the session tracked for this id. The session's
-    ///     <c>Eject</c> calls it after Weasel's <c>EjectById</c>, which drops the identity-map entry
-    ///     but not the tracked version.
+    ///     Drop the id from the session's identity map (<c>ItemMap</c>) and forget the version or revision
+    ///     it tracked for it. The session's <c>Eject</c> and its deletions call it with the id the session
+    ///     carries, which for a strong-typed id is the inner value: this storage converts it to its own
+    ///     <c>TId</c> first, because Weasel's <c>EjectById</c> casts straight to <c>TId</c> and would throw
+    ///     on the inner value. #959: Weasel's <c>EjectById</c> drops the identity-map entry but not the
+    ///     tracked version, which Polecat's own storage always cleared too.
     /// </summary>
-    void ClearTrackedVersions(IStorageSession session, object id);
+    void EjectTracked(IStorageSession session, object id);
 }
 
 /// <summary>
@@ -281,9 +284,10 @@ internal interface IPolecatClosedShapeStorage<TDoc, TId>
     IDeletion IPolecatObjectWriteStorage.HardDeletionForDocument(object document, string tenantId)
         => HardDeleteForDocument((TDoc)document, tenantId);
 
-    void IPolecatObjectWriteStorage.ClearTrackedVersions(IStorageSession session, object id)
+    void IPolecatObjectWriteStorage.EjectTracked(IStorageSession session, object id)
     {
         var typed = PolecatRules.NormalizeId(id);
+        EjectById(session, typed);
         session.Versions.ClearVersion<TDoc, TId>(typed);
         session.Versions.ClearRevision<TDoc, TId>(typed);
     }

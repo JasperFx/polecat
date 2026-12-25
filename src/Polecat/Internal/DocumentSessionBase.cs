@@ -659,9 +659,10 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
         var provider = _providers.GetProvider<T>();
         var session = (Weasel.Storage.IStorageSession)this;
         var storage = (Weasel.Storage.IDocumentStorage<T>)session.StorageFor<T>();
+        var id = provider.Mapping.GetId(document);
         var deletion = storage.DeleteForDocument(document, TenantId);
-        _workTracker.Add(new Operations.ClosedShapeOperationAdapter(
-            deletion, session, document, provider.Mapping.GetId(document)));
+        _workTracker.Add(new Operations.ClosedShapeOperationAdapter(deletion, session, document, id));
+        EjectDeleted<T>(storage, session, id, fromSessionMap: true);
 
         // Sync ISoftDeleted properties in memory
         // marten#6313: a soft delete of a document that is already deleted is a no-op in the database (#419), so it
@@ -701,9 +702,11 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
     {
         assertNotDisposed();
         var session = (Weasel.Storage.IStorageSession)this;
-        var storage = (Polecat.Storage.ClosedShape.IPolecatObjectStorage<T>)session.StorageFor<T>();
+        var storage = session.StorageFor<T>();
         _workTracker.Add(new Operations.ClosedShapeOperationAdapter(
-            storage.DeletionForObjectId(id, TenantId), session, id, id));
+            ((Polecat.Storage.ClosedShape.IPolecatObjectStorage<T>)storage).DeletionForObjectId(id, TenantId),
+            session, id, id));
+        EjectDeleted<T>(storage, session, id, fromSessionMap: true);
     }
 
     // #273 E2e: hard deletions route through the closed-shape storage layer.
@@ -712,9 +715,10 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
         assertNotDisposed();
         var session = (Weasel.Storage.IStorageSession)this;
         var storage = (Weasel.Storage.IDocumentStorage<T>)session.StorageFor<T>();
+        var id = _providers.GetProvider<T>().Mapping.GetId(document);
         _workTracker.Add(new Operations.ClosedShapeOperationAdapter(
-            storage.HardDeleteForDocument(document, TenantId), session, document,
-            _providers.GetProvider<T>().Mapping.GetId(document)));
+            storage.HardDeleteForDocument(document, TenantId), session, document, id));
+        EjectDeleted<T>(storage, session, id, fromSessionMap: true);
     }
 
     public void HardDelete<T>(Guid id) where T : notnull => HardDeleteByObjectId<T>(id);
@@ -729,9 +733,11 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
     {
         assertNotDisposed();
         var session = (Weasel.Storage.IStorageSession)this;
-        var storage = (Polecat.Storage.ClosedShape.IPolecatObjectStorage<T>)session.StorageFor<T>();
+        var storage = session.StorageFor<T>();
         _workTracker.Add(new Operations.ClosedShapeOperationAdapter(
-            storage.HardDeletionForObjectId(id, TenantId), session, id, id));
+            ((Polecat.Storage.ClosedShape.IPolecatObjectStorage<T>)storage).HardDeletionForObjectId(id, TenantId),
+            session, id, id));
+        EjectDeleted<T>(storage, session, id, fromSessionMap: true);
     }
 
     public void DeleteWhere<T>(Expression<Func<T, bool>> predicate) where T : notnull
@@ -2329,15 +2335,54 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
         if (provider.Mapping.DocumentType == typeof(T))
         {
             var session = (Weasel.Storage.IStorageSession)this;
-            var storage = session.StorageFor<T>();
-            storage.EjectById(session, id);
+            ejectTracked(session.StorageFor<T>(), session, id);
+        }
+    }
 
-            // #959: Weasel's EjectById drops the identity-map entry but not the version the session
-            // tracked for the id, which Polecat's own storage always cleared too.
-            if (storage is Storage.ClosedShape.IPolecatObjectWriteStorage polecat)
-            {
-                polecat.ClearTrackedVersions(session, id);
-            }
+    /// <summary>
+    ///     Drops a document this session (or one of its tenant views) is deleting from everything the session
+    ///     holds it in, as Marten's <c>Delete()</c> ejects it, so the next load of the id reads the database
+    ///     instead of answering with the deleted instance. It is done when the deletion is queued, as Marten
+    ///     does, so a save that fails leaves the document ejected and the deletion queued.
+    ///     <para>
+    ///     It does not go through <see cref="IWorkTracker" />'s <c>EjectDocument</c>, which would drop the
+    ///     deletion that was just queued.
+    ///     </para>
+    /// </summary>
+    /// <param name="scope">
+    ///     The storage session the deletion was built against: this session, or a tenant view's
+    ///     <see cref="TenantScopedStorageSession" />, whose identity map and version tracker are its own under
+    ///     conjoined storage.
+    /// </param>
+    /// <param name="id">The id as the session carries it: a strong-typed id's inner value.</param>
+    /// <param name="fromSessionMap">
+    ///     Whether the id also leaves this session's own identity map, which a tenant view shares only when it
+    ///     shares the parent's identity state.
+    /// </param>
+    internal void EjectDeleted<T>(Weasel.Storage.IDocumentStorage<T> storage, Weasel.Storage.IStorageSession scope,
+        object id, bool fromSessionMap) where T : notnull
+    {
+        if (fromSessionMap)
+        {
+            // A sub-class resolves to its hierarchy root's provider. The whole hierarchy is one table, so the
+            // id names one row, which the session's map may hold under the type it was loaded as and under
+            // the type it turned out to be.
+            OnHierarchyDocumentEjected(_providers.GetProvider<T>().Mapping.DocumentType, id);
+        }
+
+        ejectTracked(storage, scope, id);
+    }
+
+    private static void ejectTracked<T>(Weasel.Storage.IDocumentStorage<T> storage,
+        Weasel.Storage.IStorageSession scope, object id) where T : notnull
+    {
+        if (storage is Storage.ClosedShape.IPolecatObjectWriteStorage polecat)
+        {
+            polecat.EjectTracked(scope, id);
+        }
+        else
+        {
+            storage.EjectById(scope, id);
         }
     }
 
@@ -2369,6 +2414,15 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
     ///     to remove from the identity map.
     /// </summary>
     protected virtual void OnDocumentEjected(Type documentType, object id)
+    {
+        // No-op in lightweight session
+    }
+
+    /// <summary>
+    ///     Called when a document is deleted, with its hierarchy root (the document type itself outside a
+    ///     hierarchy). Override in IdentityMap session to remove the id under the root and every sub-class.
+    /// </summary>
+    protected virtual void OnHierarchyDocumentEjected(Type rootType, object id)
     {
         // No-op in lightweight session
     }

@@ -107,6 +107,14 @@ internal class IdentityMapDocumentSession : DocumentSessionBase
         }
     }
 
+    protected override void OnHierarchyDocumentEjected(Type rootType, object id)
+    {
+        foreach (var (type, typeMap) in _identityMap)
+        {
+            if (rootType.IsAssignableFrom(type)) typeMap.Remove(id);
+        }
+    }
+
     protected override void OnAllOfTypeEjected(Type documentType)
     {
         _identityMap.Remove(documentType);

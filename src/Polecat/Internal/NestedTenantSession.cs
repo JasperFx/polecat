@@ -223,8 +223,10 @@ internal class NestedTenantSession : ITenantOperations
         Weasel.Storage.IStorageSession session = StorageScope;
         var storage = (Weasel.Storage.IDocumentStorage<T>)session.StorageFor<T>();
         var provider = _parent.Providers.GetProvider<T>();
+        var id = provider.Mapping.GetId(document);
         _parent.WorkTracker.Add(new Operations.ClosedShapeOperationAdapter(
-            storage.DeleteForDocument(document, _tenantId), session, document, provider.Mapping.GetId(document)));
+            storage.DeleteForDocument(document, _tenantId), session, document, id));
+        EjectDeleted<T>(storage, id);
 
         // marten#6313: a soft delete of a document that is already deleted is a no-op in the database (#419), so it
         // leaves the in-memory DeletedAt alone too, rather than the object disagreeing with its row.
@@ -246,18 +248,21 @@ internal class NestedTenantSession : ITenantOperations
     private void DeleteByObjectId<T>(object id) where T : notnull
     {
         Weasel.Storage.IStorageSession session = StorageScope;
-        var storage = (Polecat.Storage.ClosedShape.IPolecatObjectStorage<T>)session.StorageFor<T>();
+        var storage = session.StorageFor<T>();
         _parent.WorkTracker.Add(new Operations.ClosedShapeOperationAdapter(
-            storage.DeletionForObjectId(id, _tenantId), session, id, id));
+            ((Polecat.Storage.ClosedShape.IPolecatObjectStorage<T>)storage).DeletionForObjectId(id, _tenantId),
+            session, id, id));
+        EjectDeleted<T>(storage, id);
     }
 
     public void HardDelete<T>(T document) where T : notnull
     {
         Weasel.Storage.IStorageSession session = StorageScope;
         var storage = (Weasel.Storage.IDocumentStorage<T>)session.StorageFor<T>();
+        var id = _parent.Providers.GetProvider<T>().Mapping.GetId(document);
         _parent.WorkTracker.Add(new Operations.ClosedShapeOperationAdapter(
-            storage.HardDeleteForDocument(document, _tenantId), session, document,
-            _parent.Providers.GetProvider<T>().Mapping.GetId(document)));
+            storage.HardDeleteForDocument(document, _tenantId), session, document, id));
+        EjectDeleted<T>(storage, id);
     }
 
     public void HardDelete<T>(Guid id) where T : notnull => HardDeleteByObjectId<T>(id);
@@ -271,10 +276,17 @@ internal class NestedTenantSession : ITenantOperations
     private void HardDeleteByObjectId<T>(object id) where T : notnull
     {
         Weasel.Storage.IStorageSession session = StorageScope;
-        var storage = (Polecat.Storage.ClosedShape.IPolecatObjectStorage<T>)session.StorageFor<T>();
+        var storage = session.StorageFor<T>();
         _parent.WorkTracker.Add(new Operations.ClosedShapeOperationAdapter(
-            storage.HardDeletionForObjectId(id, _tenantId), session, id, id));
+            ((Polecat.Storage.ClosedShape.IPolecatObjectStorage<T>)storage).HardDeletionForObjectId(id, _tenantId),
+            session, id, id));
+        EjectDeleted<T>(storage, id);
     }
+
+    // The view's own identity map and version tracker (StorageScope), and the parent's identity map only when
+    // the view shares it: under conjoined storage the parent's entry for this id is another tenant's document.
+    private void EjectDeleted<T>(Weasel.Storage.IDocumentStorage<T> storage, object id) where T : notnull
+        => _parent.EjectDeleted<T>(storage, StorageScope, id, fromSessionMap: StorageScope.SharesIdentityState);
 
     public void DeleteWhere<T>(Expression<Func<T, bool>> predicate) where T : notnull
         => _parent.DeleteWhere(predicate);
