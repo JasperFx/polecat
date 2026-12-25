@@ -33,7 +33,11 @@ internal class EnumerableContains : IMethodCallParser
                 objType.GetGenericTypeDefinition() == typeof(List<>) ||
                 objType.GetGenericTypeDefinition() == typeof(IList<>) ||
                 objType.GetGenericTypeDefinition() == typeof(ICollection<>) ||
-                objType.GetGenericTypeDefinition() == typeof(IEnumerable<>)))
+                objType.GetGenericTypeDefinition() == typeof(IEnumerable<>) ||
+                // marten#6382: a set of ids is as ordinary a source as a list of them
+                objType.GetGenericTypeDefinition() == typeof(HashSet<>) ||
+                objType.GetGenericTypeDefinition() == typeof(ISet<>) ||
+                objType.GetGenericTypeDefinition() == typeof(IReadOnlySet<>)))
             {
                 return true;
             }
