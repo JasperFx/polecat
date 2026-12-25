@@ -785,6 +785,24 @@ public class patching_values_and_parents: OneOffConfigurationsContext
         (await loadAsync(id)).Middle!.Deep!.Tags.ShouldBe(["tag"]);
     }
 
+    /// <summary>
+    ///     marten#6384: a list the stored document holds as a JSON null, which a serializer that writes nulls leaves
+    ///     there, is created by adding to it, as an absent one is.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(EveryWayOfAdding))]
+    public async Task adding_to_a_list_stored_as_json_null_creates_the_list(bool nativeJson, Adding how)
+    {
+        ConfigureFor(nativeJson, configure: o => o.DefaultIgnoreCondition = JsonIgnoreCondition.Never);
+
+        var id = await storeAsync(new Doc { Middle = new Middle { Deep = new Deep { Tags = null, Text = "kept" } } });
+        await patchAsync(id, p => Add(p, how, x => x.Middle!.Deep!.Tags!, "tag"));
+
+        var deep = (await loadAsync(id)).Middle!.Deep!;
+        deep.Tags.ShouldBe(["tag"]);
+        deep.Text.ShouldBe("kept");
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

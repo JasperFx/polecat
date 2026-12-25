@@ -79,6 +79,11 @@ session.Patch<Order>(orderId)
     .AppendIfNotExists(x => x.Tags, "priority");
 ```
 
+Appending or inserting into a list the document doesn't have creates the list. So does a list stored as a JSON null,
+which a serializer configured to write nulls leaves there <Badge type="tip" text="6.6" />; before 6.6 an `Append`,
+`AppendIfNotExists`, or an `Insert` or `InsertIfNotExists` with no index, left such a list null and saved without error
+(marten#6384).
+
 ### Insert at a Specific Position
 
 ```cs
