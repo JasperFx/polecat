@@ -105,6 +105,17 @@ internal class EnumerableContains : IMethodCallParser
             valueExpr = expression.Arguments[1];
         }
 
+        // marten#6419: Contains(entry) over a Dictionary<,> or an IReadOnlyDictionary<,> member binds to
+        // Enumerable.Contains, and a dictionary is a JSON object, not the array OPENJSON's [value] reads here. The
+        // KeyValuePair used to reach SqlClient as a parameter it cannot bind.
+        if (DocumentPaths.IsDictionary(collectionMember.Type))
+        {
+            throw new BadLinqExpressionException(
+                $"Polecat cannot translate '{expression}' to SQL: a dictionary is stored as a JSON object, and "
+                + "Contains() over its entries has no translation. Compare a key's value with the indexer, as in "
+                + "x.Tags[\"key\"] == \"value\".");
+        }
+
         var member = memberFactory.ResolveMember(collectionMember);
         var value = WhereClauseParser.ExtractValue(valueExpr);
 
