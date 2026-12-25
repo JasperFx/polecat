@@ -623,6 +623,38 @@ public class patching_long_and_non_string_values: OneOffConfigurationsContext
         (await loadAsync(id)).OtherText.ShouldBeNull();
     }
 
+    /// <summary>
+    ///     marten#6437: a Rename or Duplicate whose source is under a parent the stored document does not have, in a
+    ///     unit of work with other work, saves. Marten set <c>data</c> to NULL there and failed the whole save. The rename
+    ///     leaves the document alone; the duplicate clears its destination, as for any absent source here.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task rename_and_duplicate_from_under_an_absent_parent_save_with_the_rest(bool nativeJson)
+    {
+        ConfigureFor(nativeJson);
+
+        var id = await storeAsync(new Doc { Number = 6, OtherText = "kept", ThirdText = "stale" });
+        var other = new Doc { Id = Guid.NewGuid(), Number = 7 };
+
+        await using (var session = theStore.LightweightSession())
+        {
+            session.Patch<Doc>(id).Rename("Legacy", x => x.Inner!.OtherText!);
+            session.Patch<Doc>(id).Rename("Legacy", x => x.OtherText!);
+            session.Patch<Doc>(id).Duplicate(x => x.Inner!.Text, x => x.ThirdText);
+            session.Store(other);
+            await session.SaveChangesAsync(Ct);
+        }
+
+        var loaded = await loadAsync(id);
+        loaded.Number.ShouldBe(6);
+        loaded.OtherText.ShouldBe("kept");
+        loaded.Inner.ShouldBeNull();
+        loaded.ThirdText.ShouldBeNull();
+        (await loadAsync(other.Id)).Number.ShouldBe(7);
+    }
+
     // ---- elements written back through OPENJSON ---------------------------------------------------
 
     [Theory]
