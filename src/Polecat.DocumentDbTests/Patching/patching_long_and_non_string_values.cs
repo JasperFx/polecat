@@ -810,6 +810,40 @@ public class patching_long_and_non_string_values: OneOffConfigurationsContext
         (await loadAsync(id)).Kids.ShouldBe([null, new Child("other", 2)]);
     }
 
+    /// <summary>
+    ///     marten#6383: the default <see cref="RemoveAction.RemoveFirst" /> takes only the first equal element, a repeated
+    ///     string or object as much as a number (the shared <c>remove_takes_the_first_match_by_default</c> repeats a
+    ///     number only), and <see cref="RemoveAction.RemoveAll" /> every one.
+    /// </summary>
+    [Theory]
+    [InlineData(true, RemoveAction.RemoveFirst)]
+    [InlineData(false, RemoveAction.RemoveFirst)]
+    [InlineData(true, RemoveAction.RemoveAll)]
+    [InlineData(false, RemoveAction.RemoveAll)]
+    public async Task remove_of_a_repeated_string_honours_the_action(bool nativeJson, RemoveAction action)
+    {
+        ConfigureFor(nativeJson);
+
+        var id = await storeAsync(new Doc { Tags = ["a", "b", "a", "c", "a"] });
+        await patchAsync(id, p => p.Remove(x => x.Tags, "a", action));
+
+        (await loadAsync(id)).Tags.ShouldBe(action == RemoveAction.RemoveAll ? ["b", "c"] : ["b", "a", "c", "a"]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task remove_of_a_repeated_object_takes_only_the_first_by_default(bool nativeJson)
+    {
+        ConfigureFor(nativeJson);
+        var kid = new Child("kid", 1);
+
+        var id = await storeAsync(new Doc { Kids = [new Child("other", 2), kid, kid, new Child("last", 3), kid] });
+        await patchAsync(id, p => p.Remove(x => x.Kids, kid));
+
+        (await loadAsync(id)).Kids.ShouldBe([new Child("other", 2), kid, new Child("last", 3), kid]);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
