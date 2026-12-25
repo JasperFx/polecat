@@ -351,6 +351,56 @@ public class master_table_tenancy_tests : IAsyncLifetime
         }
     }
 
+    /// <summary>
+    ///     The parity check for marten#6343. Marten built every master-table tenant database on one cached data
+    ///     source per connection string and let the database own it, so recording a cached tenant again built the
+    ///     replacement on that data source and then disposed it with the database it replaced: every later query
+    ///     for the tenant threw <see cref="ObjectDisposedException" />. Polecat's tenant databases own no shared
+    ///     connection object (SqlClient pools by connection string), so the tenant must keep working whether the
+    ///     record is repeated, or disabled and enabled again.
+    /// </summary>
+    [Fact]
+    public async Task recording_a_cached_tenant_again_leaves_it_usable()
+    {
+        var (store, tenancy) = CreateStore();
+        using (store)
+        {
+            await tenancy.AddDatabaseRecordAsync(TenantA, Db(DbA), TestContext.Current.CancellationToken);
+            await ApplySchemaAsync(tenancy);
+
+            var docId = Guid.NewGuid();
+            await using (var session = store.LightweightSession(new SessionOptions { TenantId = TenantA }))
+            {
+                session.Store(new TestDoc { Id = docId, Name = "before" });
+                await session.SaveChangesAsync(TestContext.Current.CancellationToken);
+            }
+
+            // The same record again: nothing about the tenant changes, but the cached database is replaced
+            await tenancy.AddDatabaseRecordAsync(TenantA, Db(DbA), TestContext.Current.CancellationToken);
+
+            await using (var query = store.QuerySession(new SessionOptions { TenantId = TenantA }))
+            {
+                (await query.LoadAsync<TestDoc>(docId, TestContext.Current.CancellationToken))!.Name.ShouldBe("before");
+                (await query.Query<TestDoc>().CountAsync(TestContext.Current.CancellationToken)).ShouldBe(1);
+            }
+
+            // The eviction route to the same replacement (weasel#947)
+            await tenancy.DisableTenantAsync(TenantA, TestContext.Current.CancellationToken);
+            await tenancy.EnableTenantAsync(TenantA, TestContext.Current.CancellationToken);
+
+            await using (var session = store.LightweightSession(new SessionOptions { TenantId = TenantA }))
+            {
+                session.Store(new TestDoc { Id = Guid.NewGuid(), Name = "after" });
+                await session.SaveChangesAsync(TestContext.Current.CancellationToken);
+            }
+
+            await using (var query = store.QuerySession(new SessionOptions { TenantId = TenantA }))
+            {
+                (await query.Query<TestDoc>().CountAsync(TestContext.Current.CancellationToken)).ShouldBe(2);
+            }
+        }
+    }
+
     public class TestDoc
     {
         public Guid Id { get; set; }
