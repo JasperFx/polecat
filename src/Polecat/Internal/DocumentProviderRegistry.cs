@@ -160,7 +160,7 @@ internal class DocumentProviderRegistry
                 {
                     // #510: same re-render as the computed-column indexes above.
                     jsonIndex.ApplyNamingPolicy(mapping.StoreOptions);
-                    mapping.JsonIndexes.Add(jsonIndex);
+                    mapping.AddJsonIndex(jsonIndex);
                 }
             }
 

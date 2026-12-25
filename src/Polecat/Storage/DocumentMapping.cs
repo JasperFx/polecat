@@ -357,7 +357,8 @@ internal class DocumentMapping
     internal void AddIndex(DocumentIndex index)
     {
         var name = index.GetIndexName(TableName);
-        if (Indexes.Any(x => x.GetIndexName(TableName).Equals(name, StringComparison.OrdinalIgnoreCase)))
+        if (Indexes.Any(x => x.GetIndexName(TableName).Equals(name, StringComparison.OrdinalIgnoreCase))
+            || JsonIndexes.Any(x => x.GetIndexName(TableName).Equals(name, StringComparison.OrdinalIgnoreCase)))
         {
             var members = index.MemberChains is { Length: > 0 }
                 ? string.Join(", ", index.MemberChains.Select(chain => string.Join(".", chain.Select(m => m.Name))))
@@ -376,6 +377,24 @@ internal class DocumentMapping
     ///     type. The SQL Server analog of Marten's whole-body <c>GinIndexJsonData</c>.
     /// </summary>
     public List<JsonIndex> JsonIndexes { get; } = new();
+
+    /// <summary>
+    ///     marten#6450: add a declared JSON index, refusing one whose name, set in its own configuration
+    ///     callback, another index on this document already has. The table model keeps the first index of a
+    ///     name, so the JSON index was silently left out of the table and the schema still matched.
+    /// </summary>
+    internal void AddJsonIndex(JsonIndex index)
+    {
+        var name = index.GetIndexName(TableName);
+        if (Indexes.Any(x => x.GetIndexName(TableName).Equals(name, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new InvalidOperationException(
+                $"Document type {DocumentType.FullNameInCode()} already has an index named '{name}', so JsonIndex() cannot add another one with the same name. " +
+                "Give the JSON index its own name with x => x.IndexName = \"...\", or leave the name unset");
+        }
+
+        JsonIndexes.Add(index);
+    }
 
     /// <summary>
     ///     Embedding members declared with <c>Schema.For&lt;T&gt;().VectorIndex(...)</c>, each a

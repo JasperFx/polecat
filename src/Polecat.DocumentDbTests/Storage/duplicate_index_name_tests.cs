@@ -51,6 +51,38 @@ public class duplicate_index_name_tests : OneOffConfigurationsContext
         ex.Message.ShouldContain("ix_order_lookup");
     }
 
+    /// <summary>
+    ///     marten#6450: a name set in a JSON index's own callback was never held to the check, so a JSON index
+    ///     named like a computed index was silently left out of the table, and the model still matched.
+    /// </summary>
+    [Fact]
+    public void a_json_index_with_another_indexs_name_throws()
+    {
+        var ex = configurationFailure(opts =>
+        {
+            opts.Schema.For<IndexedOrder>().Index(x => x.CustomerEmail);
+            opts.Schema.For<IndexedOrder>()
+                .JsonIndex(x => x.Region, x => x.IndexName = "ix_pc_doc_indexedorder_customeremail");
+        });
+
+        ex.Message.ShouldContain(typeof(IndexedOrder).FullNameInCode());
+        ex.Message.ShouldContain("JsonIndex()");
+        ex.Message.ShouldContain("ix_pc_doc_indexedorder_customeremail");
+    }
+
+    [Fact]
+    public void an_index_with_a_json_indexs_name_throws()
+    {
+        var ex = configurationFailure(opts =>
+        {
+            opts.Schema.For<IndexedOrder>().JsonIndex(x => x.Region, x => x.IndexName = "ix_order_lookup");
+            opts.Schema.For<IndexedOrder>().Index(x => x.CustomerEmail, x => x.IndexName = "ix_order_lookup");
+        });
+
+        ex.Message.ShouldContain(typeof(IndexedOrder).FullNameInCode());
+        ex.Message.ShouldContain("ix_order_lookup");
+    }
+
     [Fact]
     public void an_index_over_a_member_already_indexed_by_attribute_throws()
     {
