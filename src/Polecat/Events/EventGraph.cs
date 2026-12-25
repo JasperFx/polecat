@@ -1370,7 +1370,9 @@ public partial class EventGraph : EventRegistry, IAggregationSourceFactory<IQuer
     /// <exception cref="UnknownEventTypeException">Neither name resolves in this deployment.</exception>
     internal Type ResolveStoredEventTypeOrThrow(string typeName, string? dotNetTypeName, long sequence)
         => ResolveStoredEventType(typeName, dotNetTypeName)
-           ?? throw new UnknownEventTypeException(dotNetTypeName.IsEmpty() ? typeName : dotNetTypeName, sequence);
+           // marten#6457: string.IsNullOrEmpty, not the IEnumerable IsEmpty extension, which threw
+           // ArgumentNullException for a row another writer left with a NULL dotnet_type
+           ?? throw new UnknownEventTypeException(string.IsNullOrEmpty(dotNetTypeName) ? typeName : dotNetTypeName, sequence);
 
     /// <summary>
     ///     #1258: <see cref="DeserializeEventData" />, with a body that cannot be read reported as

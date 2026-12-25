@@ -43,6 +43,7 @@ internal class PolecatEventLoader : EventLoaderBase
 {
     private const int BdataOrdinal = 10;
     private const int DotNetTypeOrdinal = 8;
+    private const int TypeOrdinal = 5;
 
     private readonly EventGraph _events;
     private readonly StoreOptions _options;
@@ -154,8 +155,15 @@ internal class PolecatEventLoader : EventLoaderBase
     /// <summary>
     ///     The exception a shard raises for a row whose <c>dotnet_type</c> resolves to nothing.
     /// </summary>
+    /// <remarks>
+    ///     marten#6457: a row another writer left with a NULL or empty <c>dotnet_type</c> is named by its event type
+    ///     name, as <see cref="EventGraph.ResolveStoredEventTypeOrThrow" /> names it on the session's reads.
+    /// </remarks>
     internal static UnknownEventTypeException UnknownEventTypeFor(DbDataReader reader, long sequence)
-        => new(reader.IsDBNull(DotNetTypeOrdinal) ? null : reader.GetString(DotNetTypeOrdinal), sequence);
+    {
+        var dotNetTypeName = reader.IsDBNull(DotNetTypeOrdinal) ? null : reader.GetString(DotNetTypeOrdinal);
+        return new(string.IsNullOrEmpty(dotNetTypeName) ? reader.GetString(TypeOrdinal) : dotNetTypeName, sequence);
+    }
 
     protected override void ReportLastObservedSequence(EventPage page, long? lastObservedSequence)
         => page.LastObservedSequence = lastObservedSequence;

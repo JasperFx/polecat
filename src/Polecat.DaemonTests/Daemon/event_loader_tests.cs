@@ -293,8 +293,11 @@ public class event_loader_tests : IntegrationContext
         var highWater = seqIds.Last();
         await CorruptDotNetTypeAsync(highWater, null);
 
-        await Should.ThrowAsync<UnknownEventTypeException>(async () => await CreateFilteredLoader()
+        var ex = await Should.ThrowAsync<UnknownEventTypeException>(async () => await CreateFilteredLoader()
             .LoadAsync(CreateRequest(0, highWater, batchSize: 100), TestContext.Current.CancellationToken));
+
+        // marten#6457: with no .NET type name to report, the failure names the row's event type name
+        ex.Message.ShouldContain("nope_not_a_real_event_type");
     }
 
     // ---- #989: the loader runs on Weasel.Storage's EventLoaderBase ----
