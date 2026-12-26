@@ -10,6 +10,12 @@ one in a predicate:
 | `x.Tags.IsEmpty()` | the same count, against `0` |
 | `x.Tags == null`, `x.Tags != null` | whether the array is there at all |
 
+These work the same way for any member stored as a JSON array, sets included: a `SortedSet<T>` or
+`ImmutableSortedSet<T>` member is stored as an array in its sorted order, so an index into an
+`ImmutableSortedSet<T>` (`x.Labels[0]`) reads that order. Before 6.6, `Contains()` on a `SortedSet<T>`,
+`ImmutableSortedSet<T>`, `FrozenSet<T>` or `ImmutableHashSet<T>` member was refused as an untranslatable call.
+<Badge type="tip" text="6.6" />
+
 ## Indexing
 
 An index into an array or a list, or a key of a dictionary, is read as a JSON path anywhere a member can be,
