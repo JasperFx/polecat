@@ -43,6 +43,23 @@ public class DocumentForeignKey
         new(JsonPath, referenceDocumentType) { ConstraintName = ConstraintName, OnDelete = OnDelete };
 
     /// <summary>
+    ///     The constraint's name on the table <paramref name="tableName" />: <see cref="ConstraintName" /> when one
+    ///     was given, otherwise <c>fk_{table}_{computed column}</c>. The one place that decides it, so the table
+    ///     model and the duplicate check (#1288) cannot disagree about which declarations are the same key.
+    /// </summary>
+    internal string ConstraintNameFor(string tableName) =>
+        ConstraintName ?? $"fk_{tableName}_{DocumentIndex.ColumnNameForPath(JsonPath)}";
+
+    /// <summary>
+    ///     #1288: true when <paramref name="other" /> declares the same key, so declaring it twice is harmless.
+    ///     The name is left to the caller, which compares it the way Weasel pairs keys, ignoring case.
+    /// </summary>
+    internal bool DeclaresTheSameKeyAs(DocumentForeignKey other) =>
+        JsonPath == other.JsonPath
+        && ReferenceDocumentType == other.ReferenceDocumentType
+        && OnDelete == other.OnDelete;
+
+    /// <summary>
     ///     Resolves a lambda expression to a JSON path for the foreign key property.
     /// </summary>
     internal static string ResolveJsonPath<T>(Expression<Func<T, object?>> expression)

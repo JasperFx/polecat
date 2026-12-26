@@ -203,7 +203,8 @@ internal class DocumentProviderRegistry
                     // a sub-class references that table. Left alone it referenced a pc_doc_{subclass} table of
                     // its own, which nothing is ever stored in (and which nothing created, so the key failed).
                     var root = HierarchyRootFor(fk.ReferenceDocumentType);
-                    mapping.ForeignKeys.Add(root == fk.ReferenceDocumentType ? fk : fk.ReferencingType(root));
+                    // #1288 (marten#6449): an identical second declaration is kept once, a differing one refused
+                    mapping.AddForeignKey(root == fk.ReferenceDocumentType ? fk : fk.ReferencingType(root));
                 }
             }
 
