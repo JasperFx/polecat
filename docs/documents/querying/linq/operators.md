@@ -185,6 +185,12 @@ var named = await session.Query<User>()
 A long list is bound as one JSON array parameter rather than one parameter per value, so it doesn't run into
 SQL Server's limit of 2100 parameters to a command.
 
+`Contains()` with an `IEqualityComparer<T>`, such as `names.Contains(x.Name, StringComparer.Ordinal)`, is refused
+with a `BadLinqExpressionException`, over a local collection and over a child collection alike. SQL Server compares
+the values by the column's collation, and a .NET comparer can't run there. Before 6.6 the comparer was dropped
+without a word, so the match followed the collation, which is case-insensitive by default. A `null` comparer is the
+same as leaving it out. <Badge type="tip" text="6.6" />
+
 ### Child Collections
 
 `Contains()`, the `Count` and `Length` properties, `IsEmpty()`, an index (`x.Values[1]`) and a dictionary key
