@@ -81,6 +81,22 @@ checks that the id belongs to some document of the hierarchy, not to that sub-cl
 keyed the constraint to a `pc_doc_{subclass}` table that nothing created, so the schema could not be applied
 ([marten#6448](https://github.com/JasperFx/marten/issues/6448)).
 
+#### Declaring the same foreign key more than once
+
+Declaring an identical foreign key twice, for example once in a shared convention and again in one module's
+`Schema.For<T>()`, adds only one constraint. If the second declaration resolves to the same constraint name with
+different settings, such as another `OnDelete`, another referenced document type, or another member under the same
+`ConstraintName`, Polecat throws an `InvalidOperationException` when the document type is configured. The message
+names the document, the constraint and both definitions. Declare the foreign key once with all of its settings, or
+give a genuinely second foreign key its own `ConstraintName`.
+
+::: warning Behaviour change in 6.5
+Before 6.5 the second, differing declaration was dropped without a word and the first one won, so a configuration
+like this started and quietly lacked the cascade or the reference it asked for. It now fails at startup instead
+([#1288](https://github.com/JasperFx/polecat/issues/1288), the port of
+[marten#6449](https://github.com/JasperFx/marten/issues/6449)).
+:::
+
 ## ID Assignment
 
 ### Guid IDs

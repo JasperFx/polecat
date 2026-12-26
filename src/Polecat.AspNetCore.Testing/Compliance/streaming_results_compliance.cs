@@ -47,7 +47,7 @@ public class PolecatStreamingResultsFixture : StreamingResultsComplianceFixture<
             });
 
             await store.Advanced.Clean.CompletelyRemoveAllAsync();
-            await store.Database.ApplyAllConfiguredChangesToDatabaseAsync();
+            await store.Database.ApplyAllConfiguredChangesForSetUpAsync(); // #1184
             _store = store;
         }
         finally

@@ -442,6 +442,45 @@ internal class DocumentMapping
     public List<DocumentForeignKey> ForeignKeys { get; } = new();
 
     /// <summary>
+    ///     #1288, the port of marten#6449 / marten#6458: add a configured foreign key, keeping an identical second
+    ///     declaration once and refusing one that resolves to the same constraint name with different settings.
+    /// </summary>
+    /// <remarks>
+    ///     Declaring the same key twice is ordinary in composed configuration (two modules, or a shared convention
+    ///     plus a per-type registration), and the table model has always kept one key per name. But it kept the
+    ///     FIRST, so a second declaration with another cascade action, another referenced document or another
+    ///     member under the same explicit name was dropped without a word. Names are compared the way Weasel
+    ///     pairs keys with the catalog, ignoring case.
+    /// </remarks>
+    internal void AddForeignKey(DocumentForeignKey foreignKey)
+    {
+        var name = foreignKey.ConstraintNameFor(TableName);
+        var existing = ForeignKeys.FirstOrDefault(x =>
+            x.ConstraintNameFor(TableName).Equals(name, StringComparison.OrdinalIgnoreCase));
+
+        if (existing == null)
+        {
+            ForeignKeys.Add(foreignKey);
+            return;
+        }
+
+        if (existing.DeclaresTheSameKeyAs(foreignKey)) return;
+
+        throw new InvalidOperationException(
+            $"Document type {DocumentType.FullNameInCode()} already has a foreign key named '{existing.ConstraintNameFor(TableName)}' that is configured differently. " +
+            $"Existing: {describe(existing)}. New: {describe(foreignKey)}. " +
+            "Declare the foreign key once with all of its settings, or give a genuinely second foreign key its own name with fk => fk.ConstraintName = \"...\"");
+
+        string describe(DocumentForeignKey key)
+        {
+            var reference = new DocumentMapping(key.ReferenceDocumentType, StoreOptions);
+            return $"{key.JsonPath} ({DocumentIndex.ColumnNameForPath(key.JsonPath)}) references " +
+                   $"{reference.DatabaseSchemaName}.{reference.TableName}(id) for {key.ReferenceDocumentType.Name}, " +
+                   $"on delete {key.OnDelete}";
+        }
+    }
+
+    /// <summary>
     ///     Declarative SQL Server RANGE partitioning for this document's table, or null when the table
     ///     is not partitioned. Configured via <see cref="DocumentMappingExpression{T}.PartitionByRange" />.
     /// </summary>

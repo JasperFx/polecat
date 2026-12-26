@@ -109,7 +109,7 @@ public abstract class OneOffConfigurationsContext : IAsyncLifetime
 
         if (_database != null)
         {
-            await _database.ApplyAllConfiguredChangesToDatabaseAsync();
+            await _database.ApplyAllConfiguredChangesForSetUpAsync(); // #1184
         }
     }
 

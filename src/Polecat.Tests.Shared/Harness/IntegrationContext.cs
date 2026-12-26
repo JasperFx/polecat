@@ -92,7 +92,7 @@ public abstract class IntegrationContext : IAsyncLifetime
 
         _customStore = new DocumentStore(options);
         _database = _customStore.Database;
-        await _database.ApplyAllConfiguredChangesToDatabaseAsync();
+        await _database.ApplyAllConfiguredChangesForSetUpAsync(); // #1184
 
         if (cleanAll && options.DatabaseSchemaName != defaultSchemaName)
         {

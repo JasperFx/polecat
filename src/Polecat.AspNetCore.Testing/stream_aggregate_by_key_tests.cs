@@ -48,7 +48,8 @@ public class stream_aggregate_by_key_endpoints : IAsyncLifetime
             });
 
         var store = (DocumentStore)_host.Services.GetRequiredService<IDocumentStore>();
-        await store.Database.ApplyAllConfiguredChangesToDatabaseAsync();
+        // #1184: this setup is where SQL Server 2022's framing error showed on 2026-12-26
+        await store.Database.ApplyAllConfiguredChangesForSetUpAsync();
     }
 
     public async ValueTask DisposeAsync() => await _host.DisposeAsync();

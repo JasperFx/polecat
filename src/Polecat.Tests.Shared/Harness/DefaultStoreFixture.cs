@@ -28,7 +28,7 @@ public class DefaultStoreFixture : IAsyncLifetime
 
         // Clean slate: drop existing event store tables, then recreate
         await DropAllEventStoreTablesAsync();
-        await Database.ApplyAllConfiguredChangesToDatabaseAsync();
+        await Database.ApplyAllConfiguredChangesForSetUpAsync(); // #1184
     }
 
     public ValueTask DisposeAsync()

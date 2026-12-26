@@ -202,7 +202,7 @@ internal partial class DocumentTable
             string[] columnNames = [JasperFx.StorageConstants.TenantIdColumn, columnName, DocumentMapping.TenantOrdinalColumn];
             string[] linkedNames = [JasperFx.StorageConstants.TenantIdColumn, "id", DocumentMapping.TenantOrdinalColumn];
 
-            var foreignKey = new ForeignKey(fk.ConstraintName ?? $"fk_{mapping.TableName}_{columnName}")
+            var foreignKey = new ForeignKey(fk.ConstraintNameFor(mapping.TableName))
             {
                 LinkedTable = new SqlServerObjectName(reference.DatabaseSchemaName, reference.TableName),
                 ColumnNames = partitioned ? columnNames
