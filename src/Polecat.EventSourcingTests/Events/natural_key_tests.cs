@@ -97,40 +97,6 @@ public class natural_key_inline_guid_tests : OneOffConfigurationsContext
         aggregate.TotalAmount.ShouldBe(5.50m);
     }
 
-    [Fact]
-    public async Task natural_key_with_primitive_string_type()
-    {
-        ConfigureStore(opts =>
-        {
-            opts.Projections.Add<SingleStreamProjection<InvoiceAggregate, Guid>>(ProjectionLifecycle.Inline);
-        });
-        await theDatabase.ApplyAllConfiguredChangesToDatabaseAsync(ct: TestContext.Current.CancellationToken);
-
-        var streamId = Guid.NewGuid();
-        var invoiceCode = "INV-2024-001";
-
-        await using var session1 = theStore.LightweightSession();
-        session1.Events.StartStream(streamId,
-            new NkInvoiceCreated(invoiceCode, 250.00m));
-        await session1.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        // FetchForWriting by primitive string key
-        await using var session2 = theStore.LightweightSession();
-        var stream = await session2.Events.FetchForWriting<InvoiceAggregate, string>(invoiceCode, TestContext.Current.CancellationToken);
-
-        stream.Aggregate.ShouldNotBeNull();
-        stream.Aggregate!.InvoiceCode.ShouldBe(invoiceCode);
-        stream.Aggregate.Amount.ShouldBe(250.00m);
-        stream.Id.ShouldBe(streamId);
-
-        // FetchLatest by primitive string key
-        await using var session3 = theStore.LightweightSession();
-        var latest = await session3.Events.FetchLatest<InvoiceAggregate, string>(invoiceCode, TestContext.Current.CancellationToken);
-
-        latest.ShouldNotBeNull();
-        latest!.InvoiceCode.ShouldBe(invoiceCode);
-        latest.Amount.ShouldBe(250.00m);
-    }
 }
 
 #endregion
@@ -174,47 +140,6 @@ public class natural_key_live_tests : OneOffConfigurationsContext
         stream.Aggregate.TotalAmount.ShouldBe(40.00m);
         stream.StartingVersion.ShouldBe(3);
     }
-
-    [Fact]
-    public async Task live_fetch_latest_by_natural_key()
-    {
-        await ConfigureAndApply();
-
-        var streamId = Guid.NewGuid();
-        var orderNumber = new OrderNumber("ORD-LIVE-002");
-
-        await using var session1 = theStore.LightweightSession();
-        session1.Events.StartStream(streamId,
-            new NkOrderCreated(orderNumber, "Grace"),
-            new NkOrderItemAdded("Item A", 10.00m));
-        await session1.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var session2 = theStore.LightweightSession();
-        var aggregate = await session2.Events.FetchLatest<OrderAggregate, OrderNumber>(orderNumber, TestContext.Current.CancellationToken);
-
-        aggregate.ShouldNotBeNull();
-        aggregate!.OrderNum.ShouldBe(orderNumber);
-        aggregate.CustomerName.ShouldBe("Grace");
-        aggregate.TotalAmount.ShouldBe(10.00m);
-    }
-}
-
-#endregion
-
-#region String stream identity
-
-public class natural_key_string_identity_tests : OneOffConfigurationsContext
-{
-    private async Task ConfigureAndApply()
-    {
-        ConfigureStore(opts =>
-        {
-            opts.Events.StreamIdentity = StreamIdentity.AsString;
-            opts.Projections.Add<SingleStreamProjection<OrderAggregate, Guid>>(ProjectionLifecycle.Inline);
-        });
-        await theDatabase.ApplyAllConfiguredChangesToDatabaseAsync();
-    }
-
 }
 
 #endregion
@@ -223,6 +148,11 @@ public class natural_key_string_identity_tests : OneOffConfigurationsContext
  * append-after-fetch round trip, the FetchLatest miss, exclusive writing, key mutation, and the two
  * string-identity fetches. The shared suite carries all six under the same names, plus the archive,
  * clean, conjoined-tenancy and rebuild facts this file never had.
+ *
+ * Two more went in #1280: natural_key_with_primitive_string_type, which is
+ * natural_key_with_a_primitive_string_key (it never asserted the lookup row, whatever this comment used to
+ * say), and live_fetch_latest_by_natural_key, which is fetch_latest_by_natural_key. Both registered the
+ * aggregate Inline, as the suite does.
  *
  * What stays, and why none of it is duplication for its own sake:
  *
@@ -237,13 +167,9 @@ public class natural_key_string_identity_tests : OneOffConfigurationsContext
  *                                    a new stream at version 0 that claims the key once an event
  *                                    sets it.
  *
- *   natural_key_with_primitive_string_type
- *                                 -- overlaps the suite's primitive-key fact, kept because it also
- *                                    asserts the lookup ROW, which no shared contract can reach.
- *
  *   live_fetch_for_writing_by_natural_key
- *   live_fetch_latest_by_natural_key
- *                                 -- the Live lifecycle pair. The suite covers Inline and Async
- *                                    only; Live is the third registration Polecat supports and
- *                                    nothing shared pins it.
+ *                                 -- registered Inline despite its name. It stays because it pins
+ *                                    StartingVersion on the FetchForWriting-by-natural-key overload that
+ *                                    takes no expected version; the suite reads the version only through
+ *                                    the expected-version overload.
  */

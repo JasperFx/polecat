@@ -135,33 +135,6 @@ public class tombstone_tag_erasure_tests : OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task a_boundary_over_a_tag_another_stream_still_carries_loses_and_the_retry_saves()
-    {
-        await ConfigureAsync();
-        var course = new CourseId(Guid.NewGuid());
-        var query = new EventTagQuery().Or<CourseId>(course);
-        var doomed = await AppendAsync(course);
-        await AppendAsync(course);
-
-        await using (var session = theStore.LightweightSession())
-        {
-            var boundary = await session.Events.FetchForWritingByTags<StudentCourseEnrollment>(query, Ct);
-            boundary.Events.Count.ShouldBe(2);
-
-            await TombstoneAsync(doomed);
-
-            boundary.AppendOne(Tagged(session, course));
-            await Should.ThrowAsync<DcbConcurrencyException>(() => session.SaveChangesAsync(Ct));
-        }
-
-        await using var retry = theStore.LightweightSession();
-        var again = await retry.Events.FetchForWritingByTags<StudentCourseEnrollment>(query, Ct);
-        again.Events.Count.ShouldBe(1);
-        again.AppendOne(Tagged(retry, course));
-        await retry.SaveChangesAsync(Ct);
-    }
-
-    [Fact]
     public async Task a_tombstone_does_not_create_a_row()
     {
         await ConfigureAsync();
@@ -267,24 +240,6 @@ public class tombstone_tag_erasure_tests : OneOffConfigurationsContext
         await TombstoneAsync(other);
 
         boundary.AppendOne(Tagged(session, course));
-        await session.SaveChangesAsync(Ct);
-    }
-
-    /// <summary>One tag with a row and history, one brand new: the mixture the recheck runs for.</summary>
-    [Fact]
-    public async Task a_boundary_over_a_new_tag_and_an_old_one_saves()
-    {
-        await ConfigureAsync();
-        var known = new CourseId(Guid.NewGuid());
-        var fresh = new CourseId(Guid.NewGuid());
-        await AppendAsync(known);
-
-        await using var session = theStore.LightweightSession();
-        var boundary = await session.Events.FetchForWritingByTags<StudentCourseEnrollment>(
-            new EventTagQuery().Or<CourseId>(known).Or<CourseId>(fresh), Ct);
-        boundary.Events.Count.ShouldBe(1);
-
-        boundary.AppendOne(Tagged(session, fresh));
         await session.SaveChangesAsync(Ct);
     }
 

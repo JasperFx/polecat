@@ -207,7 +207,7 @@ var questParty = await session.Events
 
     .AggregateToAsync<QuestParty>(token: TestContext.Current.CancellationToken);
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Projections/aggregateto_linq_operator_tests.cs#L57-L68' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_aggregate_to_async' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Projections/aggregateto_linq_operator_tests.cs#L38-L49' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_aggregate_to_async' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 You can also seed the fold with initial state:

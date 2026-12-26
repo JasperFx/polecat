@@ -467,7 +467,7 @@ var events = await session.Events.QueryAllRawEvents()
     .Where(e => e.HasTag<StudentId>(alice))
     .ToListAsync(TestContext.Current.CancellationToken);
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/dcb_tag_linq_where_tests.cs#L50-L56' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_dcb_has_tag_linq' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/dcb_tag_linq_where_tests.cs#L53-L59' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_dcb_has_tag_linq' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 `HasTag` compiles to the same tag-table subquery that `QueryByTagsAsync` emits (a correlated `seq_id IN (SELECT seq_id FROM pc_event_tag_{suffix} WHERE value = @p)` predicate), and under conjoined tenancy it is automatically tenant-scoped. AND-ing several `HasTag` calls with normal predicates is supported:
@@ -556,7 +556,7 @@ var aggregated = batch.Events.AggregateByTags<StudentCourseEnrollment>(
 
 await batch.Execute(TestContext.Current.CancellationToken);
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/dcb_tag_queries_in_a_batch.cs#L84-L96' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_dcb_tag_queries_in_a_batch' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/dcb_tag_queries_in_a_batch.cs#L76-L88' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_dcb_tag_queries_in_a_batch' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Unlike [`FetchForWritingByTags`](#fetch-for-writing-consistency-boundary), these reads capture no consistency

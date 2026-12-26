@@ -14,6 +14,11 @@ namespace Polecat.Tests.Daemon;
 ///     The progression rows are seeded directly rather than by running a daemon, so the only writer
 ///     against them is the call under test.
 ///     </para>
+///     <para>
+///     #1280: what reads back through the API (the failure read back whole, a healthy shard, a failureless state
+///     leaving the reason alone) is ExtendedProgressionCompliance's. What stays reads the raw columns, or sends a batch
+///     that mixes a failure with a failureless state.
+///     </para>
 /// </summary>
 public class shard_failure_progression_columns_tests : OneOffConfigurationsContext
 {
@@ -56,63 +61,6 @@ public class shard_failure_progression_columns_tests : OneOffConfigurationsConte
         row.Sequence.ShouldBeNull();
         row.EventType.ShouldBeNull();
         row.TenantId.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task a_failureless_non_start_publication_leaves_the_reason_alone()
-    {
-        await SeedProgressionRowAsync();
-
-        await ((IEventDatabase)theDatabase).WriteExtendedProgressionAsync(
-            Paused(ShardFailureCategory.EventSerialization, 4815, "quest_started"), TestContext.Current.CancellationToken);
-
-        // The load-bearing case: SubscriptionAgent publishes a plain Stopped state (no Failure) right
-        // behind the Paused one, and a heartbeat can arrive with no failure at all. An unconditional
-        // write would erase the reason microseconds after recording it.
-        await ((IEventDatabase)theDatabase).WriteExtendedProgressionAsync(
-            WithoutFailure(ShardAction.Stopped, "Stopped"), TestContext.Current.CancellationToken);
-        await ((IEventDatabase)theDatabase).WriteExtendedProgressionAsync(
-            WithoutFailure(ShardAction.Updated, "Running"), TestContext.Current.CancellationToken);
-
-        var row = await ReadFailureAsync();
-        row.Category.ShouldBe(nameof(ShardFailureCategory.EventSerialization));
-        row.Sequence.ShouldBe(4815);
-    }
-
-    [Fact]
-    public async Task rehydrates_the_failure_on_the_read_side()
-    {
-        await SeedProgressionRowAsync();
-
-        await ((IEventDatabase)theDatabase).WriteExtendedProgressionAsync(
-            Paused(ShardFailureCategory.UnknownEventType, 1623, "trip_started", "tenant-b"), TestContext.Current.CancellationToken);
-
-        // A poller must get the same shape as a live ShardState observer, not just "it's Paused".
-        var states = await theDatabase.AllProjectionProgress(TestContext.Current.CancellationToken);
-        var state = states.Single(x => x.ShardName == TheShard);
-
-        state.Failure.ShouldNotBeNull();
-        state.Failure.Category.ShouldBe(ShardFailureCategory.UnknownEventType);
-        state.Failure.Event.ShouldNotBeNull();
-        state.Failure.Event.Sequence.ShouldBe(1623);
-        state.Failure.Event.EventTypeName.ShouldBe("trip_started");
-        state.Failure.Event.TenantId.ShouldBe("tenant-b");
-
-        // ShardFailure.Detail is exactly what PauseReason has always carried, which is why the reason
-        // text needed no column of its own.
-        state.Failure.Detail.ShouldBe(state.PauseReason);
-    }
-
-    [Fact]
-    public async Task a_healthy_shard_reports_no_failure()
-    {
-        await SeedProgressionRowAsync();
-
-        await ((IEventDatabase)theDatabase).WriteExtendedProgressionAsync(
-            WithoutFailure(ShardAction.Started, "Running"), TestContext.Current.CancellationToken);
-
-        var states = await theDatabase.AllProjectionProgress(TestContext.Current.CancellationToken);
-        states.Single(x => x.ShardName == TheShard).Failure.ShouldBeNull();
     }
 
     [Fact]

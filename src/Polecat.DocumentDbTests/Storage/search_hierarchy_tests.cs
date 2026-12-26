@@ -215,6 +215,11 @@ public class soft_deleted_search_hierarchy_tests: OneOffConfigurationsContext
 /// <summary>
 ///     <see cref="VectorSearchExtensions" /> and <see cref="HybridSearchExtensions" /> over a
 ///     hierarchy. Gated on VECTOR support, which the `edge` lane has none of.
+///     <para>
+///         #1280: the scored vector and hybrid sub-class searches are DocumentSearchCompliance's. What stays runs
+///         Polecat's document-only vector reader, the web-style hybrid leg and a hybrid search for the root, none of
+///         which the shared suite reaches.
+///     </para>
 /// </summary>
 public class vector_search_hierarchy_tests: OneOffConfigurationsContext
 {
@@ -250,20 +255,6 @@ public class vector_search_hierarchy_tests: OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task a_sub_class_scored_search_returns_only_that_sub_class()
-    {
-        var store = await aStoreWithNotesAsync();
-        await using var session = store.QuerySession();
-        var token = TestContext.Current.CancellationToken;
-
-        var hits = await session.VectorSearchWithScoresAsync<SearchHierarchy.Memo>(
-            x => x.Embedding, SearchHierarchy.TowardsMinute, limit: 10, token: token);
-
-        hits.Select(x => x.Document.Id).ShouldBe([SearchHierarchy.TheMemo]);
-        hits.Single().Document.Approver.ShouldBe("jeremy");
-    }
-
-    [Fact]
     public async Task a_search_for_the_root_still_returns_the_whole_hierarchy()
     {
         var store = await aStoreWithNotesAsync();
@@ -276,22 +267,6 @@ public class vector_search_hierarchy_tests: OneOffConfigurationsContext
         // Nearest first, and all three -- the root's search is unchanged.
         hits.Select(x => x.Id).ShouldBe(
             [SearchHierarchy.TheMinute, SearchHierarchy.PlainNote, SearchHierarchy.TheMemo]);
-    }
-
-    [Fact]
-    public async Task a_hybrid_sub_class_search_returns_only_that_sub_class()
-    {
-        var store = await aStoreWithNotesAsync();
-        await using var session = store.QuerySession();
-        var token = TestContext.Current.CancellationToken;
-
-        // Both legs reach the same table, so a discriminator on only one of them lets the siblings
-        // back in through the other.
-        var hits = await session.HybridSearchAsync<SearchHierarchy.Memo>(
-            x => x.Embedding, "fox", SearchHierarchy.TowardsMinute, limit: 10, token: token);
-
-        hits.Select(x => x.Id).ShouldBe([SearchHierarchy.TheMemo]);
-        hits.Single().Approver.ShouldBe("jeremy");
     }
 
     [Fact]

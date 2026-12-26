@@ -12,6 +12,8 @@ public class Issue
     public string Name { get; set; } = string.Empty;
 }
 
+// #1280: assignment, store, insert, update, load, delete by document, Where and OrderBy are StrongTypedDocumentIdCompliance's. What stays is what that suite leaves to the stores:
+// the identity map, delete by id, IsOneOf, bulk insert and Polecat's own CheckExistsAsync query.
 [Collection("integration")]
 public class long_based_document_operations : IntegrationContext
 {
@@ -22,101 +24,6 @@ public class long_based_document_operations : IntegrationContext
     public override async ValueTask InitializeAsync()
     {
         await StoreOptions(opts => { opts.DatabaseSchemaName = "strong_long"; });
-    }
-
-    [Fact]
-    public async Task store_document_will_assign_the_identity()
-    {
-        var issue = new Issue { Name = "Auto" };
-        issue.Id.Value.ShouldBe(0L);
-
-        await using var session = theStore.LightweightSession();
-        session.Store(issue);
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        issue.Id.Value.ShouldBeGreaterThan(0L);
-    }
-
-    [Fact]
-    public async Task store_a_document_smoke_test()
-    {
-        await using var session = theStore.LightweightSession();
-        var issue = new Issue { Name = "Smoke" };
-        session.Store(issue);
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var query = theStore.QuerySession();
-        (await query.Query<Issue>().AnyAsync(TestContext.Current.CancellationToken)).ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task insert_a_document_smoke_test()
-    {
-        await using var session = theStore.LightweightSession();
-        var issue = new Issue { Name = "Inserted" };
-        session.Store(issue);
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var query = theStore.QuerySession();
-        var loaded = await query.LoadAsync<Issue>(issue.Id.Value, TestContext.Current.CancellationToken);
-        loaded.ShouldNotBeNull();
-        loaded!.Name.ShouldBe("Inserted");
-    }
-
-    [Fact]
-    public async Task update_a_document_smoke_test()
-    {
-        await using var session = theStore.LightweightSession();
-        var issue = new Issue { Name = "Original" };
-        session.Store(issue);
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        issue.Name = "Updated";
-        await using var session2 = theStore.LightweightSession();
-        session2.Update(issue);
-        await session2.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var query = theStore.QuerySession();
-        var loaded = await query.LoadAsync<Issue>(issue.Id.Value, TestContext.Current.CancellationToken);
-        loaded.ShouldNotBeNull();
-        loaded!.Name.ShouldBe("Updated");
-    }
-
-    [Fact]
-    public async Task load_document()
-    {
-        await using var session = theStore.LightweightSession();
-        var issue = new Issue { Name = "Load Me" };
-        session.Store(issue);
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var query = theStore.QuerySession();
-        var loaded = await query.LoadAsync<Issue>(issue.Id.Value, TestContext.Current.CancellationToken);
-        loaded.ShouldNotBeNull();
-        loaded!.Id.ShouldBe(issue.Id);
-        loaded.Name.ShouldBe("Load Me");
-    }
-
-    [Fact]
-    public async Task store_assigns_hilo_ids()
-    {
-        await using var session = theStore.LightweightSession();
-        var issues = new List<Issue>();
-        for (var i = 0; i < 5; i++)
-        {
-            var issue = new Issue { Name = $"Issue {i}" };
-            session.Store(issue);
-            issues.Add(issue);
-        }
-
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        foreach (var issue in issues)
-        {
-            issue.Id.Value.ShouldBeGreaterThan(0L);
-        }
-
-        issues.Select(i => i.Id.Value).Distinct().Count().ShouldBe(5);
     }
 
     [Fact]
@@ -149,56 +56,6 @@ public class long_based_document_operations : IntegrationContext
         await using var query = theStore.QuerySession();
         var loaded = await query.LoadAsync<Issue>(issue.Id.Value, TestContext.Current.CancellationToken);
         loaded.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task delete_by_document()
-    {
-        await using var session = theStore.LightweightSession();
-        var issue = new Issue { Name = "Delete Doc" };
-        session.Store(issue);
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var session2 = theStore.LightweightSession();
-        session2.Delete(issue);
-        await session2.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var query = theStore.QuerySession();
-        var loaded = await query.LoadAsync<Issue>(issue.Id.Value, TestContext.Current.CancellationToken);
-        loaded.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task use_in_LINQ_where_clause()
-    {
-        await using var session = theStore.LightweightSession();
-        var issue = new Issue { Name = "LINQ Where" };
-        session.Store(issue);
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var query = theStore.QuerySession();
-        var result = await query.Query<Issue>()
-            .Where(x => x.Id == issue.Id)
-            .FirstOrDefaultAsync(TestContext.Current.CancellationToken);
-
-        result.ShouldNotBeNull();
-        result!.Name.ShouldBe("LINQ Where");
-    }
-
-    [Fact]
-    public async Task use_in_LINQ_order_clause()
-    {
-        await using var session = theStore.LightweightSession();
-        session.Store(new Issue { Name = "A" });
-        session.Store(new Issue { Name = "B" });
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var query = theStore.QuerySession();
-        var results = await query.Query<Issue>()
-            .OrderBy(x => x.Id)
-            .ToListAsync(TestContext.Current.CancellationToken);
-
-        results.Count.ShouldBeGreaterThanOrEqualTo(2);
     }
 
     [Fact]
