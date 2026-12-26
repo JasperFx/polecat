@@ -41,12 +41,14 @@ internal abstract partial class DocumentSessionBase
 
         if (scope is not TenantScopedStorageSession { SharesIdentityState: false })
         {
-            OnDocumentEjected(typeof(T), innerKey);
+            // A sub-class resolves to its hierarchy root's mapping, so mapping.DocumentType is the root. The bespoke
+            // map holds a loaded document under the type it was asked for and under the type it turned out to be, and
+            // the whole hierarchy is one table, so the id leaves the map under the root and every sub-class.
+            OnHierarchyDocumentEjected(mapping.DocumentType, innerKey);
         }
 
-        // As Eject() does: a sub-class's documents are held under the hierarchy's own storage
-        if (mapping.DocumentType != typeof(T)) return;
-
+        // A sub-class's storage forwards to the root's, which holds the closed-shape item map and versions for the
+        // whole hierarchy, so a delete through a sub-class forgets the document there too.
         var storage = scope.StorageFor<T>();
         storage.EjectById(scope, memberKey);
         if (storage is Polecat.Storage.ClosedShape.IPolecatObjectWriteStorage polecat)
