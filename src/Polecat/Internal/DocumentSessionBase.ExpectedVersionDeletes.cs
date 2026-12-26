@@ -82,7 +82,7 @@ internal abstract partial class DocumentSessionBase
         else
         {
             // As Delete<T>(int) does, an int id is accepted for a long-keyed document
-            id = entityOrId is int number && mapping.InnerIdType == typeof(long) ? (long)number : entityOrId;
+            id = WidenIntIdForLongKey(mapping, entityOrId);
         }
 
         var storage = (Polecat.Storage.ClosedShape.IPolecatObjectWriteStorage)scope.StorageFor<T>();
@@ -93,22 +93,8 @@ internal abstract partial class DocumentSessionBase
         _workTracker.Add(new Operations.ClosedShapeOperationAdapter(deletion, scope, isDocument ? entityOrId : id,
             isDocument ? mapping.GetId(entityOrId) : id));
 
-        // As Marten's does, an identity-map session forgets the document it is deleting: its identity map, the
-        // closed-shape item map and the tracked version (#959), as Eject() drops them. Not _workTracker.EjectDocument, which would drop this delete.
-        OnDocumentEjected(typeof(T), isDocument ? mapping.GetId(entityOrId) : mapping.UnwrapIdentity(id, "id"));
-        if (mapping.DocumentType == typeof(T))
-        {
-            Weasel.Storage.IStorageSession session = this;
-            var own = session.StorageFor<T>();
-            // The identity map is keyed by the member's own type, a strong-typed id's wrapper included
-            var key = isDocument ? mapping.GetRawId(entityOrId)
-                : mapping.IdType.IsInstanceOfType(id) ? id : mapping.WrapId(id);
-            own.EjectById(session, key);
-            if (own is Polecat.Storage.ClosedShape.IPolecatObjectWriteStorage polecat)
-            {
-                polecat.ClearTrackedVersions(session, key);
-            }
-        }
+        // As an ordinary Delete() does, an identity-map session forgets the document it is deleting
+        ForgetDeletedDocument<T>(mapping, isDocument ? entityOrId : null, id, scope);
 
         // The same in-memory bookkeeping as Delete(entity), marten#6313 included: an already-deleted document keeps
         // its DeletedAt

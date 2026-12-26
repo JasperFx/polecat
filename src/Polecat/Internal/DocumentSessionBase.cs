@@ -662,6 +662,7 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
         var deletion = storage.DeleteForDocument(document, TenantId);
         _workTracker.Add(new Operations.ClosedShapeOperationAdapter(
             deletion, session, document, provider.Mapping.GetId(document)));
+        ForgetDeletedDocument<T>(provider.Mapping, document, document, session);
 
         // Sync ISoftDeleted properties in memory
         // marten#6313: a soft delete of a document that is already deleted is a no-op in the database (#419), so it
@@ -700,10 +701,13 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
     private void DeleteByObjectId<T>(object id) where T : notnull
     {
         assertNotDisposed();
+        var mapping = _providers.GetProvider<T>().Mapping;
+        id = WidenIntIdForLongKey(mapping, id);
         var session = (Weasel.Storage.IStorageSession)this;
         var storage = (Polecat.Storage.ClosedShape.IPolecatObjectStorage<T>)session.StorageFor<T>();
         _workTracker.Add(new Operations.ClosedShapeOperationAdapter(
             storage.DeletionForObjectId(id, TenantId), session, id, id));
+        ForgetDeletedDocument<T>(mapping, null, id, session);
     }
 
     // #273 E2e: hard deletions route through the closed-shape storage layer.
@@ -712,9 +716,10 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
         assertNotDisposed();
         var session = (Weasel.Storage.IStorageSession)this;
         var storage = (Weasel.Storage.IDocumentStorage<T>)session.StorageFor<T>();
+        var mapping = _providers.GetProvider<T>().Mapping;
         _workTracker.Add(new Operations.ClosedShapeOperationAdapter(
-            storage.HardDeleteForDocument(document, TenantId), session, document,
-            _providers.GetProvider<T>().Mapping.GetId(document)));
+            storage.HardDeleteForDocument(document, TenantId), session, document, mapping.GetId(document)));
+        ForgetDeletedDocument<T>(mapping, document, document, session);
     }
 
     public void HardDelete<T>(Guid id) where T : notnull => HardDeleteByObjectId<T>(id);
@@ -728,10 +733,13 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
     private void HardDeleteByObjectId<T>(object id) where T : notnull
     {
         assertNotDisposed();
+        var mapping = _providers.GetProvider<T>().Mapping;
+        id = WidenIntIdForLongKey(mapping, id);
         var session = (Weasel.Storage.IStorageSession)this;
         var storage = (Polecat.Storage.ClosedShape.IPolecatObjectStorage<T>)session.StorageFor<T>();
         _workTracker.Add(new Operations.ClosedShapeOperationAdapter(
             storage.HardDeletionForObjectId(id, TenantId), session, id, id));
+        ForgetDeletedDocument<T>(mapping, null, id, session);
     }
 
     public void DeleteWhere<T>(Expression<Func<T, bool>> predicate) where T : notnull

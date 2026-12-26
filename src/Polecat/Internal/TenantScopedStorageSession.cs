@@ -36,6 +36,9 @@ internal sealed class TenantScopedStorageSession : IStorageSession
 
     internal IStorageSession Inner => _inner;
 
+    /// <summary>True when this scope aliases the parent's identity map and version tracker.</summary>
+    internal bool SharesIdentityState => _shareIdentityState;
+
     // ---- IMetadataContext (session-level metadata is the parent's) ----
 
     public string? CausationId
