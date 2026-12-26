@@ -247,8 +247,9 @@ public partial class PolecatDocumentComplianceFixture : DocumentStorageComplianc
         AssertConcurrencyIsOn(config);
 
         // Polecat applies schema changes explicitly rather than lazily, and the suite's very first
-        // act may be a read against a table nothing has written yet.
-        await _store.Database.ApplyAllConfiguredChangesToDatabaseAsync();
+        // act may be a read against a table nothing has written yet. #1184: retried once on SQL Server
+        // 2022's framing error.
+        await _store.Database.ApplyAllConfiguredChangesForSetUpAsync();
 
         // Every document type the suite declares gets its table up front, so a query-first test does
         // not race table creation.

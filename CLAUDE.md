@@ -395,6 +395,12 @@ Every test job runs a Nuke target — `CIPolecat`, `CIAspNetCore`, `CIEfCore` (`
     and a pass on it is reported as flaky like any other. Do not widen it into a general retry: a failure that is not
     exactly this signature, a genuine syntax error included, still fails on its first attempt. If it starts firing
     often, read #1184 before anything else.
+  - **In front of it, the harness retries a fixture's schema setup once, in process**, on the same signature held
+    tighter (a `SqlException` whose first error is number 102, message exactly "Incorrect syntax near '…'." over one to
+    four non-ASCII characters): `Polecat.TestUtils/SqlServerFramingRetry.cs`, used through
+    `ApplyAllConfiguredChangesForSetUpAsync()` by the compliance fixtures, `DefaultStoreFixture`, `IntegrationContext`,
+    `OneOffConfigurationsContext` and two AspNetCore fixtures. Each retry is logged (test output, xUnit diagnostic
+    message, stderr) because Bobcat's ledger never sees it. Use it for setup only, never around a fact's own body.
 - **Stalls (a test in flight past 5 minutes) and a 30s heartbeat are reported, never acted on.**
 - **The TRX** the reporter reads is Bobcat's `RunReport.WriteTrx` (bobcat#699), checked for one result
   per test before the run exits — a short TRX reports nothing rather than failing.

@@ -45,9 +45,11 @@ public partial class PolecatComplianceFixture : EventStoreComplianceFixture<IDoc
         // #593: and once per DATABASE, not once. A tenant database left unprovisioned fails on its
         // first write with a missing-table error, which reads as a suite bug rather than as the
         // fixture never having migrated it. Mirrors PolecatActivator's own loop.
+        //
+        // #1184: retried once on SQL Server 2022's framing error, which this call is where it has mostly shown
         foreach (var database in await DatabasesAsync().ConfigureAwait(false))
         {
-            await database.ApplyAllConfiguredChangesToDatabaseAsync().ConfigureAwait(false);
+            await database.ApplyAllConfiguredChangesForSetUpAsync().ConfigureAwait(false);
         }
     }
 
