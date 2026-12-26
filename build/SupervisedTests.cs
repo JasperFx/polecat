@@ -420,11 +420,14 @@ partial class Build
             supervisor.TestFilter = byName;
         }
 
-        // Opt-in retries only: Bobcat's DefaultFailurePolicy retries a test that says
-        // [Trait("Retry", "2")], once, in a fresh process. The budget is the build's.
+        // Opt-in retries, with one exception: Bobcat's DefaultFailurePolicy retries a test that says
+        // [Trait("Retry", "2")], once, in a fresh process, and SqlServerFramingRetryPolicy, which runs first,
+        // retries any test once on exactly #1184's signature (a syntax error whose token is not SQL text). The
+        // budget is the build's and covers both, so --disable-test-retry turns both off.
         supervisor.RetryBudget = DisableTestRetry
             ? RetryBudget.None
             : new RetryBudget { MaxAttemptsPerTest = MaxAttemptsPerTest, MaxRetriesPerRun = MaxRetriesPerRun };
+        supervisor.AddFailurePolicy(new SqlServerFramingRetryPolicy());
 
         // A fresh-process retry with every lane still resident is workers + 1 hosts at once; that
         // OOM-killed 16GB runners twice in Wolverine's rollout, both times during a retry.
