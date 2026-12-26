@@ -2338,13 +2338,17 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
         {
             var session = (Weasel.Storage.IStorageSession)this;
             var storage = session.StorageFor<T>();
-            storage.EjectById(session, id);
+
+            // The closed-shape item map is keyed by the member's own type, a strong-typed id's wrapper included, and
+            // Weasel's EjectById casts to it: the inner value GetId returns threw InvalidCastException there.
+            var memberKey = provider.Mapping.GetRawId(document);
+            storage.EjectById(session, memberKey);
 
             // #959: Weasel's EjectById drops the identity-map entry but not the version the session
             // tracked for the id, which Polecat's own storage always cleared too.
             if (storage is Storage.ClosedShape.IPolecatObjectWriteStorage polecat)
             {
-                polecat.ClearTrackedVersions(session, id);
+                polecat.ClearTrackedVersions(session, memberKey);
             }
         }
     }
@@ -2377,6 +2381,15 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
     ///     to remove from the identity map.
     /// </summary>
     protected virtual void OnDocumentEjected(Type documentType, object id)
+    {
+        // No-op in lightweight session
+    }
+
+    /// <summary>
+    ///     Called when a document is deleted, with its hierarchy root (the document type itself outside a
+    ///     hierarchy). Override in IdentityMap session to remove the id under the root and every sub-class.
+    /// </summary>
+    protected virtual void OnHierarchyDocumentEjected(Type rootType, object id)
     {
         // No-op in lightweight session
     }
