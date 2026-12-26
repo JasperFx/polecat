@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+using System.Collections.Immutable;
 using JasperFx;
 using Polecat.Linq;
 using Polecat.Tests.Harness;
@@ -133,6 +135,67 @@ public class contains_with_a_comparer : IntegrationContext
         var ids = new HashSet<Guid> { blue.Id };
 
         (await query.Query<ComparerContainsDoc>().Where(x => ids.Contains(x.Id)).ToListAsync(Token))
+            .Select(x => x.Name).ShouldBe(["Blue"]);
+    }
+
+    [Fact]
+    public async Task other_sets_with_a_comparer_of_their_own_are_refused()
+    {
+        var sorted = new SortedSet<string>(StringComparer.OrdinalIgnoreCase) { "Red" };
+        var frozen = new[] { "Red" }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+        var immutable = ImmutableHashSet.Create(StringComparer.OrdinalIgnoreCase, "Red");
+        var immutableSorted = ImmutableSortedSet.Create(StringComparer.OrdinalIgnoreCase, "Red");
+
+        await assertRefused(x => sorted.Contains(x.Name));
+        await assertRefused(x => frozen.Contains(x.Name));
+        await assertRefused(x => immutable.Contains(x.Name));
+        await assertRefused(x => immutableSorted.Contains(x.Name));
+    }
+
+    [Fact]
+    public async Task other_sets_with_a_comparer_of_their_own_are_refused_behind_an_interface()
+    {
+        IReadOnlySet<string> sorted = new SortedSet<string>(StringComparer.OrdinalIgnoreCase) { "Red" };
+        IReadOnlySet<string> frozen = new[] { "Red" }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+        ISet<string> immutable = ImmutableHashSet.Create(StringComparer.OrdinalIgnoreCase, "Red");
+        IEnumerable<string> immutableSorted = ImmutableSortedSet.Create(StringComparer.OrdinalIgnoreCase, "Red");
+
+        await assertRefused(x => sorted.Contains(x.Name));
+        await assertRefused(x => frozen.Contains(x.Name));
+        await assertRefused(x => immutable.Contains(x.Name));
+        await assertRefused(x => immutableSorted.Contains(x.Name));
+    }
+
+    [Fact]
+    public async Task other_sets_with_the_default_comparer_translate()
+    {
+        var sorted = new SortedSet<string> { "Blue" };
+        var frozen = new[] { "Blue" }.ToFrozenSet();
+        var immutable = ImmutableHashSet.Create("Blue");
+        var immutableSorted = ImmutableSortedSet.Create("Blue");
+
+        await using var query = theStore.QuerySession();
+        (await query.Query<ComparerContainsDoc>().Where(x => sorted.Contains(x.Name)).ToListAsync(Token))
+            .Select(x => x.Name).ShouldBe(["Blue"]);
+        (await query.Query<ComparerContainsDoc>().Where(x => frozen.Contains(x.Name)).ToListAsync(Token))
+            .Select(x => x.Name).ShouldBe(["Blue"]);
+        (await query.Query<ComparerContainsDoc>().Where(x => immutable.Contains(x.Name)).ToListAsync(Token))
+            .Select(x => x.Name).ShouldBe(["Blue"]);
+        (await query.Query<ComparerContainsDoc>().Where(x => immutableSorted.Contains(x.Name)).ToListAsync(Token))
+            .Select(x => x.Name).ShouldBe(["Blue"]);
+    }
+
+    [Fact]
+    public async Task other_sets_of_ids_with_the_default_comparer_translate()
+    {
+        await using var query = theStore.QuerySession();
+        var blue = (await query.Query<ComparerContainsDoc>().Where(x => x.Name == "Blue").ToListAsync(Token)).Single();
+        var frozen = new[] { blue.Id }.ToFrozenSet();
+        var sorted = new SortedSet<Guid> { blue.Id };
+
+        (await query.Query<ComparerContainsDoc>().Where(x => frozen.Contains(x.Id)).ToListAsync(Token))
+            .Select(x => x.Name).ShouldBe(["Blue"]);
+        (await query.Query<ComparerContainsDoc>().Where(x => sorted.Contains(x.Id)).ToListAsync(Token))
             .Select(x => x.Name).ShouldBe(["Blue"]);
     }
 

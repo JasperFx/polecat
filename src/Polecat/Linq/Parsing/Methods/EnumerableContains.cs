@@ -38,7 +38,10 @@ internal class EnumerableContains : IMethodCallParser
                 // marten#6382: a set of ids is as ordinary a source as a list of them
                 objType.GetGenericTypeDefinition() == typeof(HashSet<>) ||
                 objType.GetGenericTypeDefinition() == typeof(ISet<>) ||
-                objType.GetGenericTypeDefinition() == typeof(IReadOnlySet<>)))
+                objType.GetGenericTypeDefinition() == typeof(IReadOnlySet<>) ||
+                // The other sets in the box, so that one with the default comparer translates like a HashSet<T>
+                // and one with a comparer of its own is refused by SetComparers rather than by name
+                SetComparers.IsSetType(objType)))
             {
                 return true;
             }
@@ -185,10 +188,10 @@ internal class EnumerableContains : IMethodCallParser
         if (SetComparers.HasOneOfItsOwn(values))
         {
             throw new BadLinqExpressionException(
-                $"Polecat cannot translate '{expression}' to SQL: the HashSet<T> was built with an "
-                + "IEqualityComparer of its own, which cannot run there, and SQL Server compares the values with "
-                + "the column's own collation. Use a set built without a comparer, or filter in memory after the "
-                + "query.");
+                $"Polecat cannot translate '{expression}' to SQL: the set was built with a comparer of its own "
+                + "(an IEqualityComparer or IComparer), which cannot run there, and SQL Server compares the values "
+                + "with the column's own collation. Use a set built without a comparer, or filter in memory after "
+                + "the query.");
         }
 
         var list = new List<object?>();
@@ -286,13 +289,23 @@ internal class OpenjsonContainsFilter : ISqlFragment
 }
 
 /// <summary>
-///     Whether a captured <c>HashSet&lt;T&gt;</c> was built with a comparer of its own. Its <c>Contains</c> asks that
-///     comparer, the way an explicit <c>Contains(value, comparer)</c> does, so it is refused for the same reason: the
-///     comparer is .NET code SQL Server cannot run. A set built with no comparer, or with
-///     <c>EqualityComparer&lt;T&gt;.Default</c>, reports the default one and translates.
+///     Whether a captured set was built with a comparer of its own: a <c>HashSet&lt;T&gt;</c>, <c>SortedSet&lt;T&gt;</c>,
+///     <c>FrozenSet&lt;T&gt;</c>, <c>ImmutableHashSet&lt;T&gt;</c> or <c>ImmutableSortedSet&lt;T&gt;</c>. Its
+///     <c>Contains</c> asks that comparer, the way an explicit <c>Contains(value, comparer)</c> does, so it is refused
+///     for the same reason: the comparer is .NET code SQL Server cannot run. A set built with no comparer, or with
+///     <c>EqualityComparer&lt;T&gt;.Default</c> (<c>Comparer&lt;T&gt;.Default</c> for a sorted set), reports the
+///     default one and translates.
 /// </summary>
 internal static class SetComparers
 {
+    // FrozenSet<T> is abstract and SortedSet<T> has a view subclass, so a set is found by walking its base types
+    private static readonly Type[] SetTypes =
+    [
+        typeof(HashSet<>), typeof(SortedSet<>), typeof(System.Collections.Frozen.FrozenSet<>),
+        typeof(System.Collections.Immutable.ImmutableHashSet<>),
+        typeof(System.Collections.Immutable.ImmutableSortedSet<>)
+    ];
+
     private interface IProbe
     {
         bool HasOneOfItsOwn(object set);
@@ -300,26 +313,47 @@ internal static class SetComparers
 
     private sealed class Probe<T> : IProbe
     {
-        public bool HasOneOfItsOwn(object set)
-            => !Equals(((HashSet<T>)set).Comparer, EqualityComparer<T>.Default);
+        public bool HasOneOfItsOwn(object set) => set switch
+        {
+            HashSet<T> hashSet => !Equals(hashSet.Comparer, EqualityComparer<T>.Default),
+            SortedSet<T> sortedSet => !Equals(sortedSet.Comparer, Comparer<T>.Default),
+            System.Collections.Frozen.FrozenSet<T> frozen => !Equals(frozen.Comparer, EqualityComparer<T>.Default),
+            System.Collections.Immutable.ImmutableHashSet<T> immutable
+                => !Equals(immutable.KeyComparer, EqualityComparer<T>.Default),
+            System.Collections.Immutable.ImmutableSortedSet<T> immutableSorted
+                => !Equals(immutableSorted.KeyComparer, Comparer<T>.Default),
+            _ => false
+        };
     }
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, IProbe> Probes = new();
 
+    /// <summary>Whether <paramref name="type" /> is, or derives from, one of the set types whose comparer is checked.</summary>
+    public static bool IsSetType(Type type) => SetTypeOf(type) != null;
+
+    private static Type? SetTypeOf(Type? type)
+    {
+        for (; type != null && type != typeof(object); type = type.BaseType)
+        {
+            if (type.IsGenericType && SetTypes.Contains(type.GetGenericTypeDefinition())) return type;
+        }
+
+        return null;
+    }
+
     [UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode",
-        Justification = "Closes Probe<T> over the element type of a HashSet<T> the query captured. HashSet<T> already "
-                        + "uses EqualityComparer<T>.Default for that T, so the instantiation exists; the LINQ parser "
-                        + "compiles constant sub-expressions at runtime anyway (see WhereClauseParser).")]
+        Justification = "Closes Probe<T> over the element type of a set the query captured. The set already uses "
+                        + "EqualityComparer<T>.Default or Comparer<T>.Default for that T, so the instantiation "
+                        + "exists; the LINQ parser compiles constant sub-expressions at runtime anyway (see "
+                        + "WhereClauseParser).")]
     [UnconditionalSuppressMessage("Trimming", "IL2070",
         Justification = "Probe<T> is a private type of this assembly with a public parameterless constructor.")]
     public static bool HasOneOfItsOwn(object? values)
     {
-        var type = values?.GetType();
-        if (type is not { IsGenericType: true } || type.GetGenericTypeDefinition() != typeof(HashSet<>)) return false;
+        if (values == null || SetTypeOf(values.GetType()) is not { } setType) return false;
 
-        var probe = Probes.GetOrAdd(type,
-            static setType => (IProbe)Activator.CreateInstance(
-                typeof(Probe<>).MakeGenericType(setType.GetGenericArguments()[0]))!);
-        return probe.HasOneOfItsOwn(values!);
+        var probe = Probes.GetOrAdd(setType.GetGenericArguments()[0],
+            static elementType => (IProbe)Activator.CreateInstance(typeof(Probe<>).MakeGenericType(elementType))!);
+        return probe.HasOneOfItsOwn(values);
     }
 }

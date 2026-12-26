@@ -162,7 +162,7 @@ var everyThird = await session.Query<Product>()
 
 ### Contains() over a Local Collection {#contains-over-a-local-collection}
 
-`Contains()` over a local array, `List<T>` or `HashSet<T>` is a SQL `IN`, and `IsOneOf()` and `In()` are the same
+`Contains()` over a local array, `List<T>` or set is a SQL `IN`, and `IsOneOf()` and `In()` are the same
 thing written from the member's side:
 
 <!-- snippet: sample_polecat_linq_contains_over_a_local_collection -->
@@ -189,10 +189,12 @@ SQL Server's limit of 2100 parameters to a command.
 with a `BadLinqExpressionException`, over a local collection and over a child collection alike. SQL Server compares
 the values by the column's collation, and a .NET comparer can't run there. Before 6.6 the comparer was dropped
 without a word, so the match followed the collation, which is case-insensitive by default. A `null` comparer is the
-same as leaving it out. A captured `HashSet<T>` built with a comparer of its own, such as
+same as leaving it out. A captured set built with a comparer of its own, such as
 `new HashSet<string>(StringComparer.OrdinalIgnoreCase)`, is refused for the same reason, because its `Contains()`
-asks that comparer. A set built with no comparer, or with `EqualityComparer<T>.Default`, translates as before.
-<Badge type="tip" text="6.6" />
+asks that comparer. That covers `HashSet<T>`, `SortedSet<T>`, `FrozenSet<T>`, `ImmutableHashSet<T>` and
+`ImmutableSortedSet<T>`, held in a variable of their own type or of an interface such as `IReadOnlySet<T>`. A set
+built with no comparer, or with `EqualityComparer<T>.Default` (`Comparer<T>.Default` for a sorted set), translates
+like any other local collection. <Badge type="tip" text="6.6" />
 
 ### Child Collections
 
