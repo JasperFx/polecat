@@ -54,6 +54,8 @@ internal class EnumerableContains : IMethodCallParser
 
     public ISqlFragment Parse(IMemberResolver memberFactory, MethodCallExpression expression, bool positive)
     {
+        AssertNoComparer(expression);
+
         // Check if this is a collection property contains: x.Tags.Contains("value")
         if (IsCollectionPropertyContains(expression))
         {
@@ -64,6 +66,24 @@ internal class EnumerableContains : IMethodCallParser
         return ParseListContainsMember(memberFactory, expression, positive);
     }
 
+    /// <summary>
+    ///     <c>Enumerable.Contains(source, value, comparer)</c> and <c>MemoryExtensions.Contains(span, value, comparer)</c>
+    ///     used to translate with the comparer dropped, so <c>names.Contains(x.Name, StringComparer.Ordinal)</c> matched
+    ///     by the column's collation instead. A .NET comparer cannot run in SQL Server, so the overload is refused, as an
+    ///     <c>OrderBy</c> comparer (gh-1011) and a join comparer (gh-1015) are. A null comparer, which is what .NET 10's
+    ///     optional parameter carries, is the overload without one.
+    /// </summary>
+    private static void AssertNoComparer(MethodCallExpression expression)
+    {
+        if (expression.Object != null || expression.Arguments.Count < 3) return;
+        if (expression.Arguments[2] is ConstantExpression { Value: null }) return;
+
+        throw new BadLinqExpressionException(
+            $"Polecat cannot translate '{expression}' to SQL: the Contains() overload that takes an "
+            + "IEqualityComparer cannot run there, and SQL Server compares the values with the column's own "
+            + "collation. Drop the comparer, or filter in memory after the query.");
+    }
+
     private static bool IsCollectionPropertyContains(MethodCallExpression expression)
     {
         // Instance method: x.Tags.Contains("value")
@@ -72,17 +92,16 @@ internal class EnumerableContains : IMethodCallParser
             return IsDocumentMember(memberExpr);
         }
 
-        // Static Enumerable.Contains: first arg is the source
-        if (expression.Method.DeclaringType == typeof(Enumerable) && expression.Arguments.Count == 2)
+        // Static Enumerable.Contains: first arg is the source. A third, the comparer, can only be null by now.
+        if (expression.Method.DeclaringType == typeof(Enumerable) && expression.Arguments.Count >= 2)
         {
             return expression.Arguments[0] is MemberExpression me && IsDocumentMember(me);
         }
 
         // #840: C# 14 binds x.Arr.Contains("a") on an array to MemoryExtensions, with the array inside
         // an implicit conversion to ReadOnlySpan<T>. .NET 10 adds an optional comparer, which a plain
-        // call leaves null. A comparer that is really there has no SQL.
-        if (expression.Method.DeclaringType == typeof(MemoryExtensions) && expression.Arguments.Count >= 2
-            && (expression.Arguments.Count == 2 || expression.Arguments[2] is ConstantExpression { Value: null }))
+        // call leaves null; one that is really there was refused by AssertNoComparer.
+        if (expression.Method.DeclaringType == typeof(MemoryExtensions) && expression.Arguments.Count >= 2)
         {
             return UnwrapToMember(expression.Arguments[0]) is MemberExpression me && IsDocumentMember(me);
         }
