@@ -41,6 +41,12 @@ The index has to be known before the query runs: a constant, a captured local or
 reads as missing, so it matches no comparison and a scalar `Select` of it reads the type's default, where
 LINQ-to-Objects would throw. A negative index is refused.
 
+A member declared as `IReadOnlyDictionary<TKey, TValue>` is a dictionary like any other: its indexer and `Count`
+read the JSON object's keys. `ContainsKey()`, `Keys`, `Values`, `Any()` over the entries and `Contains()` of a
+`KeyValuePair` have no translation for any dictionary, and are refused with a `BadLinqExpressionException`
+<Badge type="tip" text="6.6" />. Before 6.6, `Contains()` of an entry failed in SqlClient instead, for a member
+declared as `Dictionary<,>` or `IReadOnlyDictionary<,>`.
+
 ## SelectMany
 
 `SelectMany()` flattens a collection the documents hold, of child documents or of values, enums and strings:

@@ -134,9 +134,13 @@ internal sealed class SubClassPolecatStorage<T, TRoot, TId>
     public IDeletion HardDeletionForDocument(object document, string tenantId)
         => ParentBridge.HardDeletionForDocument(document, tenantId);
 
-    // The root's identity map and version tracker, as Weasel's own EjectById forwards to the root.
-    public void EjectTracked(IStorageSession session, object id)
-        => ParentBridge.EjectTracked(session, id);
+    public void ClearTrackedVersions(IStorageSession session, object id)
+        => ParentBridge.ClearTrackedVersions(session, id);
+
+    // #1273: the root's table, so the root's statement, as Weasel's sub-class storage does for the typed overloads
+    public IVersionCheckedDeletion VersionCheckedDeletionForObjectId(object id, Guid? version, long? revision,
+        string tenantId)
+        => ParentBridge.VersionCheckedDeletionForObjectId(id, version, revision, tenantId);
 }
 
 /// <summary>

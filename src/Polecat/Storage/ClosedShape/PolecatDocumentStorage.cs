@@ -61,14 +61,19 @@ internal interface IPolecatObjectWriteStorage
     IDeletion HardDeletionForDocument(object document, string tenantId);
 
     /// <summary>
-    ///     Drop the id from the session's identity map (<c>ItemMap</c>) and forget the version or revision
-    ///     it tracked for it. The session's <c>Eject</c> and its deletions call it with the id the session
-    ///     carries, which for a strong-typed id is the inner value: this storage converts it to its own
-    ///     <c>TId</c> first, because Weasel's <c>EjectById</c> casts straight to <c>TId</c> and would throw
-    ///     on the inner value. #959: Weasel's <c>EjectById</c> drops the identity-map entry but not the
-    ///     tracked version, which Polecat's own storage always cleared too.
+    ///     #959: forget the version or revision the session tracked for this id. The session's
+    ///     <c>Eject</c> calls it after Weasel's <c>EjectById</c>, which drops the identity-map entry
+    ///     but not the tracked version.
     /// </summary>
-    void EjectTracked(IStorageSession session, object id);
+    void ClearTrackedVersions(IStorageSession session, object id);
+
+    /// <summary>
+    ///     #1273: the object-id twin of Weasel's <c>DeleteForIdExpectedVersion</c> (when
+    ///     <paramref name="version" /> is set) or <c>DeleteForIdExpectedRevision</c> (when
+    ///     <paramref name="revision" /> is), for the session's DeleteExpectedVersion / DeleteExpectedRevision.
+    /// </summary>
+    IVersionCheckedDeletion VersionCheckedDeletionForObjectId(object id, Guid? version, long? revision,
+        string tenantId);
 }
 
 /// <summary>
@@ -284,13 +289,18 @@ internal interface IPolecatClosedShapeStorage<TDoc, TId>
     IDeletion IPolecatObjectWriteStorage.HardDeletionForDocument(object document, string tenantId)
         => HardDeleteForDocument((TDoc)document, tenantId);
 
-    void IPolecatObjectWriteStorage.EjectTracked(IStorageSession session, object id)
+    void IPolecatObjectWriteStorage.ClearTrackedVersions(IStorageSession session, object id)
     {
         var typed = PolecatRules.NormalizeId(id);
-        EjectById(session, typed);
         session.Versions.ClearVersion<TDoc, TId>(typed);
         session.Versions.ClearRevision<TDoc, TId>(typed);
     }
+
+    IVersionCheckedDeletion IPolecatObjectWriteStorage.VersionCheckedDeletionForObjectId(object id, Guid? version,
+        long? revision, string tenantId)
+        => version.HasValue
+            ? DeleteForIdExpectedVersion(PolecatRules.NormalizeId(id), version.Value, tenantId)
+            : DeleteForIdExpectedRevision(PolecatRules.NormalizeId(id), revision!.Value, tenantId);
 
     // ---- IPolecatBatchLoadStorage (#273 doc-side convergence) ----
 

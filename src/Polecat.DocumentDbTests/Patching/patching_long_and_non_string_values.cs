@@ -623,6 +623,38 @@ public class patching_long_and_non_string_values: OneOffConfigurationsContext
         (await loadAsync(id)).OtherText.ShouldBeNull();
     }
 
+    /// <summary>
+    ///     marten#6437: a Rename or Duplicate whose source is under a parent the stored document does not have, in a
+    ///     unit of work with other work, saves. Marten set <c>data</c> to NULL there and failed the whole save. The rename
+    ///     leaves the document alone; the duplicate clears its destination, as for any absent source here.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task rename_and_duplicate_from_under_an_absent_parent_save_with_the_rest(bool nativeJson)
+    {
+        ConfigureFor(nativeJson);
+
+        var id = await storeAsync(new Doc { Number = 6, OtherText = "kept", ThirdText = "stale" });
+        var other = new Doc { Id = Guid.NewGuid(), Number = 7 };
+
+        await using (var session = theStore.LightweightSession())
+        {
+            session.Patch<Doc>(id).Rename("Legacy", x => x.Inner!.OtherText!);
+            session.Patch<Doc>(id).Rename("Legacy", x => x.OtherText!);
+            session.Patch<Doc>(id).Duplicate(x => x.Inner!.Text, x => x.ThirdText);
+            session.Store(other);
+            await session.SaveChangesAsync(Ct);
+        }
+
+        var loaded = await loadAsync(id);
+        loaded.Number.ShouldBe(6);
+        loaded.OtherText.ShouldBe("kept");
+        loaded.Inner.ShouldBeNull();
+        loaded.ThirdText.ShouldBeNull();
+        (await loadAsync(other.Id)).Number.ShouldBe(7);
+    }
+
     // ---- elements written back through OPENJSON ---------------------------------------------------
 
     [Theory]
@@ -808,6 +840,40 @@ public class patching_long_and_non_string_values: OneOffConfigurationsContext
         await patchAsync(id, p => p.Remove(x => x.Kids, kid, action));
 
         (await loadAsync(id)).Kids.ShouldBe([null, new Child("other", 2)]);
+    }
+
+    /// <summary>
+    ///     marten#6383: the default <see cref="RemoveAction.RemoveFirst" /> takes only the first equal element, a repeated
+    ///     string or object as much as a number (the shared <c>remove_takes_the_first_match_by_default</c> repeats a
+    ///     number only), and <see cref="RemoveAction.RemoveAll" /> every one.
+    /// </summary>
+    [Theory]
+    [InlineData(true, RemoveAction.RemoveFirst)]
+    [InlineData(false, RemoveAction.RemoveFirst)]
+    [InlineData(true, RemoveAction.RemoveAll)]
+    [InlineData(false, RemoveAction.RemoveAll)]
+    public async Task remove_of_a_repeated_string_honours_the_action(bool nativeJson, RemoveAction action)
+    {
+        ConfigureFor(nativeJson);
+
+        var id = await storeAsync(new Doc { Tags = ["a", "b", "a", "c", "a"] });
+        await patchAsync(id, p => p.Remove(x => x.Tags, "a", action));
+
+        (await loadAsync(id)).Tags.ShouldBe(action == RemoveAction.RemoveAll ? ["b", "c"] : ["b", "a", "c", "a"]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task remove_of_a_repeated_object_takes_only_the_first_by_default(bool nativeJson)
+    {
+        ConfigureFor(nativeJson);
+        var kid = new Child("kid", 1);
+
+        var id = await storeAsync(new Doc { Kids = [new Child("other", 2), kid, kid, new Child("last", 3), kid] });
+        await patchAsync(id, p => p.Remove(x => x.Kids, kid));
+
+        (await loadAsync(id)).Kids.ShouldBe([new Child("other", 2), kid, new Child("last", 3), kid]);
     }
 
     [Theory]

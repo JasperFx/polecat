@@ -23,13 +23,13 @@ public class EjectedMuseum : EjectedPlace
 }
 
 /// <summary>
-///     A document an identity-map session deletes leaves its identity map at once, as Marten's
-///     <c>Delete()</c> ejects it (<c>storage.Eject</c> / <c>ejectById</c>), so the session's next load of
-///     that id reads the database instead of answering with the instance it deleted. Run against a
-///     single-tenanted store, where a tenant view shares its parent's identity map, and a conjoined one,
-///     where each tenant view keeps its own.
+///     The corners of an identity-map session forgetting a document it deletes that
+///     <c>identity_map_forgets_deleted_documents</c> leaves open: a document of a hierarchy, loaded as both
+///     the root and the sub-class it is; <c>Eject</c> of a strong-typed id; a new document stored under a
+///     deleted id; and a save that fails, which behaves as Marten's does. Run against a single-tenanted
+///     store, where a tenant view shares its parent's identity map, and a conjoined one, where it keeps its own.
 /// </summary>
-public abstract class delete_ejects_from_identity_map : OneOffConfigurationsContext
+public abstract class identity_map_deletes_across_ids_and_hierarchies : OneOffConfigurationsContext
 {
     protected const string Tenant = "red";
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -78,81 +78,6 @@ public abstract class delete_ejects_from_identity_map : OneOffConfigurationsCont
 
     [Theory]
     [MemberData(nameof(Deletions))]
-    public async Task a_deleted_document_is_not_answered_from_the_identity_map(string deletion)
-    {
-        var doc = await SeedAsync(SeedTenant);
-
-        await using var tracked = theStore.IdentitySession(new SessionOptions { TenantId = SeedTenant });
-        var loaded = await tracked.LoadAsync<VersionedDoc>(doc.Id, Ct);
-        loaded.ShouldNotBeNull();
-
-        Remove(tracked, deletion, loaded, loaded.Id);
-        await tracked.SaveChangesAsync(Ct);
-
-        (await tracked.LoadAsync<VersionedDoc>(doc.Id, Ct)).ShouldBeNull();
-    }
-
-    [Theory]
-    [MemberData(nameof(Deletions))]
-    public async Task a_deleted_document_is_ejected_as_soon_as_the_deletion_is_queued(string deletion)
-    {
-        var doc = await SeedAsync(SeedTenant);
-
-        await using var tracked = theStore.IdentitySession(new SessionOptions { TenantId = SeedTenant });
-        var loaded = await tracked.LoadAsync<VersionedDoc>(doc.Id, Ct);
-        loaded.ShouldNotBeNull();
-
-        Remove(tracked, deletion, loaded, loaded.Id);
-
-        // Nothing is saved yet, so the row is still there, but the session no longer holds the instance.
-        var reread = await tracked.LoadAsync<VersionedDoc>(doc.Id, Ct);
-        reread.ShouldNotBeNull();
-        reread.ShouldNotBeSameAs(loaded);
-    }
-
-    [Theory]
-    [MemberData(nameof(Deletions))]
-    public async Task a_document_deleted_through_a_tenant_view_is_not_answered_from_its_identity_map(string deletion)
-    {
-        var doc = await SeedAsync(Tenant);
-
-        await using var tracked = theStore.IdentitySession();
-        var tenant = tracked.ForTenant(Tenant);
-        var loaded = await tenant.LoadAsync<VersionedDoc>(doc.Id, Ct);
-        loaded.ShouldNotBeNull();
-
-        Remove(tenant, deletion, loaded, loaded.Id);
-        await tracked.SaveChangesAsync(Ct);
-
-        (await tenant.LoadAsync<VersionedDoc>(doc.Id, Ct)).ShouldBeNull();
-        (await tracked.ForTenant(Tenant).LoadAsync<VersionedDoc>(doc.Id, Ct)).ShouldBeNull();
-
-        // Under single-tenanted storage the view shares the parent's identity map, which the view's load
-        // filled, so the parent must not answer with the instance either.
-        (await tracked.LoadAsync<VersionedDoc>(doc.Id, Ct)).ShouldBeNull();
-    }
-
-    [Theory]
-    [MemberData(nameof(Deletions))]
-    public async Task a_document_deleted_through_a_tenant_view_is_ejected_as_soon_as_the_deletion_is_queued(
-        string deletion)
-    {
-        var doc = await SeedAsync(Tenant);
-
-        await using var tracked = theStore.IdentitySession();
-        var tenant = tracked.ForTenant(Tenant);
-        var loaded = await tenant.LoadAsync<VersionedDoc>(doc.Id, Ct);
-        loaded.ShouldNotBeNull();
-
-        Remove(tenant, deletion, loaded, loaded.Id);
-
-        var reread = await tenant.LoadAsync<VersionedDoc>(doc.Id, Ct);
-        reread.ShouldNotBeNull();
-        reread.ShouldNotBeSameAs(loaded);
-    }
-
-    [Theory]
-    [MemberData(nameof(Deletions))]
     public async Task a_tenant_view_can_store_a_new_document_under_an_id_it_deleted(string deletion)
     {
         var doc = await SeedAsync(Tenant);
@@ -170,40 +95,6 @@ public abstract class delete_ejects_from_identity_map : OneOffConfigurationsCont
 
         await using var query = theStore.QuerySession(Tenant);
         (await query.LoadAsync<VersionedDoc>(doc.Id, Ct))!.Name.ShouldBe("reborn");
-    }
-
-    [Theory]
-    [MemberData(nameof(Deletions))]
-    public async Task a_strong_typed_document_is_ejected_by_its_deletion(string deletion)
-    {
-        var invoice = await SeedInvoiceAsync(SeedTenant);
-
-        await using var tracked = theStore.IdentitySession(new SessionOptions { TenantId = SeedTenant });
-        var loaded = await tracked.LoadAsync<EjectedInvoice>(invoice.Id.Value, Ct);
-        loaded.ShouldNotBeNull();
-
-        Remove(tracked, deletion, loaded, loaded.Id.Value);
-        await tracked.SaveChangesAsync(Ct);
-
-        (await tracked.LoadAsync<EjectedInvoice>(invoice.Id.Value, Ct)).ShouldBeNull();
-        (await tracked.LoadAsync<EjectedInvoice>(invoice.Id, Ct)).ShouldBeNull();
-    }
-
-    [Theory]
-    [MemberData(nameof(Deletions))]
-    public async Task a_strong_typed_document_deleted_through_a_tenant_view_is_ejected(string deletion)
-    {
-        var invoice = await SeedInvoiceAsync(Tenant);
-
-        await using var tracked = theStore.IdentitySession();
-        var tenant = tracked.ForTenant(Tenant);
-        var loaded = await tenant.LoadAsync<EjectedInvoice>(invoice.Id.Value, Ct);
-        loaded.ShouldNotBeNull();
-
-        Remove(tenant, deletion, loaded, loaded.Id.Value);
-        await tracked.SaveChangesAsync(Ct);
-
-        (await tenant.LoadAsync<EjectedInvoice>(invoice.Id.Value, Ct)).ShouldBeNull();
     }
 
     public static TheoryData<string, bool> HierarchyDeletions()
@@ -341,9 +232,9 @@ public abstract class delete_ejects_from_identity_map : OneOffConfigurationsCont
     }
 }
 
-public class delete_ejects_from_identity_map_single_tenanted : delete_ejects_from_identity_map
+public class identity_map_deletes_across_ids_and_hierarchies_single_tenanted : identity_map_deletes_across_ids_and_hierarchies
 {
-    public delete_ejects_from_identity_map_single_tenanted()
+    public identity_map_deletes_across_ids_and_hierarchies_single_tenanted()
     {
         ConfigureStore(opts => opts.Schema.For<EjectedPlace>().AddSubClass<EjectedMuseum>());
     }
@@ -351,9 +242,9 @@ public class delete_ejects_from_identity_map_single_tenanted : delete_ejects_fro
     protected override string SeedTenant => StorageConstants.DefaultTenantId;
 }
 
-public class delete_ejects_from_identity_map_conjoined : delete_ejects_from_identity_map
+public class identity_map_deletes_across_ids_and_hierarchies_conjoined : identity_map_deletes_across_ids_and_hierarchies
 {
-    public delete_ejects_from_identity_map_conjoined()
+    public identity_map_deletes_across_ids_and_hierarchies_conjoined()
     {
         ConfigureStore(opts =>
         {

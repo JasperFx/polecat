@@ -79,6 +79,11 @@ session.Patch<Order>(orderId)
     .AppendIfNotExists(x => x.Tags, "priority");
 ```
 
+Appending or inserting into a list the document doesn't have creates the list. So does a list stored as a JSON null,
+which a serializer configured to write nulls leaves there <Badge type="tip" text="6.6" />; before 6.6 an `Append`,
+`AppendIfNotExists`, or an `Insert` or `InsertIfNotExists` with no index, left such a list null and saved without error
+(marten#6384).
+
 ### Insert at a Specific Position
 
 ```cs
@@ -98,6 +103,46 @@ session.Patch<Order>(orderId)
 A `Remove` from a member the document doesn't have leaves the document unchanged, as in Marten
 <Badge type="tip" text="6.5" />. Before 6.5 it wrote an empty array there
 ([#1267](https://github.com/JasperFx/polecat/issues/1267)).
+
+`Remove` takes a `RemoveAction`. The default, `RemoveAction.RemoveFirst`, removes only the first matching element, and
+`RemoveAction.RemoveAll` removes every match:
+
+```cs
+session.Patch<Order>(orderId)
+    .Remove(x => x.Tags, "obsolete", RemoveAction.RemoveAll);
+```
+
+### Matching Elements by a Predicate <Badge type="tip" text="6.6" />
+
+`Remove`, `AppendIfNotExists` and `InsertIfNotExists` also take a predicate over the elements instead of a value to
+match ([#1270](https://github.com/JasperFx/polecat/issues/1270)). The predicate form of `Remove` honors `RemoveAction`
+exactly as the value form does, with the same default, so only the first element the predicate matches is removed unless
+you pass `RemoveAction.RemoveAll` (marten#6406):
+
+```cs
+// Removes the first line for the SKU
+session.Patch<Order>(orderId)
+    .Remove(x => x.Lines, line => line.Sku == "ABC-1");
+
+// Removes every line with nothing left to ship
+session.Patch<Order>(orderId)
+    .Remove(x => x.Lines, line => line.Quantity == 0, RemoveAction.RemoveAll);
+
+// Appends the line unless one for the same SKU is already there
+session.Patch<Order>(orderId)
+    .AppendIfNotExists(x => x.Lines, newLine, line => line.Sku == newLine.Sku);
+
+// Inserts the tag at the front unless a tag starting with "priority" is already there
+session.Patch<Order>(orderId)
+    .InsertIfNotExists(x => x.Tags, "priority-high", tag => tag.StartsWith("priority"), index: 0);
+```
+
+The predicate is translated to SQL over the array's elements by the same rules as a LINQ `Where()` after a
+`SelectMany()`, so it takes member comparisons, `&&`, `||`, `!` and the string methods a query takes. An element of a
+list of scalars is the predicate's parameter itself, as in `n => n > 5`. A predicate SQL can't answer throws
+`BadLinqExpressionException` when the patch is built. A string comparison in a predicate compares the way it does in a
+LINQ query, not with the exact match of the value form above. Before 6.6 every predicate overload threw
+`NotSupportedException`.
 
 ### Duplicate a Value
 

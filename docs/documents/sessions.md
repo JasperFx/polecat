@@ -20,6 +20,8 @@ Tracks loaded documents by ID. Repeated loads of the same document return the sa
 await using var session = store.OpenSession(DocumentTracking.IdentityMap);
 ```
 
+Deleting a document drops it from the identity map, as `Eject()` would, but keeps the queued delete. That holds for `Delete`, `HardDelete`, `DeleteExpectedVersion` and `DeleteExpectedRevision`, by document or by id, and for deletes through a `ForTenant()` view. Once the delete is saved, a load of that id goes to the database and finds nothing. Before 6.6, `Delete` and `HardDelete` left the deleted instance in the map, so a later load in the same session still returned it. `DeleteWhere` doesn't touch the identity map. <Badge type="tip" text="6.6" />
+
 ### Query Session (Read-Only)
 
 For read-only operations. Cannot store or delete documents:

@@ -223,10 +223,9 @@ internal class NestedTenantSession : ITenantOperations
         Weasel.Storage.IStorageSession session = StorageScope;
         var storage = (Weasel.Storage.IDocumentStorage<T>)session.StorageFor<T>();
         var provider = _parent.Providers.GetProvider<T>();
-        var id = provider.Mapping.GetId(document);
         _parent.WorkTracker.Add(new Operations.ClosedShapeOperationAdapter(
-            storage.DeleteForDocument(document, _tenantId), session, document, id));
-        EjectDeleted<T>(storage, id);
+            storage.DeleteForDocument(document, _tenantId), session, document, provider.Mapping.GetId(document)));
+        _parent.ForgetDeletedDocument<T>(provider.Mapping, document, document, session);
 
         // marten#6313: a soft delete of a document that is already deleted is a no-op in the database (#419), so it
         // leaves the in-memory DeletedAt alone too, rather than the object disagreeing with its row.
@@ -247,22 +246,23 @@ internal class NestedTenantSession : ITenantOperations
 
     private void DeleteByObjectId<T>(object id) where T : notnull
     {
+        var mapping = _parent.Providers.GetProvider<T>().Mapping;
+        id = DocumentSessionBase.WidenIntIdForLongKey(mapping, id);
         Weasel.Storage.IStorageSession session = StorageScope;
-        var storage = session.StorageFor<T>();
+        var storage = (Polecat.Storage.ClosedShape.IPolecatObjectStorage<T>)session.StorageFor<T>();
         _parent.WorkTracker.Add(new Operations.ClosedShapeOperationAdapter(
-            ((Polecat.Storage.ClosedShape.IPolecatObjectStorage<T>)storage).DeletionForObjectId(id, _tenantId),
-            session, id, id));
-        EjectDeleted<T>(storage, id);
+            storage.DeletionForObjectId(id, _tenantId), session, id, id));
+        _parent.ForgetDeletedDocument<T>(mapping, null, id, session);
     }
 
     public void HardDelete<T>(T document) where T : notnull
     {
         Weasel.Storage.IStorageSession session = StorageScope;
         var storage = (Weasel.Storage.IDocumentStorage<T>)session.StorageFor<T>();
-        var id = _parent.Providers.GetProvider<T>().Mapping.GetId(document);
+        var mapping = _parent.Providers.GetProvider<T>().Mapping;
         _parent.WorkTracker.Add(new Operations.ClosedShapeOperationAdapter(
-            storage.HardDeleteForDocument(document, _tenantId), session, document, id));
-        EjectDeleted<T>(storage, id);
+            storage.HardDeleteForDocument(document, _tenantId), session, document, mapping.GetId(document)));
+        _parent.ForgetDeletedDocument<T>(mapping, document, document, session);
     }
 
     public void HardDelete<T>(Guid id) where T : notnull => HardDeleteByObjectId<T>(id);
@@ -275,18 +275,14 @@ internal class NestedTenantSession : ITenantOperations
 
     private void HardDeleteByObjectId<T>(object id) where T : notnull
     {
+        var mapping = _parent.Providers.GetProvider<T>().Mapping;
+        id = DocumentSessionBase.WidenIntIdForLongKey(mapping, id);
         Weasel.Storage.IStorageSession session = StorageScope;
-        var storage = session.StorageFor<T>();
+        var storage = (Polecat.Storage.ClosedShape.IPolecatObjectStorage<T>)session.StorageFor<T>();
         _parent.WorkTracker.Add(new Operations.ClosedShapeOperationAdapter(
-            ((Polecat.Storage.ClosedShape.IPolecatObjectStorage<T>)storage).HardDeletionForObjectId(id, _tenantId),
-            session, id, id));
-        EjectDeleted<T>(storage, id);
+            storage.HardDeletionForObjectId(id, _tenantId), session, id, id));
+        _parent.ForgetDeletedDocument<T>(mapping, null, id, session);
     }
-
-    // The view's own identity map and version tracker (StorageScope), and the parent's identity map only when
-    // the view shares it: under conjoined storage the parent's entry for this id is another tenant's document.
-    private void EjectDeleted<T>(Weasel.Storage.IDocumentStorage<T> storage, object id) where T : notnull
-        => _parent.EjectDeleted<T>(storage, StorageScope, id, fromSessionMap: StorageScope.SharesIdentityState);
 
     public void DeleteWhere<T>(Expression<Func<T, bool>> predicate) where T : notnull
         => _parent.DeleteWhere(predicate);
@@ -349,6 +345,43 @@ internal class NestedTenantSession : ITenantOperations
 
     public void AssertExpectedRevision<T>(long id, long revision) where T : notnull
         => _parent.QueueExpectedVersionAssertion<T>(id, isDocument: false, null, revision, _tenantId);
+
+    // #1273: deleted under this scope's tenant
+    public void DeleteExpectedVersion<T>(T entity, Guid version) where T : notnull
+        => _parent.QueueExpectedVersionDeletion<T>(entity, isDocument: true, version, null, StorageScope, _tenantId);
+
+    public void DeleteExpectedVersion<T>(object id, Guid version) where T : notnull
+        => _parent.QueueExpectedVersionDeletion<T>(id, isDocument: false, version, null, StorageScope, _tenantId);
+
+    public void DeleteExpectedVersion<T>(Guid id, Guid version) where T : notnull
+        => _parent.QueueExpectedVersionDeletion<T>(id, isDocument: false, version, null, StorageScope, _tenantId);
+
+    public void DeleteExpectedVersion<T>(string id, Guid version) where T : notnull
+        => _parent.QueueExpectedVersionDeletion<T>(id, isDocument: false, version, null, StorageScope, _tenantId);
+
+    public void DeleteExpectedVersion<T>(int id, Guid version) where T : notnull
+        => _parent.QueueExpectedVersionDeletion<T>(id, isDocument: false, version, null, StorageScope, _tenantId);
+
+    public void DeleteExpectedVersion<T>(long id, Guid version) where T : notnull
+        => _parent.QueueExpectedVersionDeletion<T>(id, isDocument: false, version, null, StorageScope, _tenantId);
+
+    public void DeleteExpectedRevision<T>(T entity, long revision) where T : notnull
+        => _parent.QueueExpectedVersionDeletion<T>(entity, isDocument: true, null, revision, StorageScope, _tenantId);
+
+    public void DeleteExpectedRevision<T>(object id, long revision) where T : notnull
+        => _parent.QueueExpectedVersionDeletion<T>(id, isDocument: false, null, revision, StorageScope, _tenantId);
+
+    public void DeleteExpectedRevision<T>(Guid id, long revision) where T : notnull
+        => _parent.QueueExpectedVersionDeletion<T>(id, isDocument: false, null, revision, StorageScope, _tenantId);
+
+    public void DeleteExpectedRevision<T>(string id, long revision) where T : notnull
+        => _parent.QueueExpectedVersionDeletion<T>(id, isDocument: false, null, revision, StorageScope, _tenantId);
+
+    public void DeleteExpectedRevision<T>(int id, long revision) where T : notnull
+        => _parent.QueueExpectedVersionDeletion<T>(id, isDocument: false, null, revision, StorageScope, _tenantId);
+
+    public void DeleteExpectedRevision<T>(long id, long revision) where T : notnull
+        => _parent.QueueExpectedVersionDeletion<T>(id, isDocument: false, null, revision, StorageScope, _tenantId);
 
     public void QueueSqlCommand(string sql, params object[] parameterValues)
         => _parent.QueueSqlCommand(sql, parameterValues);

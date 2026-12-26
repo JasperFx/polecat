@@ -212,6 +212,43 @@ await using (var session = theStore.LightweightSession())
 - Calling `AssertExpectedVersion` for a type that does not use Guid-based versioning, or `AssertExpectedRevision` for one
   that does not use numeric revisions, throws `InvalidOperationException` straight away.
 
+## Deleting Only at an Expected Version <Badge type="tip" text="6.6" /> {#deleting-only-at-an-expected-version}
+
+`Delete()` and `HardDelete()` remove a document whatever version it is at. When a delete has to be guarded by the version
+you read, use `DeleteExpectedVersion` or `DeleteExpectedRevision` instead:
+
+<!-- snippet: sample_polecat_delete_expected_version -->
+<a id='snippet-sample_polecat_delete_expected_version'></a>
+```cs
+await using (var session = theStore.LightweightSession())
+{
+    // Deletes the document only if it is still at the version that was read. Otherwise the
+    // whole save fails with a ConcurrencyException and nothing is deleted
+    session.DeleteExpectedVersion<VersionedDoc>(doc.Id, version);
+
+    await session.SaveChangesAsync(Token);
+}
+```
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.DocumentDbTests/Versioning/delete_expected_version.cs#L117-L124' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_delete_expected_version' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+- `DeleteExpectedVersion<T>(id, Guid version)` and `DeleteExpectedVersion(entity, Guid version)` delete a document with
+  Guid-based versioning. `DeleteExpectedRevision<T>(id, long revision)` and `DeleteExpectedRevision(entity, long revision)`
+  delete one with numeric revisions. The id overloads take an `object`, `Guid`, `string`, `int` or `long` id; an `int`
+  is accepted for a `long`-keyed document.
+- The delete matches only a row that exists, is at exactly the expected version or revision (a revision is matched on
+  equality, not "at least"), belongs to the session's tenant under conjoined tenancy, and is not already soft-deleted.
+  Anything else deletes nothing: `SaveChangesAsync` throws `ConcurrencyException` and the whole unit of work rolls back.
+  A missing document and one that was already deleted fail the same way as a stale version.
+- A type that soft-deletes is soft-deleted, as its ordinary `Delete()` is. The version and revision are left alone.
+- Under conjoined tenancy the delete runs under the session's tenant, or the scope's under `ForTenant(...)`.
+- The delete is reported in `PendingChanges.Deleted` and in the change set listeners see, and an identity-map session
+  forgets the document.
+- Calling `DeleteExpectedVersion` for a type that does not use Guid-based versioning, or `DeleteExpectedRevision` for one
+  that does not use numeric revisions, throws `InvalidOperationException` straight away.
+
+The statement is Weasel's shared version-checked delete, the same one Marten uses for its `DeleteExpectedVersion`.
+
 ## ConcurrencyException
 
 When a concurrent modification is detected, Polecat throws `ConcurrencyException` (from JasperFx):

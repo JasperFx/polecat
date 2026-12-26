@@ -158,6 +158,70 @@ internal class PolecatLinqQueryProvider : IPolecatAsyncQueryProvider,
         }
     }
 
+    /// <summary>
+    ///     Makes the envelope's page a page of the rows the query itself returns, when the query already
+    ///     pages them with <c>Take()</c>/<c>Skip()</c>.
+    /// </summary>
+    /// <remarks>
+    ///     The twin of marten#6405, whose <c>StreamPagedJsonArray</c> composes its page onto the query. Polecat's
+    ///     envelope wrote its own <c>Offset</c>/<c>Limit</c> over the query's, so <c>OrderBy(..).Take(5)</c> in
+    ///     pages of 10 came back as 10 documents with a total of the whole table: the page and the total were of
+    ///     rows the query never returns. The query's page becomes a derived table, the envelope pages it in the
+    ///     same order, and <c>COUNT(*) OVER()</c> counts what the query returns. A query that already filtered or
+    ///     reordered its page has that page wrapped already, and needs only its ordering restored outside it.
+    /// </remarks>
+    private static void PageTheQuerysOwnRows(Statement statement, bool isDistinct)
+    {
+        if (statement.IsPaged)
+        {
+            // A distinct query pages its distinct rows, and the derived table holds the table's rows, not those
+            if (isDistinct || statement.IsDistinct || statement.DistinctByLocator != null
+                || statement.DistinctColumns != null || !statement.TryWrapPage())
+            {
+                throw new BadLinqExpressionException(
+                    $"{nameof(JsonQueryExtensions.StreamPagedJsonArray)} has no translation for this query: it "
+                    + "already pages its rows with Take() or Skip(), over a Distinct() or over a page that was "
+                    + "reordered or filtered and paged again. Leave the paging to StreamPagedJsonArray, or "
+                    + "materialize the query with ToListAsync().");
+            }
+        }
+
+        // As the parser does for an ordering written after the page (gh-996): the page's order, unless the rows are
+        // distinct ones, which can only be ordered by what they select
+        if (statement.InnerPage != null && statement.OrderBys.Count == 0 && !isDistinct && !statement.IsDistinct)
+        {
+            statement.OrderBys.AddRange(statement.InnerPage.OrderBys);
+        }
+    }
+
+    /// <summary>
+    ///     Makes a cursor page a page of the rows the query itself returns, when the query already pages them with
+    ///     <c>Take()</c>/<c>Skip()</c>.
+    /// </summary>
+    /// <remarks>
+    ///     The cursor sibling of marten#6405 (see <see cref="PageTheQuerysOwnRows" />). The cursor wrote its own
+    ///     <c>TOP(pageSize + 1)</c> over the query's <c>Take()</c> and kept its <c>Skip()</c> on every page, so
+    ///     <c>Take(5)</c> paged through the whole table and <c>Skip(2)</c> skipped two more rows past each cursor.
+    ///     The query's page becomes a derived table, and the seek predicate, the ordering and the page size apply
+    ///     to its rows. The ordering out here is the page's own, so the cursor's keys still name the rows' order.
+    ///     A query that reordered or filtered its page is refused before this, because its cursor would seek in
+    ///     a different order from the one its page was chosen in.
+    /// </remarks>
+    private static void PageTheQuerysOwnRowsByCursor(Statement statement)
+    {
+        if (!statement.IsPaged) return;
+
+        // Only a SelectMany() makes this false, and AssertNotGroupedOrJoined has refused those already
+        if (!statement.TryWrapPage())
+        {
+            throw new BadLinqExpressionException(
+                $"{nameof(CursorPagingQueryableExtensions.ToJsonPageByCursorAsync)} has no translation for this "
+                + "query's Take() or Skip(). Materialize the query with ToListAsync() instead.");
+        }
+
+        statement.OrderBys.AddRange(statement.InnerPage!.OrderBys);
+    }
+
     // IL2046 — IQueryProvider.CreateQuery(Expression) is not annotated [RUC]/[RDC]
     // in the BCL, but the only AOT-safe implementation is the generic
     // CreateQuery<TElement>(Expression) overload below. The non-generic
@@ -423,6 +487,7 @@ internal class PolecatLinqQueryProvider : IPolecatAsyncQueryProvider,
         var query = await PrepareAsync(expression, token).ConfigureAwait(false);
         var parser = query.Parser;
         AssertNotGroupedOrJoined(parser, nameof(JsonQueryExtensions.StreamPagedJsonArray));
+        PageTheQuerysOwnRows(parser.Statement, parser.IsDistinct);
 
         // Ride the total-rows window column alongside the page so the total comes back on the same
         // round trip. COUNT(*) OVER() returns int on SQL Server. The page itself is whatever the query
@@ -520,6 +585,8 @@ internal class PolecatLinqQueryProvider : IPolecatAsyncQueryProvider,
                 + "or page with Skip and Take instead.");
         }
 
+        PageTheQuerysOwnRowsByCursor(parser.Statement);
+
         // Select the page's JSON plus each ordering-key column (aliased) so the cursor is built from
         // the last row without hydrating the document. The page is whatever the query selects, so a
         // Select() used to hide a field keeps hiding it (#836); the keys ride alongside it unprojected.
@@ -537,7 +604,8 @@ internal class PolecatLinqQueryProvider : IPolecatAsyncQueryProvider,
         if (cursor != null)
         {
             var values = CursorPagination.Decode(cursor, orderBy);
-            parser.Statement.Wheres.Add(CursorPagination.BuildSeekPredicate(orderBy, values));
+            // Past the query's own page, when it has one: the cursor seeks within the rows the query returns
+            parser.Statement.RowFilters.Add(CursorPagination.BuildSeekPredicate(orderBy, values));
         }
 
         await using var batch = new SqlBatch();

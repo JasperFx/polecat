@@ -311,6 +311,16 @@ internal class PatchOperation : Polecat.Internal.IStorageOperation, Weasel.Stora
     }
 
     /// <summary>
+    ///     The document to append to the list at <paramref name="jsonPath" />: <see cref="WithParents" />, with a member
+    ///     held as a JSON null made an empty array first. <c>append</c> to a JSON null changes nothing and says nothing,
+    ///     where to an absent member it creates the list, and a serializer that writes nulls leaves one there
+    ///     (marten#6384).
+    /// </summary>
+    private static string ListDocument(string jsonPath)
+        => $"CASE WHEN {KindOf(JsonPathHelper.SplitPath(jsonPath))} = {JsonKindNull} "
+           + $"THEN JSON_MODIFY({Document}, {PathLiteral(jsonPath)}, JSON_QUERY(N'[]')) ELSE {WithParents(jsonPath)} END";
+
+    /// <summary>
     ///     A <c>JSON_MODIFY</c> of one value, whatever kind it is. See <see cref="NumberText" />.
     /// </summary>
     private static void WriteModify(ICommandBuilder builder, string document, string path, object? value)
@@ -485,14 +495,14 @@ internal class PatchOperation : Polecat.Internal.IStorageOperation, Weasel.Stora
     internal static Action<ICommandBuilder> AppendScalar(string jsonPath, object? element)
     {
         var path = AppendPathLiteral(jsonPath);
-        var document = WithParents(jsonPath);
+        var document = ListDocument(jsonPath);
         return builder => WriteModify(builder, document, path, element);
     }
 
     internal static Action<ICommandBuilder> AppendComplex(string jsonPath, string jsonElement)
     {
         var path = AppendPathLiteral(jsonPath);
-        var document = WithParents(jsonPath);
+        var document = ListDocument(jsonPath);
         return builder =>
         {
             builder.Append($"JSON_MODIFY({document}, {path}, JSON_QUERY(");
@@ -505,7 +515,7 @@ internal class PatchOperation : Polecat.Internal.IStorageOperation, Weasel.Stora
     {
         var path = PathLiteral(jsonPath);
         var appendPath = AppendPathLiteral(jsonPath);
-        var document = WithParents(jsonPath);
+        var document = ListDocument(jsonPath);
         return builder =>
         {
             builder.Append($"CASE WHEN NOT EXISTS (SELECT 1 FROM OPENJSON(JSON_QUERY(data, {path})) j WHERE ");
@@ -520,7 +530,7 @@ internal class PatchOperation : Polecat.Internal.IStorageOperation, Weasel.Stora
     {
         var path = PathLiteral(jsonPath);
         var appendPath = AppendPathLiteral(jsonPath);
-        var document = WithParents(jsonPath);
+        var document = ListDocument(jsonPath);
         return builder =>
         {
             builder.Append($"CASE WHEN NOT EXISTS (SELECT 1 FROM OPENJSON(JSON_QUERY(data, {path})) j WHERE ");
@@ -554,7 +564,7 @@ internal class PatchOperation : Polecat.Internal.IStorageOperation, Weasel.Stora
     {
         var path = PathLiteral(jsonPath);
         var appendPath = AppendPathLiteral(jsonPath);
-        var document = WithParents(jsonPath);
+        var document = ListDocument(jsonPath);
         return builder =>
         {
             builder.Append($"CASE WHEN NOT EXISTS (SELECT 1 FROM OPENJSON(JSON_QUERY(data, {path})) j WHERE ");
@@ -579,7 +589,7 @@ internal class PatchOperation : Polecat.Internal.IStorageOperation, Weasel.Stora
     {
         var path = PathLiteral(jsonPath);
         var appendPath = AppendPathLiteral(jsonPath);
-        var document = WithParents(jsonPath);
+        var document = ListDocument(jsonPath);
         return builder =>
         {
             builder.Append($"CASE WHEN NOT EXISTS (SELECT 1 FROM OPENJSON(JSON_QUERY(data, {path})) j WHERE ");
@@ -658,6 +668,68 @@ internal class PatchOperation : Polecat.Internal.IStorageOperation, Weasel.Stora
         {
             keep.Append("j.value IS NULL OR NOT (");
             WriteComplexMatch(keep, "j", jsonElement, nativeJson);
+            keep.Append(")");
+        });
+    }
+
+    /// <summary>
+    ///     #1270 (marten#6406): the rows of the array at <paramref name="path" />, one per element, under the alias an
+    ///     element predicate is written against. See <see cref="PatchExpression{T}" />'s <c>ElementPredicate</c>.
+    /// </summary>
+    private static string ElementRows(string path)
+        => $"OPENJSON(JSON_QUERY(data, {path})) {Polecat.Linq.Members.MemberFactory.ElementAlias}";
+
+    /// <summary>
+    ///     #1270: <paramref name="write" /> unless an element of the array at <paramref name="jsonPath" /> already
+    ///     matches <paramref name="predicate" />. The predicate form of <c>AppendIfNotExists</c> and
+    ///     <c>InsertIfNotExists</c>.
+    /// </summary>
+    internal static Action<ICommandBuilder> UnlessAnElementMatches(string jsonPath,
+        Polecat.Linq.SqlGeneration.ISqlFragment predicate, Action<ICommandBuilder> write)
+    {
+        var path = PathLiteral(jsonPath);
+        return builder =>
+        {
+            builder.Append($"CASE WHEN NOT EXISTS (SELECT 1 FROM {ElementRows(path)} WHERE ");
+            predicate.Apply(builder);
+            builder.Append(") THEN ");
+            write(builder);
+            builder.Append(" ELSE data END");
+        };
+    }
+
+    /// <summary>
+    ///     #1270 (marten#6406): the predicate form of <c>Remove</c> under <see cref="RemoveAction.RemoveFirst" />, which
+    ///     takes out only the first element the predicate matches, as the value form does.
+    /// </summary>
+    internal static Action<ICommandBuilder> RemoveFirstMatching(string jsonPath,
+        Polecat.Linq.SqlGeneration.ISqlFragment predicate)
+    {
+        var path = PathLiteral(jsonPath);
+        var alias = Polecat.Linq.Members.MemberFactory.ElementAlias;
+        return builder => WriteRebuiltArray(builder, path, keep =>
+        {
+            keep.Append("CAST(j.[key] AS int) != ISNULL((");
+            keep.Append($"SELECT MIN(CAST({alias}.[key] AS int)) FROM {ElementRows(path)} WHERE ");
+            predicate.Apply(keep);
+            keep.Append("), -1)");
+        });
+    }
+
+    /// <summary>
+    ///     #1270: the predicate form of <c>Remove</c> under <see cref="RemoveAction.RemoveAll" />, which takes out every
+    ///     element the predicate matches. An element the predicate reads as unknown, a comparison with a member it
+    ///     doesn't have, is not a match and stays.
+    /// </summary>
+    internal static Action<ICommandBuilder> RemoveAllMatching(string jsonPath,
+        Polecat.Linq.SqlGeneration.ISqlFragment predicate)
+    {
+        var path = PathLiteral(jsonPath);
+        var alias = Polecat.Linq.Members.MemberFactory.ElementAlias;
+        return builder => WriteRebuiltArray(builder, path, keep =>
+        {
+            keep.Append($"CAST(j.[key] AS int) NOT IN (SELECT CAST({alias}.[key] AS int) FROM {ElementRows(path)} WHERE ");
+            predicate.Apply(keep);
             keep.Append(")");
         });
     }

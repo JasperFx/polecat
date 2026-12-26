@@ -129,6 +129,12 @@ await session.Query<Issue>().OrderBy(x => x.Number)
     .StreamPagedJsonArray(pageNumber, pageSize, destinationStream);
 ```
 
+A query that pages its own rows first is paged the way it reads <Badge type="tip" text="6.6" />:
+`OrderBy(x => x.Number).Take(100)` streamed in pages of 25 is four pages of those 100 documents, and
+`totalItemCount` is 100. Before 6.6 the envelope's page replaced the query's `Take()` or `Skip()`, and its total
+counted the whole match. A query whose page was reordered or filtered and then paged again, or a paged `Distinct()`,
+is refused with a `BadLinqExpressionException`.
+
 ### StreamPagedByCursor — keyset (cursor) pagination
 
 ```csharp
@@ -137,6 +143,9 @@ app.MapGet("/issues/paged-cursor/{pageSize:int}",
         new StreamPagedByCursor<Issue>(
             session.Query<Issue>().OrderBy(x => x.Number).ThenBy(x => x.Id), cursor, pageSize));
 ```
+
+As with `StreamPagedJsonArray`, a query that pages its own rows first is paged through those rows only. See
+[the keyset paging rules](/documents/querying/linq/paging#rules). <Badge type="tip" text="6.6" />
 
 Streams one keyset (seek) page — constant cost at any depth — as a JSON envelope, and echoes
 the continuation cursor in a `Polecat-Continuation` response header:

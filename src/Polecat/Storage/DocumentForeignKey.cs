@@ -36,6 +36,13 @@ public class DocumentForeignKey
     public CascadeAction OnDelete { get; set; } = CascadeAction.NoAction;
 
     /// <summary>
+    ///     marten#6448: this key, referencing <paramref name="referenceDocumentType" /> instead. The configured
+    ///     key is shared store configuration, so it is copied rather than changed.
+    /// </summary>
+    internal DocumentForeignKey ReferencingType(Type referenceDocumentType) =>
+        new(JsonPath, referenceDocumentType) { ConstraintName = ConstraintName, OnDelete = OnDelete };
+
+    /// <summary>
     ///     Resolves a lambda expression to a JSON path for the foreign key property.
     /// </summary>
     internal static string ResolveJsonPath<T>(Expression<Func<T, object?>> expression)

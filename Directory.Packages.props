@@ -1621,13 +1621,15 @@
         <!-- Weasel 10.3.0 (from 10.1.0), Polecat 6.3: StorageColumnType.Date and the DateOnly id support in
              Weasel.Storage, the line Marten 10.5.0 ships on. -->
         <!-- Weasel 10.4.1 (from 10.4.0), Polecat 6.5: the patch release beside JasperFx 3.36.2. -->
+        <!-- Weasel 10.5.1 (from 10.4.1): the version-checked delete hook in Weasel.Storage (weasel#962) that
+             DeleteExpectedVersion / DeleteExpectedRevision (#1273, marten#6285) build on. -->
         <!-- Weasel 10.4.0 (from 10.3.0), Polecat 6.4: the shared binary-document types (weasel#956), which replace
              Polecat's own DocumentBinaryDataBinder and BinaryDocumentTypeInfoResolver. Weasel.Core is pinned with the
              rest so the lockstep matrix stays coherent rather than resolving transitively. -->
-        <PackageVersion Include="Weasel.Core" Version="10.4.1" />
-        <PackageVersion Include="Weasel.EntityFrameworkCore" Version="10.4.1" />
-        <PackageVersion Include="Weasel.SqlServer" Version="10.4.1" />
-        <PackageVersion Include="Weasel.Storage" Version="10.4.1" />
+        <PackageVersion Include="Weasel.Core" Version="10.5.1" />
+        <PackageVersion Include="Weasel.EntityFrameworkCore" Version="10.5.1" />
+        <PackageVersion Include="Weasel.SqlServer" Version="10.5.1" />
+        <PackageVersion Include="Weasel.Storage" Version="10.5.1" />
 
         <!-- Strongly typed IDs. Both generators are test-only: they prove Polecat's value-type id
              support against the two libraries Marten's ValueTypeTests exercise. StronglyTypedId emits
