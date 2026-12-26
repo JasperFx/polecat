@@ -84,7 +84,8 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
             // DDL to the same place
             options.MigrationLogger,
             options.AutoCreateSchemaObjects,
-            new SqlServerMigrator(),
+            // #1184: the test harness can shrink the batched catalog read; null everywhere else
+            SchemaIntrospectionBudget.CreateMigrator(SchemaIntrospectionBudget.ParameterBudget),
             identifier,
             // #1206: Weasel's migrations open their connections through this, so they get the callback too
             () => options.CreateConnection(connectionString))

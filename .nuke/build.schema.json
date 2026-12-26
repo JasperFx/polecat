@@ -153,6 +153,11 @@
           "type": "string",
           "description": "SQL Server connection string for --storage edge (docker-compose.edge.yml)"
         },
+        "EdgeIntrospectionBudget": {
+          "type": "integer",
+          "description": "On --storage edge, the parameter budget for a store migration's batched catalog reads (#1184); 0 keeps Weasel's own",
+          "format": "int32"
+        },
         "Feed": {
           "type": "string",
           "description": "Pack: folder the .nupkg files are copied into. TakeLocalUpstream: folder added as a NuGet source"
