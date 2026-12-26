@@ -2037,6 +2037,8 @@ public string CorrelationId { get; set; } = string.Empty;
 
 [#131](https://github.com/JasperFx/polecat/issues/131). Polecat adopted Marten's superset `IPatchExpression<T>`, which adds predicate-based overloads — `AppendIfNotExists(expr, element, predicate)`, `InsertIfNotExists(expr, element, predicate, index)`, `Remove(expr, predicate, action)` — and the object-shaped `Rename(string, Expression<Func<T, object>>)` (replacing Polecat's generic `Rename<TElement>`). The predicate variants require translating the predicate into a JSON-array search, which Polecat's `JSON_MODIFY` patch translation does not implement yet, so **they throw `NotSupportedException`** with a message pointing at the supported non-predicate overload. The element/key/index overloads you were already using are unchanged; only the new predicate forms are unimplemented.
 
+Since 6.6 the predicate overloads are translated and no longer throw ([#1270](https://github.com/JasperFx/polecat/issues/1270)); see [Matching Elements by a Predicate](/documents/partial-updates-patching#matching-elements-by-a-predicate).
+
 #### `DocumentAlreadyExistsException` message text changed
 
 [#140](https://github.com/JasperFx/polecat/issues/140). The lifted `JasperFx.DocumentAlreadyExistsException` keeps Polecat's `DocumentType` (Type) and `Id` properties and the `(Type, object)` ctor, so the duplicate-key `catch` path is a near-no-op rebind. But the thrown **`Message`** now uses Marten's FullName-based format — `"Document already exists {FullName}: {id}"` (was `"A document of type '{Name}' with id '{id}' already exists."`). If you assert on or parse `.Message`, update the expectation; assertions on `.DocumentType` / `.Id` are unaffected.

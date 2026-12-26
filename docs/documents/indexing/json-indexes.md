@@ -110,6 +110,12 @@ opts.Schema.For<User>().JsonIndex(x => x.UserName, idx =>
 });
 ```
 
+An `IndexName` that another index on the same document already has, such as a computed index's, throws an
+`InvalidOperationException` naming the document type and the index when the document is first used, as two
+`Index()` declarations with one name do. Before, the JSON index was silently left out of the table, and
+`AssertDatabaseMatchesConfigurationAsync()` still reported a match
+([marten#6450](https://github.com/JasperFx/marten/issues/6450)).
+
 ## Constraints
 
 Native JSON indexes carry a number of SQL Server restrictions, all documented on the `JsonIndex` type:

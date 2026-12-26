@@ -173,4 +173,60 @@ public class stream_paged_tests : IntegrationContext
         root.GetProperty("pageCount").GetInt32().ShouldBe(0);
         root.GetProperty("items").GetArrayLength().ShouldBe(0);
     }
+    // The twin of marten#6405: a query that pages its own rows. The envelope wrote its own OFFSET/FETCH over the
+    // query's, so its page and its total were of rows the query never returns.
+    private async Task<JsonDocument> StreamPageOfAsync(string color,
+        Func<IQueryable<Target>, IQueryable<Target>> shape, int pageNumber, int pageSize)
+    {
+        await using var query = theStore.QuerySession();
+        using var stream = new MemoryStream();
+        await shape(query.Query<Target>().Where(t => t.Color == color))
+            .StreamPagedJsonArray(pageNumber, pageSize, stream, TestContext.Current.CancellationToken);
+
+        stream.Position = 0;
+        return await JsonDocument.ParseAsync(stream, cancellationToken: TestContext.Current.CancellationToken);
+    }
+
+    public static TheoryData<string, int, int, int[], int> QueriesThatPageThemselves => new()
+    {
+        // shape, pageNumber, pageSize, the page, totalItemCount
+        { "take", 1, 10, [0, 1, 2, 3, 4], 5 },
+        { "take", 2, 2, [2, 3], 5 },
+        { "skip", 1, 10, [7, 8, 9], 3 },
+        { "skip_take", 2, 2, [5, 6], 4 },
+        { "take_where", 1, 10, [3, 4], 2 },
+        { "take_where", 2, 1, [4], 2 },
+        { "take_reordered", 1, 2, [4, 3], 5 }
+    };
+
+    [Theory]
+    [MemberData(nameof(QueriesThatPageThemselves))]
+    public async Task stream_paged_json_array_pages_the_rows_a_paged_query_returns(string shape, int pageNumber,
+        int pageSize, int[] expected, int total)
+    {
+        var color = await SeedTargetsAsync(10);
+
+        using var doc = await StreamPageOfAsync(color, q => shape switch
+        {
+            "take" => q.OrderBy(t => t.Number).Take(5),
+            "skip" => q.OrderBy(t => t.Number).Skip(7),
+            "skip_take" => q.OrderBy(t => t.Number).Skip(3).Take(4),
+            "take_where" => q.OrderBy(t => t.Number).Take(5).Where(t => t.Number > 2),
+            "take_reordered" => q.OrderBy(t => t.Number).Take(5).OrderByDescending(t => t.Number),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape))
+        }, pageNumber, pageSize);
+
+        ItemNumbers(doc).ShouldBe(expected);
+        doc.RootElement.GetProperty("totalItemCount").GetInt32().ShouldBe(total);
+    }
+
+    [Fact]
+    public async Task stream_paged_json_array_refuses_a_page_it_cannot_page_again()
+    {
+        var color = await SeedTargetsAsync(10);
+
+        await Should.ThrowAsync<JasperFx.BadLinqExpressionException>(async () =>
+            await StreamPageOfAsync(color, q => q.OrderBy(t => t.Number).Take(6).OrderByDescending(t => t.Number)
+                .Take(3), 1, 10));
+    }
 }

@@ -25,20 +25,23 @@ public partial class PolecatDocumentComplianceFixture
     public override bool SupportsPatching => true;
 
     /// <summary>
-    ///     False, a gap: the element-predicate overloads (<c>Remove(x =&gt; x.Children, c =&gt; ...)</c>,
-    ///     <c>AppendIfNotExists(..., predicate)</c>, <c>InsertIfNotExists(..., predicate)</c>) throw
-    ///     <see cref="NotSupportedException" />, because the predicate would have to be translated into a search over
-    ///     the JSON array.
+    ///     #1270: the element-predicate overloads (<c>Remove(x =&gt; x.Children, c =&gt; ...)</c>,
+    ///     <c>AppendIfNotExists(..., predicate)</c>, <c>InsertIfNotExists(..., predicate)</c>) translate the predicate
+    ///     into a search over the rows of <c>OPENJSON</c> on the array.
     /// </summary>
-    public override bool SupportsPatchingByElementPredicate => false;
+    public override bool SupportsPatchingByElementPredicate => true;
 
     /// <summary>
     ///     #1267 (JasperFx 3.37.0, jasperfx#1498): a patch Remove from an array member the stored document does not have
-    ///     leaves the document unchanged, the member still absent. <c>PatchRemoveByPredicateHonoursRemoveAction</c>
-    ///     stays false with <see cref="SupportsPatchingByElementPredicate" />: the predicate form is not translated yet
-    ///     (#1270).
+    ///     leaves the document unchanged, the member still absent.
     /// </summary>
     public override bool PatchRemoveLeavesAnAbsentMemberAbsent => true;
+
+    /// <summary>
+    ///     #1270 (marten#6406): the predicate form of Remove honours <c>RemoveFirst</c> / <c>RemoveAll</c> as the value
+    ///     form does, with the same default.
+    /// </summary>
+    public override bool PatchRemoveByPredicateHonoursRemoveAction => true;
 
     public override IPatchExpression<T> Patch<T>(IDocumentSessionOperations session, object id)
     {

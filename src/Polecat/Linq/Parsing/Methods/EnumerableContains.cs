@@ -33,7 +33,11 @@ internal class EnumerableContains : IMethodCallParser
                 objType.GetGenericTypeDefinition() == typeof(List<>) ||
                 objType.GetGenericTypeDefinition() == typeof(IList<>) ||
                 objType.GetGenericTypeDefinition() == typeof(ICollection<>) ||
-                objType.GetGenericTypeDefinition() == typeof(IEnumerable<>)))
+                objType.GetGenericTypeDefinition() == typeof(IEnumerable<>) ||
+                // marten#6382: a set of ids is as ordinary a source as a list of them
+                objType.GetGenericTypeDefinition() == typeof(HashSet<>) ||
+                objType.GetGenericTypeDefinition() == typeof(ISet<>) ||
+                objType.GetGenericTypeDefinition() == typeof(IReadOnlySet<>)))
             {
                 return true;
             }
@@ -103,6 +107,17 @@ internal class EnumerableContains : IMethodCallParser
             // Static: Enumerable.Contains(x.Tags, "value") or MemoryExtensions.Contains(x.Tags, "value")
             collectionMember = (MemberExpression)UnwrapToMember(expression.Arguments[0]);
             valueExpr = expression.Arguments[1];
+        }
+
+        // marten#6419: Contains(entry) over a Dictionary<,> or an IReadOnlyDictionary<,> member binds to
+        // Enumerable.Contains, and a dictionary is a JSON object, not the array OPENJSON's [value] reads here. The
+        // KeyValuePair used to reach SqlClient as a parameter it cannot bind.
+        if (DocumentPaths.IsDictionary(collectionMember.Type))
+        {
+            throw new BadLinqExpressionException(
+                $"Polecat cannot translate '{expression}' to SQL: a dictionary is stored as a JSON object, and "
+                + "Contains() over its entries has no translation. Compare a key's value with the indexer, as in "
+                + "x.Tags[\"key\"] == \"value\".");
         }
 
         var member = memberFactory.ResolveMember(collectionMember);

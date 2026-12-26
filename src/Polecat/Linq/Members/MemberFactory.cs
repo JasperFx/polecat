@@ -43,7 +43,13 @@ internal class MemberFactory : IMemberResolver
     ///     gh-1016: the column of the flattened elements, from <c>CROSS APPLY OPENJSON(...) AS __pc_elem</c>.
     ///     A scalar element is its <c>value</c> as it stands; an object element is JSON read from it.
     /// </summary>
-    internal const string ElementValue = "__pc_elem.[value]";
+    internal const string ElementValue = ElementAlias + ".[value]";
+
+    /// <summary>
+    ///     The alias of the <c>OPENJSON</c> rows <see cref="ElementValue" /> reads. A patch's element predicate (#1270)
+    ///     is resolved by these same members, so its rows take the same alias.
+    /// </summary>
+    internal const string ElementAlias = "__pc_elem";
 
     /// <summary>
     ///     The mapping these members belong to. Exposed because a method-call parser sometimes needs

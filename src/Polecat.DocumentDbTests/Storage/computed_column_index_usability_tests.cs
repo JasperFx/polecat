@@ -130,6 +130,44 @@ public class computed_column_index_usability_tests : OneOffConfigurationsContext
         reader.GetString(1).ShouldBe("datetimeoffset");
     }
 
+    /// <summary>
+    ///     marten#6446: Marten could not store a duplicated DateTimeOffset whose offset was not zero. Polecat's
+    ///     indexed member is a computed column SQL Server derives from the JSON, which keeps the offset; this
+    ///     pins a non-UTC value being stored, read back with its offset, and found through the index column.
+    /// </summary>
+    [Fact]
+    public async Task datetimeoffset_with_a_non_zero_offset_is_stored_and_found_through_the_index()
+    {
+        ConfigureStore(opts => opts.Schema.For<IndexedMetric>().Index(x => x.BucketEnd));
+
+        var bucketEnd = new DateTimeOffset(2026, 12, 25, 10, 30, 0, TimeSpan.FromHours(2));
+        var metric = new IndexedMetric { Id = Guid.NewGuid(), ServiceName = "svc", BucketEnd = bucketEnd, Count = 1 };
+
+        await using (var session = theStore.LightweightSession())
+        {
+            session.Store(metric);
+            await session.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await using var query = theStore.QuerySession();
+        var loaded = await query.LoadAsync<IndexedMetric>(metric.Id, TestContext.Current.CancellationToken);
+        loaded!.BucketEnd.ShouldBe(bucketEnd);
+        loaded.BucketEnd.Offset.ShouldBe(TimeSpan.FromHours(2));
+
+        (await query.Query<IndexedMetric>().Where(x => x.BucketEnd == bucketEnd)
+            .ToListAsync(TestContext.Current.CancellationToken)).Select(x => x.Id).ShouldBe([metric.Id]);
+        (await query.Query<IndexedMetric>().Where(x => x.BucketEnd == bucketEnd.ToUniversalTime())
+            .ToListAsync(TestContext.Current.CancellationToken)).Select(x => x.Id).ShouldBe([metric.Id]);
+
+        await using var conn = await OpenConnectionAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"SELECT cc_bucketend FROM [{_schema()}].[{Table}] WHERE id = @id";
+        cmd.Parameters.AddWithValue("@id", metric.Id);
+        var stored = (DateTimeOffset)(await cmd.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        stored.ShouldBe(bucketEnd);
+        stored.Offset.ShouldBe(TimeSpan.FromHours(2));
+    }
+
     [Fact]
     public async Task int_index_column_uses_returning_definition_on_native_json()
     {

@@ -192,6 +192,15 @@ public class operation_result_set_census_tests : OneOffConfigurationsContext
         await queued("AssertExpectedVersion stale", s => s.AssertExpectedVersion<Versioned>(versioned.Id, Guid.NewGuid()));
         await queued("AssertExpectedRevision", s => s.AssertExpectedRevision<Revisioned>(revisioned.Id, revisioned.Version));
 
+        // #1273: the version-checked deletes, which OUTPUT the id they deleted, or nothing
+        await queued("DeleteExpectedVersion", s => s.DeleteExpectedVersion<Versioned>(versioned.Id, versioned.Version));
+        await queued("DeleteExpectedVersion stale", s => s.DeleteExpectedVersion<Versioned>(versioned.Id, Guid.NewGuid()));
+        await queued("DeleteExpectedRevision", s => s.DeleteExpectedRevision<Revisioned>(revisioned.Id, revisioned.Version));
+        await queued("full-text DeleteExpectedVersion",
+            s => s.DeleteExpectedVersion<SearchableVersioned>(searchableVersioned.Id, searchableVersioned.Version));
+        await queued("full-text DeleteExpectedRevision stale",
+            s => s.DeleteExpectedRevision<SearchableRevisioned>(searchableRevisioned.Id, searchableRevisioned.Version + 5));
+
         // The full-text @pc_output variant, where the trigger forces OUTPUT ... INTO plus a SELECT.
         await queued("full-text Store new", s => s.Store(new Searchable { Id = Guid.NewGuid(), Body = "x y" }));
         await queued("full-text Store existing", s => s.Store(searchable));
