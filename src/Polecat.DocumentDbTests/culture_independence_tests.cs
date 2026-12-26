@@ -8,6 +8,8 @@ using Polecat.Patching;
 using Polecat.Projections.Flattened;
 using Polecat.Storage;
 using Polecat.Tests.Harness;
+using Weasel.Core;
+using Weasel.Storage.Flattened;
 
 namespace Polecat.Tests;
 
@@ -205,12 +207,15 @@ public class culture_independence_tests : OneOffConfigurationsContext
     [Fact]
     public void a_literal_column_value_renders_the_same_on_every_host()
     {
-        var map = new SetIntValueMap("balance", -1);
-
         using var scope = CultureScope.Formatting("sv-SE");
 
-        map.InsertExpression("@p0").ShouldBe("-1");
-        map.UpdateExpression("@p0").ShouldBe("[balance] = -1");
+        // Constructed inside the scope: since #1279 this is Weasel.Storage's map, which formats its
+        // literal when it is built rather than when it renders.
+        var map = new SetIntValueMap("balance", -1);
+        var context = new FlatTableColumnContext(SqlServerFlatTableDialect.Instance, new DbObjectName("dbo", "culture_flat"));
+
+        map.InsertExpression(context, "@p0").ShouldBe("-1");
+        map.UpdateExpression(context, "@p0").ShouldBe("[balance] = -1");
     }
 
     // ---- JSON paths ---------------------------------------------------------------------------------
