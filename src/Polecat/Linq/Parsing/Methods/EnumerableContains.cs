@@ -1,5 +1,6 @@
 using JasperFx;
 using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
 using Polecat.Linq.Members;
@@ -181,6 +182,15 @@ internal class EnumerableContains : IMethodCallParser
                 "Polecat cannot translate this Contains(): the source has to be an enumerable known "
                 + "before the query runs — an array, a collection, or a variable holding one.");
 
+        if (SetComparers.HasOneOfItsOwn(values))
+        {
+            throw new BadLinqExpressionException(
+                $"Polecat cannot translate '{expression}' to SQL: the HashSet<T> was built with an "
+                + "IEqualityComparer of its own, which cannot run there, and SQL Server compares the values with "
+                + "the column's own collation. Use a set built without a comparer, or filter in memory after the "
+                + "query.");
+        }
+
         var list = new List<object?>();
         foreach (var item in enumerable) list.Add(item);
 
@@ -272,5 +282,44 @@ internal class OpenjsonContainsFilter : ISqlFragment
         builder.Append(_value is string
             ? $" + N'.' IN (SELECT [value] + N'.' FROM OPENJSON(data, '{_jsonPath}'))"
             : $" IN (SELECT [value] FROM OPENJSON(data, '{_jsonPath}'))");
+    }
+}
+
+/// <summary>
+///     Whether a captured <c>HashSet&lt;T&gt;</c> was built with a comparer of its own. Its <c>Contains</c> asks that
+///     comparer, the way an explicit <c>Contains(value, comparer)</c> does, so it is refused for the same reason: the
+///     comparer is .NET code SQL Server cannot run. A set built with no comparer, or with
+///     <c>EqualityComparer&lt;T&gt;.Default</c>, reports the default one and translates.
+/// </summary>
+internal static class SetComparers
+{
+    private interface IProbe
+    {
+        bool HasOneOfItsOwn(object set);
+    }
+
+    private sealed class Probe<T> : IProbe
+    {
+        public bool HasOneOfItsOwn(object set)
+            => !Equals(((HashSet<T>)set).Comparer, EqualityComparer<T>.Default);
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, IProbe> Probes = new();
+
+    [UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode",
+        Justification = "Closes Probe<T> over the element type of a HashSet<T> the query captured. HashSet<T> already "
+                        + "uses EqualityComparer<T>.Default for that T, so the instantiation exists; the LINQ parser "
+                        + "compiles constant sub-expressions at runtime anyway (see WhereClauseParser).")]
+    [UnconditionalSuppressMessage("Trimming", "IL2070",
+        Justification = "Probe<T> is a private type of this assembly with a public parameterless constructor.")]
+    public static bool HasOneOfItsOwn(object? values)
+    {
+        var type = values?.GetType();
+        if (type is not { IsGenericType: true } || type.GetGenericTypeDefinition() != typeof(HashSet<>)) return false;
+
+        var probe = Probes.GetOrAdd(type,
+            static setType => (IProbe)Activator.CreateInstance(
+                typeof(Probe<>).MakeGenericType(setType.GetGenericArguments()[0]))!);
+        return probe.HasOneOfItsOwn(values!);
     }
 }

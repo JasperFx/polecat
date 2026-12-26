@@ -89,6 +89,54 @@ public class contains_with_a_comparer : IntegrationContext
     }
 
     [Fact]
+    public async Task a_set_with_a_comparer_of_its_own_is_refused()
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Red" };
+        await assertRefused(x => names.Contains(x.Name));
+    }
+
+    [Fact]
+    public async Task a_set_with_a_comparer_of_its_own_is_refused_through_enumerable_contains()
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal) { "Red" };
+        await assertRefused(x => Enumerable.Contains(names, x.Name));
+    }
+
+    [Fact]
+    public async Task a_set_with_a_comparer_of_its_own_is_refused_behind_a_set_interface()
+    {
+        ISet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Red" };
+        IReadOnlySet<string> readOnly = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Red" };
+
+        await assertRefused(x => names.Contains(x.Name));
+        await assertRefused(x => readOnly.Contains(x.Name));
+    }
+
+    [Fact]
+    public async Task a_set_with_the_default_comparer_still_translates()
+    {
+        var plain = new HashSet<string> { "Blue" };
+        var explicitDefault = new HashSet<string>(EqualityComparer<string>.Default) { "Blue" };
+
+        await using var query = theStore.QuerySession();
+        (await query.Query<ComparerContainsDoc>().Where(x => plain.Contains(x.Name)).ToListAsync(Token))
+            .Select(x => x.Name).ShouldBe(["Blue"]);
+        (await query.Query<ComparerContainsDoc>().Where(x => explicitDefault.Contains(x.Name)).ToListAsync(Token))
+            .Select(x => x.Name).ShouldBe(["Blue"]);
+    }
+
+    [Fact]
+    public async Task a_set_of_ids_with_the_default_comparer_still_translates()
+    {
+        await using var query = theStore.QuerySession();
+        var blue = (await query.Query<ComparerContainsDoc>().Where(x => x.Name == "Blue").ToListAsync(Token)).Single();
+        var ids = new HashSet<Guid> { blue.Id };
+
+        (await query.Query<ComparerContainsDoc>().Where(x => ids.Contains(x.Id)).ToListAsync(Token))
+            .Select(x => x.Name).ShouldBe(["Blue"]);
+    }
+
+    [Fact]
     public async Task a_null_comparer_still_translates()
     {
         var names = new List<string> { "Blue" };

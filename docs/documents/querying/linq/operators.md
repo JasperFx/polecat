@@ -189,7 +189,10 @@ SQL Server's limit of 2100 parameters to a command.
 with a `BadLinqExpressionException`, over a local collection and over a child collection alike. SQL Server compares
 the values by the column's collation, and a .NET comparer can't run there. Before 6.6 the comparer was dropped
 without a word, so the match followed the collation, which is case-insensitive by default. A `null` comparer is the
-same as leaving it out. <Badge type="tip" text="6.6" />
+same as leaving it out. A captured `HashSet<T>` built with a comparer of its own, such as
+`new HashSet<string>(StringComparer.OrdinalIgnoreCase)`, is refused for the same reason, because its `Contains()`
+asks that comparer. A set built with no comparer, or with `EqualityComparer<T>.Default`, translates as before.
+<Badge type="tip" text="6.6" />
 
 ### Child Collections
 
