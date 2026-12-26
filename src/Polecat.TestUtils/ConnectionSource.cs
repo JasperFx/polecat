@@ -9,6 +9,22 @@ namespace Polecat.TestUtils;
 /// </summary>
 public static class ConnectionSource
 {
+    /// <summary>
+    ///     #1184: <c>POLECAT_TESTING_INTROSPECTION_BUDGET</c>, when set, caps how many parameters one of a
+    ///     store migration's batched catalog reads carries, so fewer statements go in one request. The
+    ///     supervised runner sets it on the edge leg (<c>--edge-introspection-budget</c> in build/SupervisedTests.cs).
+    ///     Read here because every test reaches this class before it builds a store.
+    /// </summary>
+    static ConnectionSource()
+    {
+        if (Environment.GetEnvironmentVariable("POLECAT_TESTING_INTROSPECTION_BUDGET") is not { Length: > 0 } raw) return;
+
+        Polecat.Storage.SchemaIntrospectionBudget.ParameterBudget = int.TryParse(raw, out var budget) && budget > 0
+            ? budget
+            : throw new InvalidOperationException(
+                $"POLECAT_TESTING_INTROSPECTION_BUDGET is '{raw}', which is not a positive number of parameters.");
+    }
+
     public static readonly string ConnectionString =
         Environment.GetEnvironmentVariable("POLECAT_TESTING_DATABASE")
         ?? "Server=localhost,11433;User Id=sa;Password=P@55w0rd;Timeout=5;MultipleActiveResultSets=True;Initial Catalog=master;Encrypt=False";

@@ -375,15 +375,26 @@ Every test job runs a Nuke target — `CIPolecat`, `CIAspNetCore`, `CIEfCore` (`
   on. So a test must not lean on MARS by accident: close a reader before the next command on its
   connection. A test that is *about* MARS turns it on in its own connection string
   (`hilo_thread_pool_starvation_tests` is the example), never by asserting what the ambient one says.
+- **The edge leg also reads the catalog one schema object per request** (#1184, `--edge-introspection-budget`,
+  default 1; `0` restores Weasel's 2000-parameter batches). It reaches `PolecatDatabase`'s migrator through
+  `POLECAT_TESTING_INTROSPECTION_BUDGET`, which `Polecat.TestUtils`' `ConnectionSource` reads; the default leg and
+  every non-test store keep Weasel's own batching. It is an experiment: if #1184 stops showing on the edge leg, the
+  size of the request was the trigger.
 - **CI uploads every TRX** as `test-results-<target>-<storage>[-shardNofM]`. Bobcat's report and the
   ledger keep only a failure's message; the TRX keeps its stack trace.
-- **Retries are opt-in per test**: `[Trait("Retry", "2")]` buys one more attempt, alone, in a fresh
-  process. That is Bobcat's own `DefaultFailurePolicy` since 1.0 (bobcat#661), so the build registers
-  no policy of its own; the budget (2 attempts per test, 25 retries per run) is the build's. A pass on
-  retry is reported as flaky in the job summary and the ledger, never as a clean pass. Anything
-  without the trait fails on its first failure — do not add the trait to make a red test green; add it
-  only when the ledger shows a test passing alone after failing under load, and say so in a comment
-  beside it. Never add `RetryWarm=true`: a warm retry reruns in the process the failure polluted.
+- **Retries are opt-in per test, with one exception**: `[Trait("Retry", "2")]` buys one more attempt, alone, in a fresh
+  process. That is Bobcat's own `DefaultFailurePolicy` since 1.0 (bobcat#661); the budget (2 attempts per test, 25
+  retries per run) is the build's. A pass on retry is reported as flaky in the job summary and the ledger, never as a
+  clean pass. Anything without the trait fails on its first failure — do not add the trait to make a red test green;
+  add it only when the ledger shows a test passing alone after failing under load, and say so in a comment beside it.
+  Never add `RetryWarm=true`: a warm retry reruns in the process the failure polluted.
+  - **The exception is #1184's signature, and only that.** `build/SqlServerFramingRetryPolicy.cs` runs ahead of the
+    default policy and retries any test once, in a fresh process, when it failed with a `SqlException` "Incorrect
+    syntax near '…'" whose token is one to four characters with no ASCII in them: SQL Server reading request framing
+    as statement text, never Polecat's own SQL. It spends the same budget (so `--disable-test-retry` turns it off)
+    and a pass on it is reported as flaky like any other. Do not widen it into a general retry: a failure that is not
+    exactly this signature, a genuine syntax error included, still fails on its first attempt. If it starts firing
+    often, read #1184 before anything else.
 - **Stalls (a test in flight past 5 minutes) and a 30s heartbeat are reported, never acted on.**
 - **The TRX** the reporter reads is Bobcat's `RunReport.WriteTrx` (bobcat#699), checked for one result
   per test before the run exits — a short TRX reports nothing rather than failing.

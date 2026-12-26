@@ -161,6 +161,17 @@ partial class Build
         "Server=localhost,11435;User Id=sa;Password=P@55w0rd;Timeout=5;MultipleActiveResultSets=False;Initial Catalog=master;Encrypt=False";
 
     /// <summary>
+    ///     #1184's experiment: on the edge leg, how many parameters one of a store migration's batched catalog
+    ///     reads may carry (POLECAT_TESTING_INTROSPECTION_BUDGET, read by Polecat.TestUtils' ConnectionSource).
+    ///     Weasel's own budget is 2000, a whole store's tables in one multi-statement request, and every
+    ///     occurrence of #1184's error 102 with a token that is not text has come from a request like that.
+    ///     The default of 1 reads one schema object per request, so if the rate follows the batch size the
+    ///     edge leg stops showing it. 0 leaves Weasel's budget alone. The default leg never sets it.
+    /// </summary>
+    [Parameter("On --storage edge, the parameter budget for a store migration's batched catalog reads (#1184); 0 keeps Weasel's own")]
+    readonly int EdgeIntrospectionBudget = 1;
+
+    /// <summary>
     ///     The caller's promise that the test hosts are already built for this configuration and
     ///     framework (<c>--skip-build</c>), so a shared Release build is reused instead of rebuilt per
     ///     target. A missing host is still reported, with the path it was looked for at.
@@ -409,11 +420,14 @@ partial class Build
             supervisor.TestFilter = byName;
         }
 
-        // Opt-in retries only: Bobcat's DefaultFailurePolicy retries a test that says
-        // [Trait("Retry", "2")], once, in a fresh process. The budget is the build's.
+        // Opt-in retries, with one exception: Bobcat's DefaultFailurePolicy retries a test that says
+        // [Trait("Retry", "2")], once, in a fresh process, and SqlServerFramingRetryPolicy, which runs first,
+        // retries any test once on exactly #1184's signature (a syntax error whose token is not SQL text). The
+        // budget is the build's and covers both, so --disable-test-retry turns both off.
         supervisor.RetryBudget = DisableTestRetry
             ? RetryBudget.None
             : new RetryBudget { MaxAttemptsPerTest = MaxAttemptsPerTest, MaxRetriesPerRun = MaxRetriesPerRun };
+        supervisor.AddFailurePolicy(new SqlServerFramingRetryPolicy());
 
         // A fresh-process retry with every lane still resident is workers + 1 hosts at once; that
         // OOM-killed 16GB runners twice in Wolverine's rollout, both times during a retry.
@@ -441,9 +455,19 @@ partial class Build
     /// </summary>
     MtpWorkerFactory workerFactoryFor(SupervisedSuite suite, string executable) => new(executable)
     {
-        EnvironmentFor = context => new Dictionary<string, string>
+        EnvironmentFor = context =>
         {
-            ["POLECAT_TESTING_DATABASE"] = laneConnectionString(suite, context.Lane)
+            var environment = new Dictionary<string, string>
+            {
+                ["POLECAT_TESTING_DATABASE"] = laneConnectionString(suite, context.Lane)
+            };
+
+            if (Storage == "edge" && EdgeIntrospectionBudget > 0)
+            {
+                environment["POLECAT_TESTING_INTROSPECTION_BUDGET"] = EdgeIntrospectionBudget.ToString();
+            }
+
+            return environment;
         }
     };
 
