@@ -194,6 +194,34 @@ internal class PolecatLinqQueryProvider : IPolecatAsyncQueryProvider,
         }
     }
 
+    /// <summary>
+    ///     Makes a cursor page a page of the rows the query itself returns, when the query already pages them with
+    ///     <c>Take()</c>/<c>Skip()</c>.
+    /// </summary>
+    /// <remarks>
+    ///     The cursor sibling of marten#6405 (see <see cref="PageTheQuerysOwnRows" />). The cursor wrote its own
+    ///     <c>TOP(pageSize + 1)</c> over the query's <c>Take()</c> and kept its <c>Skip()</c> on every page, so
+    ///     <c>Take(5)</c> paged through the whole table and <c>Skip(2)</c> skipped two more rows past each cursor.
+    ///     The query's page becomes a derived table, and the seek predicate, the ordering and the page size apply
+    ///     to its rows. The ordering out here is the page's own, so the cursor's keys still name the rows' order.
+    ///     A query that reordered or filtered its page is refused before this, because its cursor would seek in
+    ///     a different order from the one its page was chosen in.
+    /// </remarks>
+    private static void PageTheQuerysOwnRowsByCursor(Statement statement)
+    {
+        if (!statement.IsPaged) return;
+
+        // Only a SelectMany() makes this false, and AssertNotGroupedOrJoined has refused those already
+        if (!statement.TryWrapPage())
+        {
+            throw new BadLinqExpressionException(
+                $"{nameof(CursorPagingQueryableExtensions.ToJsonPageByCursorAsync)} has no translation for this "
+                + "query's Take() or Skip(). Materialize the query with ToListAsync() instead.");
+        }
+
+        statement.OrderBys.AddRange(statement.InnerPage!.OrderBys);
+    }
+
     // IL2046 — IQueryProvider.CreateQuery(Expression) is not annotated [RUC]/[RDC]
     // in the BCL, but the only AOT-safe implementation is the generic
     // CreateQuery<TElement>(Expression) overload below. The non-generic
@@ -557,6 +585,8 @@ internal class PolecatLinqQueryProvider : IPolecatAsyncQueryProvider,
                 + "or page with Skip and Take instead.");
         }
 
+        PageTheQuerysOwnRowsByCursor(parser.Statement);
+
         // Select the page's JSON plus each ordering-key column (aliased) so the cursor is built from
         // the last row without hydrating the document. The page is whatever the query selects, so a
         // Select() used to hide a field keeps hiding it (#836); the keys ride alongside it unprojected.
@@ -574,7 +604,8 @@ internal class PolecatLinqQueryProvider : IPolecatAsyncQueryProvider,
         if (cursor != null)
         {
             var values = CursorPagination.Decode(cursor, orderBy);
-            parser.Statement.Wheres.Add(CursorPagination.BuildSeekPredicate(orderBy, values));
+            // Past the query's own page, when it has one: the cursor seeks within the rows the query returns
+            parser.Statement.RowFilters.Add(CursorPagination.BuildSeekPredicate(orderBy, values));
         }
 
         await using var batch = new SqlBatch();

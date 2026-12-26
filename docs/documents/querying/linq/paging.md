@@ -107,6 +107,13 @@ end of the set.
   key does not have to be one of the projected members. A projection that cannot be translated to a
   server-side JSON object, such as a scalar or a method call, is refused.
 - **A malformed cursor is an `ArgumentException`**, which `StreamPagedByCursor<T>` answers with a 400.
+- **The query's own `Take()` and `Skip()` choose the rows you page through** <Badge type="tip" text="6.6" />.
+  `OrderBy(x => x.Number).ThenBy(x => x.Id).Take(100)` in pages of 25 is four pages of those 100 documents, and
+  the fourth page has no `NextCursor`. A `Skip()` applies once, to the whole query, not again after every cursor.
+  Before 6.6, the cursor's page size replaced the query's `Take()`, so paging ran through every match, and the
+  `Skip()` was applied again past each cursor, so rows were left out. A query that reorders or filters the rows
+  of a `Take()` or `Skip()` is refused, because its cursor would seek in a different order from the one its page
+  was chosen in.
 
 ### How it works
 

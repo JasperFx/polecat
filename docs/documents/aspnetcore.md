@@ -144,6 +144,9 @@ app.MapGet("/issues/paged-cursor/{pageSize:int}",
             session.Query<Issue>().OrderBy(x => x.Number).ThenBy(x => x.Id), cursor, pageSize));
 ```
 
+As with `StreamPagedJsonArray`, a query that pages its own rows first is paged through those rows only. See
+[the keyset paging rules](/documents/querying/linq/paging#rules). <Badge type="tip" text="6.6" />
+
 Streams one keyset (seek) page — constant cost at any depth — as a JSON envelope, and echoes
 the continuation cursor in a `Polecat-Continuation` response header:
 
