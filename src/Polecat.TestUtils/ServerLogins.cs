@@ -43,8 +43,10 @@ public static class ServerLogins
                 {
                     await execAsync(conn, $"KILL {session};", token);
                 }
-                // 6106: "Process ID n is not an active process ID", the session ended on its own meanwhile
-                catch (SqlException e) when (e.Number == 6106)
+                // The session ended on its own between the read and the KILL. 6106: "Process ID n is not an active
+                // process ID". 6107: "Only user processes can be killed", when a system task has already reused its
+                // session id. Either way the login's session is gone, and the next read says so.
+                catch (SqlException e) when (e.Number is 6106 or 6107)
                 {
                 }
             }
