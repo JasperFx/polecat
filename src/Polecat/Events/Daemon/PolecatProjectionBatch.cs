@@ -105,7 +105,7 @@ internal class PolecatProjectionBatch : ProjectionBatchBase<IDocumentSession>,
     ///     #867: a participant belongs to whatever commits its transaction, and for these sessions that
     ///     is this batch. They used to keep their own, and JasperFx disposes a session as soon as an
     ///     event projection's <c>ApplyAsync</c> returns (<c>ProjectionExecution</c>, and
-    ///     <c>CompositeIProjectionExecution</c> here), which drained them long before the commit below
+    ///     JasperFx's <c>CompositeProjectionSourceExecution</c> for a composite member), which drained them long before the commit below
     ///     went looking. Mirrors Marten, whose ProjectionDocumentSession forwards to ProjectionUpdateBatch.
     /// </remarks>
     private IDocumentSession takeParticipantsOf(IDocumentSession session)

@@ -188,8 +188,8 @@ public class projection_batch_owns_its_transaction_participants : OneOffConfigur
     }
 
     /// <summary>
-    ///     <c>CompositeIProjectionExecution</c> disposes its session the same way, and it is Polecat's
-    ///     own code rather than JasperFx's, so this route was never going to be fixed by a package bump.
+    ///     A composite member's execution (JasperFx's <c>CompositeProjectionSourceExecution</c> since #1279, Polecat's
+    ///     own <c>CompositeIProjectionExecution</c> before it) disposes its session the same way.
     /// </summary>
     [Fact]
     public async Task a_composite_member_gets_the_same_treatment()
