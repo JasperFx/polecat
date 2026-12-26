@@ -72,7 +72,7 @@ internal sealed class TenantScopedStorageSession : IStorageSession
     public IStorageDatabase Database => _inner.Database;
     public IVersionTracker Versions => _shareIdentityState
         ? _inner.Versions
-        : _versions ??= new PolecatVersionTracker();
+        : LazyInitializer.EnsureInitialized(ref _versions, static () => new StorageVersionTracker());
 
     public IList<IChangeTracker> ChangeTrackers => _inner.ChangeTrackers;
 
