@@ -1,5 +1,7 @@
 # Migration Guide
 
+[Polecat 6 and Fisher 2: SQL Server and SQLite as First-Class Stores](https://jasperfx.net/news/polecat-6-and-fisher-2) summarizes what is new in Polecat 6. If you would like help with an upgrade, see the [JasperFx support plans](https://jasperfx.net/support-plans/).
+
 ## What's new in Polecat 6.0
 
 Polecat 6.0 is Polecat's part of the Critter Stack's .NET 11 release, beside JasperFx 3, Weasel 10, Marten 10,

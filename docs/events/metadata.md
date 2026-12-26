@@ -2,6 +2,8 @@
 
 Polecat stores rich metadata alongside each event.
 
+To follow the same correlation, causation and user metadata from a Wolverine message through to the events it writes, see [Metadata All the Way Down: Correlation, Causation, and Headers Across Wolverine, Marten, and Polecat](https://jasperfx.net/news/event-and-message-metadata-in-the-critter-stack).
+
 ## Built-in Metadata
 
 Every event automatically includes:

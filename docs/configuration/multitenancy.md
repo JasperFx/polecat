@@ -4,6 +4,10 @@ Polecat supports several multi-tenancy strategies for isolating data between ten
 shared table to a database per tenant. They differ in **where** a tenant's data lives, **how** the
 tenant set is managed, and **how** the async projection daemon scales.
 
+This live stream tours multi-tenancy across Marten, Polecat and Wolverine:
+
+@[youtube](u53mAICPCcI)
+
 ## Choosing a Tenancy Strategy
 
 | Strategy | Isolation | Tenant set | Best for |

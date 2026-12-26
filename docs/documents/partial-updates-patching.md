@@ -2,6 +2,8 @@
 
 Polecat provides a patching API for making targeted updates to documents without loading and re-saving the entire document. Under the hood, this uses SQL Server's `JSON_MODIFY()` function.
 
+Marten and Fisher share this API. [Change Documents Without Loading Them: The Patching API in Marten, Polecat, and Fisher](https://jasperfx.net/news/patching-api-marten-polecat-fisher) compares the three and shows what each database does underneath.
+
 ## Basic Usage
 
 ```cs

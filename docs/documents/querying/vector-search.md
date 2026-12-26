@@ -25,6 +25,8 @@ The API shape is Marten.PgVector's, and the types are the store-neutral ones fro
 `VectorMatch<T>` for a scored result. Application code written against one Critter Stack store reads
 the same against the others.
 
+The options and contracts are shared with Marten and Fisher and described in [Similarity Search](https://shared-libs.jasperfx.net/search/). [Full-Text, Vector, and Hybrid Search in Polecat, Fisher, and Marten](https://jasperfx.net/news/full-text-vector-hybrid-search-across-the-critter-stack) compares the three stores.
+
 ## The dimension limit
 
 SQL Server's `VECTOR(n)` type holds **at most 1998 dimensions** of the 32-bit floats Polecat stores

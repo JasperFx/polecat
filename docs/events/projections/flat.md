@@ -2,6 +2,8 @@
 
 Flat table projections write events directly to SQL Server tables with defined columns, rather than as JSON documents. This is ideal for reporting and analytics scenarios.
 
+The table is a Weasel table, so everything in [Weasel's SQL Server table support](https://weasel.jasperfx.net/sqlserver/tables.html) is available when you define it.
+
 ## Defining a Flat Table Projection
 
 ```cs

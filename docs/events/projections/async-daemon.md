@@ -2,6 +2,8 @@
 
 The async daemon is a background service that processes events and applies projections asynchronously, providing eventually consistent read models.
 
+To spread projections over a cluster with Wolverine, see [Managed Projection Distribution with the Critter Stack](https://jasperfx.net/news/managed-projection-distribution), and [Rebuilding Projections Without Downtime](https://jasperfx.net/news/rebuilding-projections-without-downtime) for blue/green rebuilds.
+
 ## How It Works
 
 1. The **High Water Mark Detector** monitors `pc_events` for new events using SQL `LEAD()` window functions to detect gaps

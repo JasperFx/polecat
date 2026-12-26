@@ -21,6 +21,8 @@ Under the hood, Polecat is built on top of [SQL Server 2025](https://www.microso
 
 Polecat uses SQL Server 2025's native `JSON` data type for storing document bodies, event data, and headers. Combined with modern T-SQL features, this provides strong data consistency for both document storage and event sourcing approaches.
 
+For a longer introduction, see [Event Sourcing on SQL Server with Polecat](https://jasperfx.net/news/event-sourcing-on-sql-server-with-polecat) on the JasperFx blog.
+
 ## Main Features
 
 | Feature | Description |

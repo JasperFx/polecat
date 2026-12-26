@@ -19,3 +19,5 @@ Indexes can be declared with the fluent `Schema.For<T>()` API or, for computed i
 `[UniqueIndex]` attributes on the document type itself. As in Marten, the choice between keeping
 persistence concerns off your document types (fluent API) and colocating them for traceability
 (attributes) is yours — both are supported and can be combined on the same type.
+
+For advice on picking an indexing strategy, see [Indexing JSON Documents in Marten and Polecat](https://jasperfx.net/news/indexing-json-documents-marten-polecat).
