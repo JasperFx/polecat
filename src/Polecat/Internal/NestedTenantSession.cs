@@ -146,8 +146,9 @@ internal class NestedTenantSession : ITenantOperations
     public IPolecatQueryable<T> Query<T>() where T : notnull
         => _parent.QueryForTenant<T>(_tenantId);
 
+    // #1290: a batch that reads as this view's tenant, as the reads above do, not the parent's
     public IBatchedQuery CreateBatchQuery()
-        => _parent.CreateBatchQuery();
+        => _parent.CreateBatchQueryForTenant(_tenantId, StorageScope, (EventOperations)Events);
 
     public string ToSql<T>(IQueryable<T> queryable) where T : class
         => _parent.ToSql(queryable);

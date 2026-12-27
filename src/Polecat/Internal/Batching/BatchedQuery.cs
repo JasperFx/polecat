@@ -16,6 +16,9 @@ internal class BatchedQuery : IBatchedQuery
     private readonly List<IBatchQueryItem> _items = [];
     private readonly HashSet<DocumentProvider> _involvedProviders = [];
 
+    private readonly string? _tenantId;
+    private readonly Weasel.Storage.IStorageSession? _storageScope;
+
     public BatchedQuery(QuerySession session, DocumentProviderRegistry providers,
         DocumentTableEnsurer tableEnsurer)
     {
@@ -23,6 +26,28 @@ internal class BatchedQuery : IBatchedQuery
         _providers = providers;
         _tableEnsurer = tableEnsurer;
     }
+
+    /// <summary>
+    ///     #1290: the batch of a <c>ForTenant(tenantId)</c> view. It runs on the parent session's connection, as the
+    ///     view's direct reads do, and reads as the view's tenant: its documents through the view's storage scope (and
+    ///     so its identity map), its events and tags through the view's event operations.
+    /// </summary>
+    public BatchedQuery(QuerySession session, DocumentProviderRegistry providers, DocumentTableEnsurer tableEnsurer,
+        string tenantId, Weasel.Storage.IStorageSession storageScope, Polecat.Events.EventOperations events)
+        : this(session, providers, tableEnsurer)
+    {
+        _tenantId = tenantId;
+        _storageScope = storageScope;
+        ScopedEvents = events;
+    }
+
+    /// <summary>The tenant this batch reads as: the session's own, or a <c>ForTenant()</c> view's (#1290).</summary>
+    internal string TenantId => _tenantId ?? _session.TenantId;
+
+    /// <summary>The event operations of the <c>ForTenant()</c> view this batch came from, or null (#1290).</summary>
+    internal Polecat.Events.EventOperations? ScopedEvents { get; }
+
+    private Weasel.Storage.IStorageSession LoadSession => _storageScope ?? _session;
 
     public IQuerySession Parent => _session;
 
@@ -93,9 +118,10 @@ internal class BatchedQuery : IBatchedQuery
     {
         var provider = _providers.GetProvider<T>();
         _involvedProviders.Add(provider);
-        return new BatchedQueryable<T>(this, provider, _session.Options, _session.TenantId, _session.Serializer)
+        return new BatchedQueryable<T>(this, provider, _session.Options, TenantId, _session.Serializer)
         {
-            TenantScope = _session.TenantScope
+            // A ForTenant() view names its tenant explicitly, so the session's own scope doesn't apply (#1290)
+            TenantScope = _tenantId == null ? _session.TenantScope : null
         };
     }
 
@@ -126,7 +152,7 @@ internal class BatchedQuery : IBatchedQuery
             throw new InvalidOperationException(
                 "QueryListPlan can only be used with Polecat queryables from session.Query<T>().");
 
-        var statement = provider.BuildBatchedStatement(queryable.Expression, _session.TenantId);
+        var statement = provider.BuildBatchedStatement(queryable.Expression, TenantId);
         var item = new QueryListBatchItem<T>(statement, _session.Serializer);
         AddItem(item);
         return item.Result;
@@ -138,7 +164,7 @@ internal class BatchedQuery : IBatchedQuery
             ? docSession.Options.EventGraph
             : throw new InvalidOperationException("EventsExist requires a document session.");
 
-        var tenantId = _session is DocumentSessionBase ds ? ds.TenantId : JasperFx.StorageConstants.DefaultTenantId;
+        var tenantId = _tenantId ?? (_session is DocumentSessionBase ds ? ds.TenantId : JasperFx.StorageConstants.DefaultTenantId);
         var item = new EventsExistBatchItem(eventGraph, query, tenantId);
         _items.Add(item);
         return item.Result;
@@ -150,7 +176,8 @@ internal class BatchedQuery : IBatchedQuery
             throw new InvalidOperationException("FetchForWritingByTags requires a document session, not a query session.");
 
         var eventGraph = docSession.Options.EventGraph;
-        var item = new FetchForWritingByTagsBatchItem<T>(eventGraph, query, docSession, _session.Serializer);
+        var item = new FetchForWritingByTagsBatchItem<T>(eventGraph, query, docSession, _session.Serializer, TenantId,
+            ScopedEvents);
         _items.Add(item);
         return item.Result;
     }
@@ -243,7 +270,7 @@ internal class BatchedQuery : IBatchedQuery
     {
         var provider = _providers.GetProvider<T>();
         _involvedProviders.Add(provider);
-        var item = new CheckExistsBatchQueryItem<T>(id, provider, _session.TenantId);
+        var item = new CheckExistsBatchQueryItem<T>(id, provider, TenantId);
         _items.Add(item);
         return item.Result;
     }
@@ -254,7 +281,7 @@ internal class BatchedQuery : IBatchedQuery
         // closed-shape QueryOnly storage (#273 doc-side convergence).
         _involvedProviders.Add(_providers.GetProvider<T>());
         var storage = ClosedShapeLoadStorageFor<T>();
-        var item = new LoadBatchQueryItem<T>(id, storage, _session, _session.TenantId);
+        var item = new LoadBatchQueryItem<T>(id, storage, LoadSession, TenantId);
         _items.Add(item);
         return item.Result;
     }
@@ -263,7 +290,7 @@ internal class BatchedQuery : IBatchedQuery
     {
         _involvedProviders.Add(_providers.GetProvider<T>());
         var storage = ClosedShapeLoadStorageFor<T>();
-        var item = new LoadManyBatchQueryItem<T>(ids, storage, _session, _session.TenantId);
+        var item = new LoadManyBatchQueryItem<T>(ids, storage, LoadSession, TenantId);
         _items.Add(item);
         return item.Result;
     }

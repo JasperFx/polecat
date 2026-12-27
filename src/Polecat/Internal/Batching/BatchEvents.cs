@@ -38,7 +38,7 @@ internal class BatchEvents : IBatchEvents
 
     private Task<StreamState?> AddStateItem(object streamId)
     {
-        var item = new FetchStreamStateBatchItem(EventGraph(), streamId, _session.TenantId);
+        var item = new FetchStreamStateBatchItem(EventGraph(), streamId, _parent.TenantId);
         _parent.RequireEventStore();
         _parent.AddItem(item);
         return item.Result;
@@ -47,7 +47,7 @@ internal class BatchEvents : IBatchEvents
     private Task<IReadOnlyList<IEvent>> AddStreamItem(object streamId, long version,
         DateTimeOffset? timestamp, long fromVersion)
     {
-        var item = new FetchStreamBatchItem(EventGraph(), _session.Serializer, streamId, _session.TenantId,
+        var item = new FetchStreamBatchItem(EventGraph(), _session.Serializer, streamId, _parent.TenantId,
             version, timestamp, fromVersion);
         _parent.RequireEventStore();
         _parent.AddItem(item);
@@ -60,7 +60,7 @@ internal class BatchEvents : IBatchEvents
 
     public Task<IReadOnlyList<IEvent>> QueryByTags(JasperFx.Events.Tags.EventTagQuery query)
     {
-        var item = new QueryByTagsBatchItem(EventGraph(), query, _session);
+        var item = new QueryByTagsBatchItem(EventGraph(), query, _session, _parent.TenantId);
         _parent.RequireEventStore();
         _parent.AddItem(item);
         return item.Result;
@@ -68,7 +68,7 @@ internal class BatchEvents : IBatchEvents
 
     public Task<T?> AggregateByTags<T>(JasperFx.Events.Tags.EventTagQuery query) where T : class
     {
-        var item = new AggregateByTagsBatchItem<T>(EventGraph(), query, _session);
+        var item = new AggregateByTagsBatchItem<T>(EventGraph(), query, _session, _parent.TenantId);
         _parent.RequireEventStore();
         _parent.AddItem(item);
         return item.Result;
@@ -144,7 +144,7 @@ internal class BatchEvents : IBatchEvents
                 $"Fetching {typeof(T).FullNameInCode()} for writing in a batched query needs a document session, not a query session.");
         }
 
-        var operations = (EventOperations)documents.Events;
+        var operations = _parent.ScopedEvents ?? (EventOperations)documents.Events;
         var plan = planFor<T, TId>(operations, id, out var lookupValue);
 
         // A null key is refused as the standalone fetch refuses it, when the fetch is added
@@ -157,15 +157,15 @@ internal class BatchEvents : IBatchEvents
             expectedVersion, documents.Serializer, documents);
 
         _parent.RequireEventStore();
-        _parent.RequireEventTenant(documents.TenantId, exclusive, id);
+        _parent.RequireEventTenant(_parent.TenantId, exclusive, id);
         _parent.AddItem(item);
         return item.Result;
     }
 
     private QueryEventStore eventStore()
-        => _session is DocumentSessionBase documents
+        => _parent.ScopedEvents ?? (_session is DocumentSessionBase documents
             ? (QueryEventStore)documents.Events
-            : (QueryEventStore)_session.Events;
+            : (QueryEventStore)_session.Events);
 
     /// <summary>
     ///     A natural key's plan, or the plan for a stream named by its id, its strong-typed wrapper unwrapped.

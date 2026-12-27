@@ -21,14 +21,15 @@ internal class QueryByTagsBatchItem : IBatchQueryItem
     private readonly string _tenantId;
     private readonly TaskCompletionSource<IReadOnlyList<IEvent>> _tcs = new();
 
-    public QueryByTagsBatchItem(EventGraph eventGraph, EventTagQuery query, QuerySession session)
+    public QueryByTagsBatchItem(EventGraph eventGraph, EventTagQuery query, QuerySession session,
+        string? tenantId = null)
     {
         AssertHasConditions(query);
 
         _eventGraph = eventGraph;
         _query = query;
         _session = session;
-        _tenantId = session.TenantId;
+        _tenantId = tenantId ?? session.TenantId;
     }
 
     internal static void AssertHasConditions(EventTagQuery query)
@@ -79,14 +80,15 @@ internal class AggregateByTagsBatchItem<T> : IBatchQueryItem where T : class
     private readonly string _tenantId;
     private readonly TaskCompletionSource<T?> _tcs = new();
 
-    public AggregateByTagsBatchItem(EventGraph eventGraph, EventTagQuery query, QuerySession session)
+    public AggregateByTagsBatchItem(EventGraph eventGraph, EventTagQuery query, QuerySession session,
+        string? tenantId = null)
     {
         QueryByTagsBatchItem.AssertHasConditions(query);
 
         _eventGraph = eventGraph;
         _query = query;
         _session = session;
-        _tenantId = session.TenantId;
+        _tenantId = tenantId ?? session.TenantId;
     }
 
     public Task<T?> Result => _tcs.Task;
