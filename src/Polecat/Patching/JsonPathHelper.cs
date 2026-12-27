@@ -64,11 +64,11 @@ internal static class JsonPathHelper
             // #1234 (marten#5735): a union is stored as its bare active case, so neither IUnion.Value nor a cast to a
             // case is a key in the JSON. A patch path through one wrote a stray "value" node beside the real data and
             // left the union unchanged.
-            case MemberExpression member when Linq.Members.UnionShape.IsUnionValue(member):
+            case MemberExpression member when Linq.Members.UnionMembers.IsUnionValue(member):
                 throw UnionPathRefusal(member);
 
             case UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.TypeAs } cast
-                when cast.Operand is MemberExpression castMember && Linq.Members.UnionShape.IsUnionValue(castMember):
+                when cast.Operand is MemberExpression castMember && Linq.Members.UnionMembers.IsUnionValue(castMember):
                 throw UnionPathRefusal(cast);
 
             case MemberExpression member when IsValueOfNullable(member):
