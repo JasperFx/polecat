@@ -1,3 +1,4 @@
+using JasperFx;
 using JasperFx.Events;
 using JasperFx.Events.Tags;
 using JasperFx.MultiTenancy;
@@ -10,9 +11,11 @@ namespace Polecat.Tests.Events;
 ///     The Polecat side of marten#6087. In Marten the stream and its events carry <c>*DEFAULT*</c> in a
 ///     database-per-tenant store while the <c>mt_dcb_tag_version</c> rows carry the tenant that appended, so
 ///     <c>DeleteSingleEventStreamAsync(id)</c>, which runs without a tenant, left those rows behind. Polecat writes
-///     the session's tenant on the stream, the events and the <c>pc_dcb_tag_version</c> rows alike, its only way to
-///     delete a stream is <c>TombstoneStream</c> through a session, and a session without a tenant is refused in
-///     such a store. So the tombstone always matches the rows by the tenant they carry.
+///     the session's tenant on the stream and the events, its only way to delete a stream is <c>TombstoneStream</c>
+///     through a session, and a session without a tenant is refused in such a store. Since marten#6485 the
+///     <c>pc_dcb_tag_version</c> rows are <c>*DEFAULT*</c>'s, because the events are not conjoined, and a tombstone
+///     outside conjoined tenancy erases a tag's rows by tag alone, which takes rows an earlier release left under
+///     the tenant too.
 /// </summary>
 public class tombstone_in_a_database_per_tenant_store : OneOffConfigurationsContext
 {
@@ -67,10 +70,10 @@ public class tombstone_in_a_database_per_tenant_store : OneOffConfigurationsCont
         var doomed = await StartAsync(mine, shared);
         var survivor = await StartAsync(shared);
 
-        // The stream, its events and the rows all carry the tenant that appended
+        // The stream and its events carry the tenant that appended, and the rows are *DEFAULT*'s (marten#6485)
         (await ScalarAsync($"SELECT COUNT(*) FROM [{Schema}].pc_streams WHERE id = '{doomed}' AND tenant_id = '{Tenant}'"))
             .ShouldBe(1);
-        (await RowsAsync(mine.Value, Tenant)).ShouldBe(2);
+        (await RowsAsync(mine.Value, StorageConstants.DefaultTenantId)).ShouldBe(2);
 
         var sharedVersion = await ScalarAsync(
             $"SELECT MAX(version) FROM [{Schema}].pc_dcb_tag_version WHERE tag_value = '{shared.Value}'");
@@ -108,6 +111,6 @@ public class tombstone_in_a_database_per_tenant_store : OneOffConfigurationsCont
             await session.SaveChangesAsync(Ct);
         });
 
-        (await RowsAsync(mine.Value, Tenant)).ShouldBe(2);
+        (await RowsAsync(mine.Value, StorageConstants.DefaultTenantId)).ShouldBe(2);
     }
 }

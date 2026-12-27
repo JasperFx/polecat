@@ -528,7 +528,11 @@ public class tombstone_tag_erasure_tests : OneOffConfigurationsContext
     }
 }
 
-/// <summary>A database can hold several tenants with no <c>tenant_id</c> on its tag tables.</summary>
+/// <summary>
+///     A database can hold several tenants with no <c>tenant_id</c> on its tag tables. The events are not conjoined,
+///     so a tag read in either tenant's session returns both tenants' events, and since marten#6485 both share one
+///     <c>*DEFAULT*</c> version row. Another tenant's stream in the database is therefore a carrier.
+/// </summary>
 public class tombstone_tag_erasure_across_tenants_in_a_database_tests : IAsyncLifetime
 {
     private const string Schema = "tag_erasure_db";
@@ -566,7 +570,7 @@ public class tombstone_tag_erasure_across_tenants_in_a_database_tests : IAsyncLi
     }
 
     [Fact]
-    public async Task another_tenants_stream_is_not_a_carrier_and_keeps_its_own_row()
+    public async Task another_tenants_stream_in_the_database_carries_the_tag_and_keeps_the_shared_row()
     {
         await using var store = DocumentStore.For(opts =>
         {
@@ -605,8 +609,9 @@ public class tombstone_tag_erasure_across_tenants_in_a_database_tests : IAsyncLi
         await using var conn = new SqlConnection(ConnectionSource.ConnectionStringFor(Database));
         await conn.OpenAsync(Ct);
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = $"SELECT tenant_id FROM [{Schema}].[pc_dcb_tag_version] WHERE CHARINDEX(':', tag_table) = 0";
-        (await cmd.ExecuteScalarAsync(Ct)).ShouldBe("alpha-neighbour");
+        cmd.CommandText =
+            $"SELECT STRING_AGG(tenant_id, ',') FROM [{Schema}].[pc_dcb_tag_version] WHERE CHARINDEX(':', tag_table) = 0";
+        (await cmd.ExecuteScalarAsync(Ct)).ShouldBe(StorageConstants.DefaultTenantId);
     }
 }
 
