@@ -15,7 +15,7 @@ namespace Polecat.Internal;
 internal partial class QuerySession : IStorageSession
 {
     private IStorageSerializer? _storageSerializer;
-    private PolecatVersionTracker? _versionTracker;
+    private StorageVersionTracker? _versionTracker;
     private List<IChangeTracker>? _changeTrackers;
     private Dictionary<Type, object>? _itemMap;
     private int _tempTableNumber;
@@ -26,7 +26,9 @@ internal partial class QuerySession : IStorageSession
         Options.StorageDatabase ?? throw new InvalidOperationException(
             "StoreOptions.StorageDatabase has not been wired; sessions must be created through DocumentStore.");
 
-    IVersionTracker IStorageSession.Versions => _versionTracker ??= new PolecatVersionTracker();
+    // #1279: Weasel's tracker locks every member, because the daemon can fan slices out onto one session. Built once
+    // through LazyInitializer: a plain ??= let two first callers each build one and write into different trackers.
+    IVersionTracker IStorageSession.Versions => LazyInitializer.EnsureInitialized(ref _versionTracker);
 
     /// <summary>
     ///     Polecat has no dirty tracking by design (Lightweight and IdentityMap sessions only),
