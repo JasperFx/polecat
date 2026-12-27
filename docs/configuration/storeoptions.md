@@ -2,6 +2,8 @@
 
 The `StoreOptions` class is the central configuration object for Polecat. It controls connection settings, schema management, serialization, and more.
 
+The `AddJasperFx()` options that Polecat shares with the rest of the Critter Stack, including per-environment profiles, are covered by [JasperFxOptions](https://shared-libs.jasperfx.net/configuration/jasperfx-options) in the shared JasperFx documentation.
+
 ## Connection String
 
 ```cs

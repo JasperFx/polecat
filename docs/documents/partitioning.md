@@ -17,6 +17,8 @@ PostgreSQL/Marten uses, so the migration story differs. Declarative range partit
 `Weasel.SqlServer` 9.3.0 or later; rolling time windows require 9.21.0 or later.
 :::
 
+The partitions are created and migrated by Weasel. See its [SQL Server partitioning](https://weasel.jasperfx.net/sqlserver/partitioning.html) documentation for the underlying model.
+
 ## Partitioning by a date member
 
 Use `PartitionByRange` in `Schema.For<T>()`, passing the member and the RANGE RIGHT boundary values

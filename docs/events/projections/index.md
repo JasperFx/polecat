@@ -5,6 +5,8 @@ Projections are the mechanism for building read models from events. Polecat supp
 Polecat's projections also feed the event model JasperFx derives from your code. See
 [Event Modeling](https://shared-libs.jasperfx.net/event-modeling/) in the JasperFx documentation.
 
+Choosing between inline, live and async is mostly a consistency decision. [Event Sourcing Without the Eventual Consistency Tax: Strong Consistency Options in Marten and Polecat](https://jasperfx.net/news/strong-consistency-event-sourcing-marten-polecat) works through the trade-offs.
+
 ## Projection Lifecycle
 
 Every projection runs with one of three lifecycle strategies:

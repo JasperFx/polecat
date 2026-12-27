@@ -2,6 +2,8 @@
 
 Polecat uses [Weasel.SqlServer](https://weasel.jasperfx.net/core/schema-migrations.html) for diff-based schema migrations.
 
+For an overview of how this works across the Critter Stack, see [Clone n' Go with Stateful Resources and Weasel](https://jasperfx.net/news/stateful-resources-and-database-migrations).
+
 ## Choosing an Approach
 
 Polecat always computes a migration the same way: Weasel compares the schema objects your `StoreOptions` describe against the live

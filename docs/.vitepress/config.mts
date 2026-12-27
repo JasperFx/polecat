@@ -1,6 +1,7 @@
 
 import { defineConfig, type DefaultTheme, type UserConfig } from "vitepress"
 import llmstxt from 'vitepress-plugin-llms'
+import blockEmbedPlugin from 'markdown-it-block-embed'
 
 const config: UserConfig<DefaultTheme.Config> = {
   base: '/',
@@ -204,6 +205,11 @@ const config: UserConfig<DefaultTheme.Config> = {
           link: '/migration-guide',
         },
       ]
+    }
+  },
+  markdown: {
+    config: (md) => {
+      md.use(blockEmbedPlugin)
     }
   },
   vite: {

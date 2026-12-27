@@ -2,6 +2,8 @@
 
 Polecat provides several tools for monitoring, debugging, and understanding what's happening in your application.
 
+The `describe` command prints a summary of a running application's Polecat configuration. See [Describe Command](https://shared-libs.jasperfx.net/cli/describe) in the shared JasperFx documentation.
+
 ## Session Logging
 
 ### IPolecatLogger
