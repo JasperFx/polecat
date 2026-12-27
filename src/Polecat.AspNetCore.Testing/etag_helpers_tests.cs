@@ -77,4 +77,19 @@ public class etag_helpers_tests
     {
         ETagHelpers.IfNoneMatchMatches(ContextWith("\"1\", \"2\", \"3\""), "\"5\"").ShouldBeFalse();
     }
+
+    [Fact]
+    public void lower_case_weak_validator_matches_strong_etag()
+    {
+        // #1284: ETagHelpers forwards to JasperFx's HttpETags, which reads a w/ prefix as weak too, as
+        // Marten always did
+        ETagHelpers.IfNoneMatchMatches(ContextWith("w/\"5\""), "\"5\"").ShouldBeTrue();
+    }
+
+    [Fact]
+    public void an_empty_etag_never_matches_even_the_wildcard()
+    {
+        // #1284: with no validator there is nothing a 304 could confirm
+        ETagHelpers.IfNoneMatchMatches(ContextWith("*"), "").ShouldBeFalse();
+    }
 }

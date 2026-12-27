@@ -19,14 +19,20 @@ internal class FetchForWritingByTagsBatchItem<T> : IBatchQueryItem where T : cla
     private readonly TaskCompletionSource<IEventBoundary<T>> _tcs = new();
     private List<(string TagTable, string TagValue)>? _targets;
 
+    private readonly IEventStoreOperations _events;
+
     public FetchForWritingByTagsBatchItem(EventGraph eventGraph, EventTagQuery query,
-        DocumentSessionBase session, ISerializer serializer)
+        DocumentSessionBase session, ISerializer serializer, string? tenantId = null,
+        IEventStoreOperations? events = null)
     {
         _eventGraph = eventGraph;
         _query = query;
         _session = session;
         _serializer = serializer;
-        _tenantId = session.TenantId;
+
+        // #1290: a ForTenant() view's batch reads, and appends through the boundary, as the view's tenant
+        _tenantId = tenantId ?? session.TenantId;
+        _events = events ?? session.Events;
     }
 
     public Task<IEventBoundary<T>> Result => _tcs.Task;
@@ -73,6 +79,6 @@ internal class FetchForWritingByTagsBatchItem<T> : IBatchQueryItem where T : cla
         _session.CaptureDcbBoundary(DcbTagVersionCapture.BuildEntries(
             _targets!, capturedByKey, _tenantId, _query, lastSeenSequence), events.Count);
 
-        _tcs.SetResult(new JasperFx.Events.Tags.EventBoundary<T>(_session.Events, _eventGraph, _eventGraph.TagTypes, aggregate, events));
+        _tcs.SetResult(new JasperFx.Events.Tags.EventBoundary<T>(_events, _eventGraph, _eventGraph.TagTypes, aggregate, events));
     }
 }

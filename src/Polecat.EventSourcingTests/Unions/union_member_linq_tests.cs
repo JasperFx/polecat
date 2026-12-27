@@ -13,6 +13,11 @@ namespace Polecat.Tests.Unions;
 ///     The union pattern <c>x.Payment is UnionCard</c> does not compile in an expression tree (CS8122), so
 ///     every query here reaches the case through <c>IUnion.Value</c>, which is what users can write.
 /// </remarks>
+/// <remarks>
+///     #1283 (jasperfx#1529): the same queries are <c>LinqWhereCompliance</c> facts on the store's default JSON
+///     column. What stays here is each one over both column types (<c>UseNativeJsonType</c> on and off), and the
+///     refusals only Polecat makes or words its own way.
+/// </remarks>
 public class union_member_linq_tests: OneOffConfigurationsContext
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -234,24 +239,18 @@ public class union_member_linq_tests: OneOffConfigurationsContext
         var docs = query.Query<UnionOrder>();
         var others = query.Query<UnionRefusalDoc>();
 
-        // A type no case is.
-        await refused(() => docs.Where(x => x.Payment.Value is UnionDeposited).ToListAsync(Ct),
-            "is not a case of the union", "UnionCard, UnionCash");
-
-        // Identical shapes, one JSON kind twice, and a case that can be written like another.
+        // Identical shapes, and a case that can be written like another. A type that is no case, and two primitive
+        // cases of one JSON kind, are LinqWhereCompliance facts since JasperFx 3.39 (#1283, jasperfx#1529).
         await refused(() => others.Where(x => x.Length.Value is UnionMeters).ToListAsync(Ct),
             "can look exactly like", "UnionFeet");
         await refused(() => others.Where(x => ((UnionFeet)x.Length.Value!).Value > 1).ToListAsync(Ct),
             "can look exactly like");
-        await refused(() => others.Where(x => x.Number.Value is int).ToListAsync(Ct), "both written as a JSON Number");
         await refused(() => others.Where(x => x.Tag.Value is UnionPlain).ToListAsync(Ct), "UnionTagged");
 
         // A nested union case.
         await refused(() => others.Where(x => x.Nested.Value is UnionPayment).ToListAsync(Ct), "itself a union");
 
-        // The union itself compared to a value, or sorted and grouped by.
-        await refused(() => docs.Where(x => x.Code.Value == (object)5).ToListAsync(Ct), "only compared to null");
-        await refused(() => docs.OrderBy(x => x.Payment).ToListAsync(Ct), "no one value SQL can sort");
+        // The union's Value sorted by. The whole union sorted by, or compared to a value, is a shared fact.
         await refused(() => docs.OrderBy(x => x.Payment.Value).ToListAsync(Ct), "no one value SQL can sort");
 
         // A type test on anything but a union's Value.

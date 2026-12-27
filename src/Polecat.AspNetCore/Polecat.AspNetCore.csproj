@@ -18,6 +18,11 @@
     </ItemGroup>
 
     <ItemGroup>
+        <!-- #1284: HttpETags, ConditionalResponses and CursorPageEnvelope, shared with Marten and Fisher -->
+        <PackageReference Include="JasperFx.Events.AspNetCore"/>
+    </ItemGroup>
+
+    <ItemGroup>
         <FrameworkReference Include="Microsoft.AspNetCore.App"/>
     </ItemGroup>
 

@@ -493,6 +493,12 @@ builder.Services.AddHealthChecks()
 Call it once per store. Each store's check is registered under its own name, `HighWaterHealthCheck:IInvoicingStore`,
 with its own settings, so it can sit beside the default store's check.
 
+<Badge type="tip" text="6.6" /> The check is JasperFx's shared `HighWaterMarkHealthCheck`, the same one Marten and Fisher
+register, so the three stores gate, judge and auto-restart the same way. Polecat still reads only its one
+`HighWaterMark` progression row and judges it by the sequence gap. The Unhealthy description reads
+`Unhealthy: the high-water mark for database 'Polecat' has been stuck at 1 with 19 later event(s) unprocessed
+(highest sequence 20) for at least 00:00:30. The high-water agent may have stopped.`
+
 ### Projection Lag Health Check <Badge type="tip" text="6.0" /> {#projection-lag-health-check}
 
 `AddPolecatAsyncDaemonHealthCheck()`, also from `Polecat.AspNetCore`, reports Unhealthy when an async projection
@@ -585,6 +591,11 @@ builder.Services.AddHealthChecks()
 The parked counts come from `pc_parked_identities`, so any node can run the check. A node that runs the shard sees the
 pause through its own daemon. Any other node only sees it with `opts.Events.EnableExtendedProgressionTracking` on
 (the default since Polecat 6), which records the reason a shard paused in `pc_event_progression`.
+
+<Badge type="tip" text="6.6" /> The check is JasperFx's shared `ParkedIdentityHealthCheck`, the same one Marten and
+Fisher register. Its Unhealthy description takes their form, `Paused at the parking cap: Trip:All. Fix the projection,
+replay or discard what's parked, then restart the shard.`, and no longer names the database after the shard. While
+Degraded, the result's `Data` carries the listed identities by projection name.
 
 ## Listening for Daemon Commits
 

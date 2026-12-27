@@ -125,10 +125,14 @@ public partial class DocumentStore : IDocumentStore
         options.Projections.AssertValidity(options);
 
         // #1131 (marten#6150): a natural key of the stream identity's own type can't be fetched by
-        options.Projections.AssertNaturalKeysAreNotStreamIdentities();
+        // jasperfx#1533: the shared check, in ProjectionGraph since JasperFx 3.39
+        options.Projections.AssertNaturalKeysAreNotStreamIdentities(options.Events.StreamIdentity);
 
         // #1153 (marten#6186): a version-bumped aggregate started from the prior version's mark would have no history
-        options.Projections.AssertNoPriorVersionMarkOnVersionedAggregates();
+        // jasperfx#1533: the shared check. A composite member keeps its own version under KeepUnchangedMembers (#1147),
+        // so only its members above version 1 are refused, and an inline composite is left alone.
+        options.Projections.AssertNoPriorVersionMarkOnVersionedAggregates("Polecat",
+            "https://github.com/JasperFx/polecat/issues/1055", compositeMembersKeepTheirOwnVersions: true);
 
         // #1134 (marten#6144): name each Inline projection whose RaiseSideEffects() now runs inside every save
         options.EventGraph.WarnAboutInlineSideEffects(options.DotNetLogger

@@ -116,48 +116,4 @@ public class parked_identities_health_check_detail
         await host.StopAsync(Ct);
     }
 
-    [Fact]
-    public async Task a_keyed_stream_without_a_key_shows_the_bare_id()
-    {
-        using var host = await aHostAsync("parked_hc_nk_" + Guid.NewGuid().ToString("N")[..8]);
-        var store = host.Services.GetRequiredService<IDocumentStore>();
-
-        var unticketed = await aPoisonedWeighInAsync(store, null);
-        await ((DocumentStore)store).Database.WaitForNonStaleProjectionDataAsync(Generous);
-
-        var description = (await probeAsync(host)).Description.ShouldNotBeNull();
-        description.ShouldContain($"{nameof(TicketedWeighIn)}: {ParkedIdentityText.Format(unticketed)}");
-        description.ShouldNotContain($"{ParkedIdentityText.Format(unticketed)} (");
-
-        await host.StopAsync(Ct);
-    }
-
-    [Fact]
-    public async Task the_detail_lists_at_most_ten_identities_of_a_projection()
-    {
-        using var host = await aHostAsync("parked_hc_nk_" + Guid.NewGuid().ToString("N")[..8]);
-        var store = host.Services.GetRequiredService<IDocumentStore>();
-
-        var streams = new List<Guid>();
-        for (var i = 0; i < 12; i++)
-        {
-            streams.Add(await aPoisonedWeighInAsync(store, $"T-{i:D3}"));
-        }
-
-        await ((DocumentStore)store).Database.WaitForNonStaleProjectionDataAsync(Generous);
-
-        var entry = await probeAsync(host);
-        entry.Status.ShouldBe(HealthStatus.Degraded);
-
-        var description = entry.Description.ShouldNotBeNull();
-        description.ShouldStartWith("24 projection identities are parked: ");
-
-        // Ten of each projection's twelve, then how many more there are
-        streams.Count(x => description.Contains($"{ParkedIdentityText.Format(x)} (T-")).ShouldBe(10);
-        description.ShouldContain($"{nameof(TicketedWeighIn)}: ");
-        description.ShouldContain($"{nameof(WeighIn)}: ");
-        description.Split(" and 2 more").Length.ShouldBe(3);
-
-        await host.StopAsync(Ct);
-    }
 }

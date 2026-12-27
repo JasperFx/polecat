@@ -78,6 +78,12 @@ public class Bug1135KeyedTypedCounter
 ///     facts with a count of 3. What did fail was the aggregate itself: Marten's declares a NULLABLE strong-typed id,
 ///     and Polecat refused to register one, see <c>DocumentMapping.AggregateIdType</c>.
 /// </summary>
+/// <remarks>
+///     #1283 (jasperfx#1525): the Guid-keyed fold shapes are shared facts now (<c>AggregateWriteCacheCompliance</c>,
+///     <c>FetchLatestComplianceBase</c>, <c>AsyncFetchLatestComplianceBase</c>, <c>StrongTypedIdentityCompliance</c>),
+///     enrolled over the aggregate identity map too. What stays is the string-keyed stream, the string strong-typed id
+///     twin and the nullable strong-typed id.
+/// </remarks>
 public class bug_1135_fetch_plan_folds : OneOffConfigurationsContext
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -102,57 +108,6 @@ public class bug_1135_fetch_plan_folds : OneOffConfigurationsContext
                 opts.Projections.Snapshot<T>(SnapshotLifecycle.Async);
                 break;
         }
-    }
-
-    [Theory]
-    [InlineData(ProjectionLifecycle.Async, false, false)]
-    [InlineData(ProjectionLifecycle.Live, false, false)]
-    [InlineData(ProjectionLifecycle.Inline, false, false)]
-    [InlineData(ProjectionLifecycle.Async, true, false)]
-    [InlineData(ProjectionLifecycle.Live, true, false)]
-    [InlineData(ProjectionLifecycle.Inline, true, false)]
-    [InlineData(ProjectionLifecycle.Async, true, true)]
-    [InlineData(ProjectionLifecycle.Live, true, true)]
-    [InlineData(ProjectionLifecycle.Inline, true, true)]
-    public async Task reading_back_after_an_append_does_not_double_count_the_next_fetch_for_writing(
-        ProjectionLifecycle lifecycle, bool projectLatest, bool identityMapForAggregates)
-    {
-        await ConfigureAsync(opts =>
-        {
-            Register<Bug1135Counter>(opts, lifecycle);
-            opts.Projections.UseIdentityMapForAggregates = identityMapForAggregates;
-            opts.Events.CacheAggregatesForWriting<Bug1135Counter>();
-        });
-
-        var id = Guid.NewGuid();
-        await using (var start = theStore.LightweightSession())
-        {
-            start.Events.StartStream<Bug1135Counter>(id, new Bug1135Bumped());
-            await start.SaveChangesAsync(Ct);
-        }
-
-        await using (var session = theStore.LightweightSession())
-        {
-            var stream = await session.Events.FetchForWriting<Bug1135Counter>(id, Ct);
-            stream.AppendOne(new Bug1135Bumped());
-
-            if (projectLatest)
-            {
-                (await session.Events.ProjectLatest<Bug1135Counter>(id, Ct))!.Count.ShouldBe(2);
-            }
-            else
-            {
-                await session.Events.FetchLatest<Bug1135Counter>(id, Ct);
-            }
-
-            await session.SaveChangesAsync(Ct);
-        }
-
-        // The write cache is in-process and survives the session: this fetch takes the entry the commit published
-        await using var later = theStore.LightweightSession();
-        var again = await later.Events.FetchForWriting<Bug1135Counter>(id, Ct);
-        again.Aggregate!.Count.ShouldBe(2);
-        again.StartingVersion.ShouldBe(2);
     }
 
     [Theory]
@@ -200,47 +155,6 @@ public class bug_1135_fetch_plan_folds : OneOffConfigurationsContext
     [InlineData(false, false)]
     [InlineData(true, true)]
     [InlineData(false, true)]
-    public async Task project_latest_on_an_inline_strong_typed_id_aggregate_stores_the_committed_count(
-        bool identityMapForAggregates, bool identitySession)
-    {
-        await ConfigureAsync(opts =>
-        {
-            opts.Projections.Snapshot<Bug1135TypedCounter>(SnapshotLifecycle.Inline);
-            opts.Projections.UseIdentityMapForAggregates = identityMapForAggregates;
-        });
-
-        var id = Guid.NewGuid();
-        await using (var start = theStore.LightweightSession())
-        {
-            start.Events.StartStream<Bug1135TypedCounter>(id, new Bug1135Bumped());
-            await start.SaveChangesAsync(Ct);
-        }
-
-        await using (var session = identitySession ? theStore.IdentitySession() : theStore.LightweightSession())
-        {
-            var stream = await session.Events.FetchForWriting<Bug1135TypedCounter>(id, Ct);
-            stream.AppendOne(new Bug1135Bumped());
-
-            (await session.Events.ProjectLatest<Bug1135TypedCounter>(id, Ct))!.Count.ShouldBe(2);
-
-            await session.SaveChangesAsync(Ct);
-        }
-
-        await using var query = theStore.QuerySession();
-        var stored = await query.LoadAsync<Bug1135TypedCounter>(new Bug1135CounterId(id), Ct);
-        stored!.Count.ShouldBe(2);
-        stored.Id.ShouldBe(new Bug1135CounterId(id));
-
-        var live = await query.Events.AggregateStreamAsync<Bug1135TypedCounter>(id, token: Ct);
-        live!.Count.ShouldBe(2);
-        live.Id.ShouldBe(new Bug1135CounterId(id));
-    }
-
-    [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    [InlineData(false, true)]
     public async Task project_latest_on_an_inline_string_strong_typed_id_aggregate_stores_the_committed_count(
         bool identityMapForAggregates, bool identitySession)
     {
@@ -276,130 +190,6 @@ public class bug_1135_fetch_plan_folds : OneOffConfigurationsContext
         var live = await query.Events.AggregateStreamAsync<Bug1135KeyedTypedCounter>(key, token: Ct);
         live!.Count.ShouldBe(2);
         live.Id.ShouldBe(new Bug1135CounterKey(key));
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task fetch_latest_on_an_inline_strong_typed_id_aggregate(bool identityMapForAggregates)
-    {
-        await ConfigureAsync(opts =>
-        {
-            opts.Projections.Snapshot<Bug1135TypedCounter>(SnapshotLifecycle.Inline);
-            opts.Projections.UseIdentityMapForAggregates = identityMapForAggregates;
-        });
-
-        var id = Guid.NewGuid();
-        await using (var start = theStore.LightweightSession())
-        {
-            start.Events.StartStream<Bug1135TypedCounter>(id, new Bug1135Bumped());
-            await start.SaveChangesAsync(Ct);
-        }
-
-        await using var session = theStore.LightweightSession();
-        (await session.Events.FetchLatest<Bug1135TypedCounter>(id, Ct))!.Count.ShouldBe(1);
-        (await session.Events.FetchLatest<Bug1135TypedCounter, Bug1135CounterId>(new Bug1135CounterId(id), Ct))!
-            .Count.ShouldBe(1);
-
-        session.Events.Append(id, new Bug1135Bumped());
-        (await session.Events.ProjectLatest<Bug1135TypedCounter>(id, Ct))!.Count.ShouldBe(2);
-    }
-
-    /// <summary>
-    ///     The issue's unconfirmed risk, settled: an identity session that already tracks the Inline aggregate's
-    ///     document. If <c>ProjectLatest</c> folded the pending events onto that tracked instance, the inline
-    ///     projection's load at commit would hand the same instance back and fold them again. Whatever the id type,
-    ///     so a plain Guid id here; the strong-typed shapes are above.
-    /// </summary>
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    public async Task project_latest_in_an_identity_session_does_not_fold_onto_the_tracked_document(
-        bool loadFirst, bool identityMapForAggregates)
-    {
-        await ConfigureAsync(opts =>
-        {
-            opts.Projections.Snapshot<Bug1135Counter>(SnapshotLifecycle.Inline);
-            opts.Projections.UseIdentityMapForAggregates = identityMapForAggregates;
-        });
-
-        var id = Guid.NewGuid();
-        await using (var start = theStore.LightweightSession())
-        {
-            start.Events.StartStream<Bug1135Counter>(id, new Bug1135Bumped());
-            await start.SaveChangesAsync(Ct);
-        }
-
-        await using (var session = theStore.IdentitySession())
-        {
-            Bug1135Counter? tracked = null;
-            if (loadFirst)
-            {
-                tracked = await session.LoadAsync<Bug1135Counter>(id, Ct);
-                tracked!.Count.ShouldBe(1);
-            }
-
-            var stream = await session.Events.FetchForWriting<Bug1135Counter>(id, Ct);
-            stream.AppendOne(new Bug1135Bumped());
-
-            var projected = await session.Events.ProjectLatest<Bug1135Counter>(id, Ct);
-            projected!.Count.ShouldBe(2);
-
-            if (tracked != null)
-            {
-                tracked.Count.ShouldBe(1, "ProjectLatest folded the pending event onto the tracked document");
-            }
-
-            // And a second read in the same session does not find its own earlier fold
-            (await session.Events.ProjectLatest<Bug1135Counter>(id, Ct))!.Count.ShouldBe(2);
-
-            await session.SaveChangesAsync(Ct);
-        }
-
-        await using var query = theStore.QuerySession();
-        (await query.LoadAsync<Bug1135Counter>(id, Ct))!.Count.ShouldBe(2);
-        (await query.Events.AggregateStreamAsync<Bug1135Counter>(id, token: Ct))!.Count.ShouldBe(2);
-    }
-
-    /// <summary>
-    ///     marten#6145 by stream id: <c>ProjectLatest</c> on an Async aggregate must leave the snapshot to the daemon.
-    ///     A stored fold would have the daemon apply the same events to it again. Polecat has no natural-key
-    ///     <c>ProjectLatest</c>, so Marten's natural-key twin has no Polecat counterpart.
-    /// </summary>
-    [Fact]
-    public async Task project_latest_on_an_async_aggregate_leaves_the_snapshot_to_the_daemon()
-    {
-        await ConfigureAsync(opts => opts.Projections.Snapshot<Bug1135Counter>(SnapshotLifecycle.Async));
-
-        using var daemon = (IProjectionDaemon)await theStore.BuildProjectionDaemonAsync();
-        await daemon.StartAllAsync();
-
-        var id = Guid.NewGuid();
-        await using (var start = theStore.LightweightSession())
-        {
-            start.Events.StartStream<Bug1135Counter>(id, new Bug1135Bumped(), new Bug1135Bumped());
-            await start.SaveChangesAsync(Ct);
-        }
-
-        await daemon.WaitForNonStaleData(TimeSpan.FromSeconds(30));
-
-        await using (var session = theStore.LightweightSession())
-        {
-            var stream = await session.Events.FetchForWriting<Bug1135Counter>(id, Ct);
-            stream.AppendOne(new Bug1135Bumped());
-
-            (await session.Events.ProjectLatest<Bug1135Counter>(id, Ct))!.Count.ShouldBe(3);
-
-            await session.SaveChangesAsync(Ct);
-        }
-
-        await daemon.WaitForNonStaleData(TimeSpan.FromSeconds(30));
-
-        await using var query = theStore.QuerySession();
-        (await query.LoadAsync<Bug1135Counter>(id, Ct))!.Count.ShouldBe(3);
-        (await query.Events.AggregateStreamAsync<Bug1135Counter>(id, token: Ct))!.Count.ShouldBe(3);
     }
 
     /// <summary>

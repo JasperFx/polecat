@@ -31,7 +31,7 @@ internal partial class QueryEventStore
     ///     <para>
     ///         The store's own stream identity type always means the stream: <c>Guid</c> on a Guid store,
     ///         <c>string</c> on a string store. A natural key of that type is refused when the store is built
-    ///         (<see cref="Projections.PolecatProjectionOptions.AssertNaturalKeysAreNotStreamIdentities" />), so the
+    ///         (<c>ProjectionGraph.AssertNaturalKeysAreNotStreamIdentities</c>, jasperfx#1533), so the
     ///         two can't be confused. A <c>string</c> key on a Guid store is a natural key.
     ///     </para>
     ///     <para>

@@ -421,36 +421,10 @@ public partial class EventGraph : EventRegistry, IAggregationSourceFactory<IQuer
     ///     <c>RaiseSideEffects()</c> itself.
     /// </summary>
     internal IReadOnlyList<string> InlineProjectionsThatRaiseSideEffects()
-    {
-        if (!EnableSideEffectsOnInlineProjections) return [];
-
-        return _options.Projections.All
-            .OfType<ProjectionBase>()
-            .Where(x => x.Lifecycle == ProjectionLifecycle.Inline && overridesRaiseSideEffects(x.GetType()))
-            .Select(x => x.Name)
-            .ToList();
-    }
-
-    [UnconditionalSuppressMessage("Trimming", "IL2070",
-        Justification = "Projection types are registered by the application and preserved per the AOT publishing guide. A trimmed RaiseSideEffects override only means the startup warning is not written.")]
-    private static bool overridesRaiseSideEffects(Type projectionType)
-    {
-        try
-        {
-            // An override declared by the application's own projection, not one inherited from JasperFx or Polecat
-            return projectionType
-                .GetMethods(BindingFlags.Public | BindingFlags.Instance)
-                .Any(m => m.Name == "RaiseSideEffects"
-                          && m.DeclaringType != m.GetBaseDefinition().DeclaringType
-                          && m.DeclaringType!.Assembly != typeof(ProjectionBase).Assembly
-                          && m.DeclaringType.Assembly != typeof(EventGraph).Assembly);
-        }
-        catch (Exception)
-        {
-            // Only feeds a warning, so a reflection failure must never stop the store from building
-            return false;
-        }
-    }
+        // jasperfx#1533: the scan is shared. Polecat's own projection base classes are not the application's.
+        => EnableSideEffectsOnInlineProjections
+            ? _options.Projections.InlineProjectionsThatRaiseSideEffects(typeof(EventGraph).Assembly)
+            : [];
 
     private ManagedTenantPartitions? _tenantPartitions;
 
@@ -978,38 +952,6 @@ public partial class EventGraph : EventRegistry, IAggregationSourceFactory<IQuer
             throw new InvalidOperationException(
                 "This Polecat event store is configured for Guid stream identity (opts.Events.StreamIdentity = StreamIdentity.AsGuid). Use the Guid stream id overloads, or set opts.Events.StreamIdentity = StreamIdentity.AsString if streams should be keyed by string.");
         }
-    }
-
-    /// <summary>
-    ///     Wrap raw event data into an IEvent instance with type metadata.
-    /// </summary>
-    public override IEvent BuildEvent(object eventData)
-    {
-        ArgumentNullException.ThrowIfNull(eventData);
-
-        if (eventData is IEvent e)
-        {
-            var mapping = EventMappingFor(e.EventType);
-            e.EventTypeName = mapping.EventTypeName;
-            e.DotNetTypeName = mapping.DotNetTypeName;
-
-            // #1179 / jasperfx#1343: every tag source -- explicit WithTag (refused when its type is not registered,
-            // marten#6226), [DcbTag] members, then the tag rules -- applied in the one shared place. Idempotent, so
-            // an event a boundary already built comes through here again unchanged.
-            ApplyEventTags(e);
-            return e;
-        }
-
-        // #808 / jasperfx#1053: a C# union is stored as its active case, so each case gets its own event
-        // type name and the stored JSON (which STJ writes as the bare case anyway) reads back by that name.
-        // The base EventRegistry.BuildEvent does this too, but this override never reaches it. Always the
-        // value unchanged before .NET 11.
-        eventData = UnionTypes.Unwrap(eventData);
-
-        var eventType = EventMappingFor(eventData.GetType());
-        var wrapped = eventType.Wrap(eventData);
-        ApplyEventTags(wrapped);
-        return wrapped;
     }
 
     /// <summary>
