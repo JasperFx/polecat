@@ -41,7 +41,6 @@ namespace Polecat.Events.Daemon;
     Justification = "Class-level: ISerializer.FromJson and Event<T>.MakeGenericType are annotated RDC. AOT consumers register concrete event types ahead of time.")]
 internal class PolecatEventLoader : EventLoaderBase
 {
-    private const int BdataOrdinal = 10;
     private const int DotNetTypeOrdinal = 8;
     private const int TypeOrdinal = 5;
 
@@ -54,9 +53,9 @@ internal class PolecatEventLoader : EventLoaderBase
     private readonly bool _includeTags;
     private readonly string? _tenantFilter;
 
-    // #756: fixed for the loader's lifetime, computed from the same options the dialect composes the SELECT
-    // from, so the two cannot disagree about where a metadata column is.
-    private readonly Internal.MetadataSlots _metadataSlots;
+    // #1279 item 4: the session's reads hydrate through the same reader, so a shard reads a row exactly as a session
+    // does. Its metadata ordinals come from the same options the dialect composes the SELECT from (#756).
+    private readonly Internal.PolecatEventRowReader _rowReader;
 
     public PolecatEventLoader(EventGraph events, StoreOptions options, string connectionString,
         EventFilterable? filtering = null, string? tenantFilter = null)
@@ -76,7 +75,7 @@ internal class PolecatEventLoader : EventLoaderBase
         _events = events;
         _options = options;
         _connectionString = connectionString;
-        _metadataSlots = Internal.MetadataSlots.Compute(options.Events);
+        _rowReader = events.RowReaderFor(options.Serializer);
         _includeTags = includeEventTags(filtering);
         _tenantFilter = tenantFilter;
     }
@@ -157,7 +156,7 @@ internal class PolecatEventLoader : EventLoaderBase
     /// </summary>
     /// <remarks>
     ///     marten#6457: a row another writer left with a NULL or empty <c>dotnet_type</c> is named by its event type
-    ///     name, as <see cref="EventGraph.ResolveStoredEventTypeOrThrow" /> names it on the session's reads.
+    ///     name, as <see cref="Internal.PolecatEventRowReader.UnknownEventTypeFor" /> names it on the session's reads.
     /// </remarks>
     internal static UnknownEventTypeException UnknownEventTypeFor(DbDataReader reader, long sequence)
     {
@@ -199,109 +198,13 @@ internal class PolecatEventLoader : EventLoaderBase
     protected override Exception UnresolvedEventTypeException(DbDataReader reader, long sequence)
         => UnknownEventTypeFor(reader, sequence);
 
-    // marten#6003 / #1053: the row's stream and tenant ride the failure, so a single-stream projection can park the
-    // stream it belongs to
-    private EventDeserializationFailureException unreadable(long sequence, string typeName, object rawStreamId,
-        string tenantId, Exception inner)
-        => new(sequence, typeName, inner)
-        {
-            StreamId = _events.StreamIdentity == StreamIdentity.AsGuid && rawStreamId is Guid id ? id : null,
-            StreamKey = _events.StreamIdentity == StreamIdentity.AsGuid ? null : rawStreamId.ToString(),
-            TenantId = tenantId
-        };
-
     /// <summary>
-    ///     One of the five hydration paths CLAUDE.md lists. Returns null for a row whose <c>dotnet_type</c>
-    ///     resolves to nothing, which the base turns into a skip or an <see cref="UnknownEventTypeException" />
-    ///     according to <c>SkipUnknownEvents</c>.
+    ///     One of the read paths sharing <see cref="Internal.PolecatEventRowReader" /> (#1279 item 4). Null for a row
+    ///     whose type nothing resolves, which the base turns into a skip or an <see cref="UnknownEventTypeException" />
+    ///     according to <c>SkipUnknownEvents</c>. An upcast or a body that throws is
+    ///     <see cref="EventDeserializationFailureException" /> carrying the row's stream and tenant (marten#6003, #1053),
+    ///     which the base classifies under <c>SkipSerializationErrors</c>.
     /// </summary>
-    protected override async ValueTask<IEvent?> ReadEventAsync(DbDataReader reader, CancellationToken token)
-    {
-        var seqId = reader.GetInt64(0);
-        var eventId = reader.GetGuid(1);
-        var rawStreamId = reader.GetValue(2);
-        var eventVersion = reader.GetInt64(3);
-        var json = reader.GetString(4);
-        var typeName = reader.GetString(5);
-        var eventTimestamp = reader.GetFieldValue<DateTimeOffset>(6);
-        var tenantId = reader.GetString(7);
-        var dotNetTypeName = reader.IsDBNull(DotNetTypeOrdinal) ? null : reader.GetString(DotNetTypeOrdinal);
-        var isArchived = reader.GetBoolean(9);
-        // #388: non-null bdata means this row's payload is binary, not JSON.
-        var isBinary = !reader.IsDBNull(BdataOrdinal);
-
-        object data;
-        IEventType mapping;
-
-        if (_events.TryFindUpcast(typeName, isBinary, out var transformation))
-        {
-            // Upcast FIRST, so the dotnet_type hint cannot shadow a registered transformation
-            // (marten#4680). The async delegate, because the daemon's read is awaited.
-            try
-            {
-                data = await _events
-                    .UpcastAsync(transformation!, json, _options.Serializer, token)
-                    .ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                // An upcast that throws is a payload-shape problem like any other failed deserialization, so
-                // it carries the same ShardFailureCategory and obeys the same SkipSerializationErrors policy
-                // (the base classifies it) rather than pausing the shard as something new.
-                throw unreadable(seqId, typeName, rawStreamId, tenantId, ex);
-            }
-
-            mapping = _events.EventMappingFor(transformation!.EventType);
-        }
-        else
-        {
-            // #1259: by the stored event type name first, as every other hydration path
-            var resolvedType = _events.ResolveStoredEventType(typeName, dotNetTypeName);
-            if (resolvedType == null)
-            {
-                return null;
-            }
-
-            try
-            {
-                data = _events.DeserializeEventData(resolvedType, json, reader, BdataOrdinal, _options.Serializer);
-            }
-            catch (Exception ex)
-            {
-                // #368 / jasperfx#565: report the store's type alias (the `type` column) rather than the
-                // assembly-qualified dotnet_type, matching what ShardFailure.Event.EventTypeName carries
-                // everywhere else and what a client-side consumer can act on.
-                throw unreadable(seqId, typeName, rawStreamId, tenantId, ex);
-            }
-
-            mapping = _events.EventMappingFor(resolvedType);
-        }
-
-        var @event = mapping.Wrap(data);
-
-        @event.Id = eventId;
-        @event.Sequence = seqId;
-        @event.Version = eventVersion;
-        @event.Timestamp = eventTimestamp;
-        @event.TenantId = tenantId;
-        @event.EventTypeName = typeName;
-        @event.DotNetTypeName = dotNetTypeName!;
-        @event.IsArchived = isArchived;
-
-        // #756: the opt-in metadata columns. Before #756 this loader never selected them, so every event the
-        // daemon handed to a subscription or an async projection had a null CorrelationId, CausationId,
-        // Headers and UserName.
-        Internal.PcEventsRowReader.ReadMetadata(reader, @event, _metadataSlots, _options.Serializer);
-
-        if (_events.StreamIdentity == StreamIdentity.AsGuid && rawStreamId is Guid g)
-        {
-            @event.StreamId = g;
-        }
-        else
-        {
-            @event.StreamKey = rawStreamId.ToString();
-        }
-
-        return @event;
-    }
+    protected override ValueTask<IEvent?> ReadEventAsync(DbDataReader reader, CancellationToken token)
+        => _rowReader.ReadAsync(reader, token);
 }

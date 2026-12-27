@@ -486,9 +486,9 @@ internal partial class QueryEventStore : IQueryEventStore, IReadOnlyEventStore
         await _session.EnsureEventStoreSchemaAsync(token).ConfigureAwait(false); // #219: create event store on first use
         if (!await _session.CouldHaveStreamAsync(streamId, token).ConfigureAwait(false)) return [];
 
-        // #57 pc_events half: column projection + per-row hydration live in
-        // PcEventsRowReader, shared with the IEventStore explorer's
-        // ReadStreamAsync path. This method only composes WHERE / ORDER BY.
+        // #57 pc_events half: the column projection lives in PcEventsRowReader, shared with the
+        // IEventStore explorer's ReadStreamAsync path, and per-row hydration in PolecatEventRowReader,
+        // shared with every other read (#1279). This method only composes WHERE / ORDER BY.
         await using var cmd = new SqlCommand();
 
         // polecat#1048: a session reading across its tenant scope reads every tenant, or the listed tenants
@@ -541,40 +541,14 @@ internal partial class QueryEventStore : IQueryEventStore, IReadOnlyEventStore
             ? _events.StreamEventsSql(select, sql, "@stream_id", "@tenant_id")
             : $"{select}{sql};";
 
-        var ctx = new EventHydrationContext(
-            _events,
-            _session.Serializer,
-            streamId,
-            defaultTenantId: TenantId);
-
-        // Per-batch hoists: compute the optional-metadata column ordinals
-        // once, declare a single-slot type→mapping cache, pick the
-        // StreamIdentity specialization once. Per-row reads have zero
-        // option-flag branches and ~1 EventMappingFor lookup per distinct
-        // event-type-in-stream.
-        var slots = MetadataSlots.Compute(_events.EventOptions);
-        var cache = new EventTypeCache();
+        var rowReader = _events.RowReaderFor(_session.Serializer);
 
         var results = new List<IEvent>();
         await using var reader = (await _session.ExecuteReaderAsync(cmd, token).ConfigureAwait(false));
 
-        if (_events.StreamIdentity == StreamIdentity.AsGuid)
+        while (await reader.ReadAsync(token).ConfigureAwait(false))
         {
-            while (await reader.ReadAsync(token).ConfigureAwait(false))
-            {
-                var @event = await PcEventsRowReader
-                    .ReadEventAsGuidAsync(reader, ctx, slots, ref cache, token).ConfigureAwait(false);
-                if (@event != null) results.Add(@event);
-            }
-        }
-        else
-        {
-            while (await reader.ReadAsync(token).ConfigureAwait(false))
-            {
-                var @event = await PcEventsRowReader
-                    .ReadEventAsStringAsync(reader, ctx, slots, ref cache, token).ConfigureAwait(false);
-                if (@event != null) results.Add(@event);
-            }
+            results.Add(await rowReader.ReadOrThrowAsync(reader, token).ConfigureAwait(false));
         }
 
         return results;
@@ -608,25 +582,7 @@ internal partial class QueryEventStore : IQueryEventStore, IReadOnlyEventStore
         await using var reader = (await _session.ExecuteReaderAsync(cmd, token).ConfigureAwait(false));
         if (!await reader.ReadAsync(token).ConfigureAwait(false)) return null;
 
-        // Pull stream_id off the row so PcEventsRowReader's stream-id
-        // assignment (driven by ctx.StreamId) gets the right value. Ordinal 2
-        // matches PcEventsRowReader.ComposeSelectColumns(...).
-        object streamId = _events.StreamIdentity == StreamIdentity.AsGuid
-            ? reader.GetGuid(2)
-            : reader.GetString(2);
-
-        var ctx = new EventHydrationContext(
-            _events,
-            _session.Serializer,
-            streamId,
-            defaultTenantId: TenantId);
-
-        var slots = MetadataSlots.Compute(_events.EventOptions);
-        var cache = new EventTypeCache();
-
-        return _events.StreamIdentity == StreamIdentity.AsGuid
-            ? PcEventsRowReader.ReadEventAsGuid(reader, ctx, slots, ref cache)
-            : PcEventsRowReader.ReadEventAsString(reader, ctx, slots, ref cache);
+        return _events.RowReaderFor(_session.Serializer).ReadOrThrow(reader);
     }
 
     public async Task<StreamState?> FetchStreamStateAsync(Guid streamId, CancellationToken token = default)

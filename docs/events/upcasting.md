@@ -113,6 +113,12 @@ marten#4680.)
 **Registration is last-wins per stored event type name.** Registering the same source name twice
 replaces the earlier transformation rather than chaining onto it.
 
+**An upcaster that throws fails the read, naming the event.** Every read, the async daemon's included, reports it
+as `JasperFx.Events.EventDeserializationFailureException` with the event's sequence, stored type name, stream and
+tenant, and the upcaster's exception as its `InnerException` <Badge type="tip" text="6.6" />. In the async daemon it
+counts as a serialization error, so `SkipSerializationErrors` decides whether the shard skips it or pauses. Before 6.6,
+reading a stream, querying raw events and reading events by DCB tag surfaced the upcaster's own exception instead.
+
 ## Binary events
 
 Upcasting does not apply to rows written by an

@@ -1281,62 +1281,49 @@ public partial class EventGraph : EventRegistry, IAggregationSourceFactory<IQuer
         }
     }
 
+    private Internal.PolecatEventRowReader? _rowReader;
+
     /// <summary>
-    ///     #1259: the type a stored event reads back as, from its event type name (the <c>type</c> column) and its
+    ///     #1279 item 4: the reader every hydration path turns a <c>pc_events</c> row into an <see cref="IEvent" /> with.
+    ///     One is shared per serializer, built on first use, so the event store options it reads its metadata ordinals
+    ///     from are final by then.
+    /// </summary>
+    internal Internal.PolecatEventRowReader RowReaderFor(ISerializer serializer)
+    {
+        var reader = _rowReader;
+        if (reader == null || !ReferenceEquals(reader.Serializer, serializer))
+        {
+            // A race builds two equivalent readers, and either is right to keep
+            _rowReader = reader = new Internal.PolecatEventRowReader(this, serializer);
+        }
+
+        return reader;
+    }
+
+    /// <summary>
+    ///     #1259: the mapping a stored event reads back through, from its event type name (the <c>type</c> column) and its
     ///     <c>dotnet_type</c>, or null when neither resolves. A registered type stored under that name wins, as in
     ///     Marten: an event type moved to another namespace is registered under the same name, and while the old type is
     ///     still loaded its <c>dotnet_type</c> would otherwise read the row back as the old type. The
     ///     <c>dotnet_type</c> answers first when it names the registered type for that name, which keeps the common case
-    ///     a cached lookup, and it is still the answer for an event type no registration knows.
+    ///     one cached lookup, and it is still the answer for an event type no registration knows.
     /// </summary>
     /// <remarks>
-    ///     Every hydration path asks this after <see cref="TryFindUpcast" />, never <see cref="EventRegistry.ResolveEventType" />
-    ///     directly.
+    ///     <see cref="Internal.PolecatEventRowReader" /> asks this for every row no upcast claims, never
+    ///     <see cref="EventRegistry.ResolveEventType" /> directly. It answers with the mapping rather than the type
+    ///     because the reader wraps the event next, and that would be a second lookup.
     /// </remarks>
-    internal Type? ResolveStoredEventType(string typeName, string? dotNetTypeName)
+    internal PolecatEventType? ResolveStoredEventMapping(string typeName, string? dotNetTypeName)
     {
         var byDotNetName = ResolveEventType(dotNetTypeName);
         if (byDotNetName != null && _eventTypes.TryGetValue(byDotNetName, out var registered) &&
             registered.EventTypeName == typeName)
         {
-            return byDotNetName;
+            return registered;
         }
 
-        return _eventTypesByName.TryGetValue(typeName, out var byName) ? byName.EventType : byDotNetName;
-    }
-
-    /// <summary>
-    ///     #1257: <see cref="ResolveStoredEventType" /> for a read that cannot leave the event out, as Marten's are: a
-    ///     stream read that dropped an event it could not resolve would fold its aggregate without it.
-    /// </summary>
-    /// <exception cref="UnknownEventTypeException">Neither name resolves in this deployment.</exception>
-    internal Type ResolveStoredEventTypeOrThrow(string typeName, string? dotNetTypeName, long sequence)
-        => ResolveStoredEventType(typeName, dotNetTypeName)
-           // marten#6457: string.IsNullOrEmpty, not the IEnumerable IsEmpty extension, which threw
-           // ArgumentNullException for a row another writer left with a NULL dotnet_type
-           ?? throw new UnknownEventTypeException(string.IsNullOrEmpty(dotNetTypeName) ? typeName : dotNetTypeName, sequence);
-
-    /// <summary>
-    ///     #1258: <see cref="DeserializeEventData" />, with a body that cannot be read reported as
-    ///     <see cref="EventDeserializationFailureException" /> naming the event, as the async daemon's loader and Marten
-    ///     report it, rather than the serializer's own exception.
-    /// </summary>
-    internal object DeserializeStoredEvent(Type resolvedType, string json, DbDataReader reader, int bdataOrdinal,
-        ISerializer serializer, long sequence, string typeName, object? streamId, string? tenantId)
-    {
-        try
-        {
-            return DeserializeEventData(resolvedType, json, reader, bdataOrdinal, serializer);
-        }
-        catch (Exception e) when (e is not OperationCanceledException)
-        {
-            throw new EventDeserializationFailureException(sequence, typeName, e)
-            {
-                StreamId = StreamIdentity == StreamIdentity.AsGuid && streamId is Guid id ? id : null,
-                StreamKey = StreamIdentity == StreamIdentity.AsGuid ? null : streamId?.ToString(),
-                TenantId = tenantId
-            };
-        }
+        if (_eventTypesByName.TryGetValue(typeName, out var byName)) return byName;
+        return byDotNetName == null ? null : EventMappingFor(byDotNetName);
     }
 
     /// <summary>

@@ -1506,7 +1506,7 @@ public class EventStoreOptions : IEventStoreInstrumentation
     ///         Registration is <b>last-wins per stored event type name</b>, and a registered
     ///         transformation is the <b>authoritative</b> interpretation of that name on read — the
     ///         stored <c>dotnet_type</c> hint does not override it (marten#4680). See
-    ///         <c>PcEventsRowReader</c>.
+    ///         <c>PolecatEventRowReader</c>.
     ///     </para>
     /// </remarks>
     public UpcastingRegistry Upcasters => EventGraph!.Upcasters;

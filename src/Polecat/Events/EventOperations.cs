@@ -186,9 +186,9 @@ internal partial class EventOperations : QueryEventStore, IEventOperations, IEve
     ///         Round trip one reads every stream's version; round trip two reads every stream's events.
     ///         Both go through <see cref="BatchedQuery" />, so this adds no SQL and — the part that
     ///         matters — <b>no sixth event hydration path</b>: <see cref="FetchStreamBatchItem" /> already
-    ///         hydrates through <c>PcEventsRowReader</c>, the canonical reader. See the "Event hydration
-    ///         paths — there are five, and they are copies" note in CLAUDE.md for why writing a bespoke
-    ///         multi-stream SELECT here would have been the wrong trade.
+    ///         hydrates through <c>PolecatEventRowReader</c>, the reader every path shares. See the "Event
+    ///         hydration" note in CLAUDE.md for why writing a bespoke multi-stream SELECT here would have
+    ///         been the wrong trade.
     ///     </para>
     ///     <para>
     ///         Two round trips rather than one is deliberate: the write cache can only be used as a
@@ -1268,71 +1268,10 @@ internal partial class EventOperations : QueryEventStore, IEventOperations, IEve
     /// <summary>
     /// Read a single event from the current reader row. Column layout must match WriteTagQuerySql.
     /// </summary>
-    internal static IEvent? ReadEventFromReader(DbDataReader reader, ISerializer serializer, EventGraph eventGraph)
-    {
-        var eventOptions = eventGraph.EventOptions;
-        var sqlReader = reader.AsSqlDataReader();
-
-        var seqId = reader.GetInt64(0);
-        var eventId = reader.GetGuid(1);
-        var eventVersion = reader.GetInt64(3);
-        var json = reader.GetString(4);
-        var typeName = reader.GetString(5);
-        var eventTimestamp = sqlReader.GetDateTimeOffset(6);
-        var tenantId = reader.GetString(7);
-        var dotNetTypeName = reader.IsDBNull(8) ? null : reader.GetString(8);
-        var isArchived = reader.GetBoolean(9);
-        var isBinary = !reader.IsDBNull(10); // #388
-
-        object data;
-        IEventType mapping;
-
-        // #561 / jasperfx#752: upcast FIRST -- see EventGraph.TryFindUpcast. This one is the
-        // BATCHED DCB read, whose result is materialized synchronously inside the batch's own
-        // reader walk, so an async-only registration correctly throws here rather than being
-        // silently downgraded.
-        if (eventGraph.TryFindUpcast(typeName, isBinary, out var transformation))
-        {
-            data = eventGraph.Upcast(transformation, json, serializer);
-            mapping = eventGraph.EventMappingFor(transformation.EventType);
-        }
-        else
-        {
-            // #1257 / #1258 / #1259: as PcEventsRowReader.ReadEventCore
-            var resolvedType = eventGraph.ResolveStoredEventTypeOrThrow(typeName, dotNetTypeName, seqId);
-
-            data = eventGraph.DeserializeStoredEvent(resolvedType, json, reader, 10, serializer, seqId, typeName,
-                reader.IsDBNull(2) ? null : reader.GetValue(2), tenantId);
-            mapping = eventGraph.EventMappingFor(resolvedType);
-        }
-
-        var @event = mapping.Wrap(data);
-
-        @event.Id = eventId;
-        @event.Sequence = seqId;
-        @event.Version = eventVersion;
-        @event.Timestamp = eventTimestamp;
-        @event.TenantId = tenantId;
-        @event.EventTypeName = typeName;
-        @event.DotNetTypeName = dotNetTypeName!;
-        @event.IsArchived = isArchived;
-
-        // #1227: the stream id was selected but never mapped, so every event a batched tag read returned
-        // (FetchForWritingByTags too) carried StreamId == Guid.Empty. Mapped as QueryByTagsAsync maps it.
-        var rawStreamId = reader.GetValue(2);
-        if (eventGraph.StreamIdentity == StreamIdentity.AsGuid && rawStreamId is Guid streamGuid)
-        {
-            @event.StreamId = streamGuid;
-        }
-        else
-        {
-            @event.StreamKey = rawStreamId.ToString();
-        }
-
-        // #756: through the shared reader, which also reads user_name -- this copy never did.
-        Internal.PcEventsRowReader.ReadMetadata(reader, @event, Internal.MetadataSlots.Compute(eventOptions),
-            serializer);
-
-        return @event;
-    }
+    /// <remarks>
+    /// The BATCHED DCB read, whose result is materialized synchronously inside the batch's own reader walk, so an
+    /// async-only upcaster correctly throws here rather than being silently downgraded (#561).
+    /// </remarks>
+    internal static IEvent ReadEventFromReader(DbDataReader reader, ISerializer serializer, EventGraph eventGraph)
+        => eventGraph.RowReaderFor(serializer).ReadOrThrow(reader);
 }

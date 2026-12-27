@@ -1634,6 +1634,9 @@
         <!-- Weasel 10.4.0 (from 10.3.0), Polecat 6.4: the shared binary-document types (weasel#956), which replace
              Polecat's own DocumentBinaryDataBinder and BinaryDocumentTypeInfoResolver. Weasel.Core is pinned with the
              rest so the lockstep matrix stays coherent rather than resolving transitively. -->
+        <!-- #1279 item 4 also builds on this line: PolecatEventRowReader takes weasel#975's EventRowReaderBase seams
+             (ResolveEventMapping, EventRow.BinaryDataOnReader and the synchronous ReadAsync path), first shipped in
+             10.5.4. -->
         <PackageVersion Include="Weasel.Core" Version="10.6.0" />
         <PackageVersion Include="Weasel.EntityFrameworkCore" Version="10.6.0" />
         <PackageVersion Include="Weasel.SqlServer" Version="10.6.0" />
