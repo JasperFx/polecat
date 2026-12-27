@@ -31,7 +31,7 @@ internal static class UnionMembers
     ///     <c>x.Payment.Value</c> where <c>Payment</c> is a union. Never true before .NET 11.
     /// </summary>
     public static bool IsUnionValue(Expression? expression)
-        => expression is MemberExpression member && UnionShape.IsUnionValue(member);
+        => expression is MemberExpression { Member.Name: "Value", Expression: { } owner } && owner.Type.IsUnion();
 
     /// <summary>
     ///     A cast of a union's <c>Value</c> to a type: <c>(Card)x.Payment.Value</c> or
@@ -47,7 +47,7 @@ internal static class UnionMembers
                    NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked or ExpressionType.TypeAs
                } unary)
         {
-            if (unary.Operand is MemberExpression member && UnionShape.IsUnionValue(member))
+            if (unary.Operand is MemberExpression member && IsUnionValue(member))
             {
                 unionValue = member;
                 caseType = unary.Type;

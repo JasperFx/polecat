@@ -197,7 +197,7 @@ internal class MemberFactory : IMemberResolver
     /// </summary>
     private static Type? UnionTypeAt(MemberExpression expression)
     {
-        if (UnionShape.IsUnionValue(expression)) return UnionMembers.UnionTypeOf(expression);
+        if (UnionMembers.IsUnionValue(expression)) return UnionMembers.UnionTypeOf(expression);
 
         var type = Nullable.GetUnderlyingType(expression.Type) ?? expression.Type;
         return type.IsUnion() ? type : null;
@@ -229,7 +229,8 @@ internal class MemberFactory : IMemberResolver
 
         var path = ClrOnlyMembers.JsonKeys(unionValue).Select(GetJsonPropertyName).ToArray();
         var tests = cases
-            .Select(x => SqlServerUnionSqlDialect.Instance.TypeTest("data", path, shape.TestFor(x, expression.ToString())))
+            .Select(x => SqlServerUnionSqlDialect.Instance.TypeTest("data", path,
+                shape.TestFor(x, m => new BadLinqExpressionException($"Polecat cannot translate '{expression}' to SQL: {m}"))))
             .ToArray();
 
         return tests.Length == 1 ? tests[0] : "(" + string.Join(" or ", tests) + ")";
@@ -493,7 +494,7 @@ internal class MemberFactory : IMemberResolver
     {
         try
         {
-            // As UnionShape does: a query runs after the store is configured, and GetTypeInfo needs the options read-only
+            // A query runs after the store is configured, and GetTypeInfo needs the options read-only
             if (!_jsonOptions.IsReadOnly) _jsonOptions.MakeReadOnly(populateMissingResolver: true);
 
             var info = _jsonOptions.GetTypeInfo(type);

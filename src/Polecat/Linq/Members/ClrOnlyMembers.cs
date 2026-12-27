@@ -94,7 +94,7 @@ internal static class ClrOnlyMembers
             {
                 // #808: a union is stored as its bare case at the union member's own path, so its Value is
                 // no more a key than Nullable<T>.Value is.
-                if (!IsNullableValue(member) && !UnionShape.IsUnionValue(member))
+                if (!IsNullableValue(member) && !UnionMembers.IsUnionValue(member))
                 {
                     segments.Insert(0, new PathSegment(member.Member, 0));
                 }
