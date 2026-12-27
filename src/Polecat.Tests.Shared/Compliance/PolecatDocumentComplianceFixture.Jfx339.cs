@@ -98,7 +98,10 @@ public partial class PolecatDocumentComplianceFixture
     /// <summary>A selected index past the end reads the element type's default.</summary>
     public override bool SelectsAnIndexPastTheEndAsDefault => true;
 
-    /// <summary>SQL Server sorts NULL first.</summary>
+    /// <summary>
+    ///     SQL Server sorts NULL first. Worked out from SQL Server's NULL ordering at first, and checked against the
+    ///     server by <c>missing_array_element_sort_order</c> (Polecat.LinqTests), ascending and descending.
+    /// </summary>
     public override ComplianceMissingValueOrder MissingArrayElementsSort => ComplianceMissingValueOrder.First;
 
     public override bool SupportsIndexedEnumTimestampAndGuidElements => true;
