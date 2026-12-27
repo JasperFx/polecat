@@ -494,10 +494,9 @@ internal class MemberFactory : IMemberResolver
     {
         try
         {
-            // A query runs after the store is configured, and GetTypeInfo needs the options read-only
-            if (!_jsonOptions.IsReadOnly) _jsonOptions.MakeReadOnly(populateMissingResolver: true);
-
-            var info = _jsonOptions.GetTypeInfo(type);
+            // #1295: GetTypeInfo needs read-only options, so read through a read-only copy and leave the store's own
+            // options configurable
+            var info = ReadOnlyJsonOptions.For(_jsonOptions).GetTypeInfo(type);
             if (info.Kind != System.Text.Json.Serialization.Metadata.JsonTypeInfoKind.Object) return null;
 
             return info.Properties
