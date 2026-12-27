@@ -1064,6 +1064,21 @@ boundary save would.
 A save that appends nothing does **not** check its boundaries. A boundary is a condition on an append,
 so a session that read one and then wrote nothing has nothing for it to guard.
 
+Under conjoined tenancy each row belongs to the tenant the events are stored under. When the events are not
+conjoined, every row belongs to `*DEFAULT*`, whatever tenant id the session was opened with. A tag read returns
+the same events for every tenant id then, so the rows have to be shared too. Before the fix for marten#6485 they
+were keyed by the session's tenant id, and two sessions opened for different tenant ids could read the same
+events through a boundary, both append, and both commit.
+
+::: warning Upgrading a store with single tenanted events
+A store written before that fix keeps its rows under the tenant ids that appended, and Polecat no longer reads
+them. A boundary that finds no row for a tag still conflicts with an append made since the read, because that
+append creates the row. During a rolling deployment, though, a node still running the previous release moves only
+the row of its own session's tenant id, so a boundary read on an upgraded node does not see that node's appends,
+and the other way round. If your sessions use more than one tenant id with single tenanted events and you rely on
+DCB boundaries, upgrade every node before relying on them again. Conjoined tenancy is not affected.
+:::
+
 Every version a commit moves comes from one sequence per schema, `pc_dcb_tag_version_sequence`, so a value
 never repeats, even on a row that was deleted and created again. The one other value a row holds is 0, which
 a boundary's check writes when the row did not exist yet, so that it has a row to lock. 0 is also what a
@@ -1120,7 +1135,7 @@ version.
 ### What a Tombstone Erases
 
 A tag can be personal data, and `pc_dcb_tag_version` holds the value as text. So `TombstoneStream` deletes
-the row of every tag on the stream that no other stream in the tenant carries, in the same transaction as
+the row of every tag on the stream that no other stream carries, in the same transaction as
 the events, and its tag rows go with the events. Once a tombstone commits, nothing in
 `pc_event_tag_*` or `pc_dcb_tag_version` holds a value that only that stream carried.
 
@@ -1136,9 +1151,11 @@ the events, and its tag rows go with the events. Once a tombstone commits, nothi
 - **A concurrent append can't be lost.** A tombstone takes the row before it asks whether another stream
   carries the tag, and a save takes the row before it inserts an event. So the two queue, and the tombstone
   sees the appended event or the append creates a new row with a new version.
-- **Tenants are separate.** The row is per tenant, and only the tombstoned stream's tenant is considered.
+- **Tenants are separate under conjoined tenancy.** The row is per tenant, and only the tombstoned stream's
+  tenant is considered. When the events are not conjoined the rows are `*DEFAULT*`'s, a stream of any tenant id
+  keeps a tag, and the tombstone also erases the rows an earlier release left under the tenant ids that appended.
 - **Per-event-type rows go the same way.** A `{suffix}:{event type}` row is deleted once no other stream
-  in the tenant carries the tag value on an event of that type, whatever `DcbConflictScope` is configured.
+  (in the tenant, under conjoined tenancy) carries the tag value on an event of that type, whatever `DcbConflictScope` is configured.
 
 What this doesn't do:
 

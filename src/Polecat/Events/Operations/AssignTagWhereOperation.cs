@@ -110,9 +110,11 @@ internal class AssignTagWhereOperation : Polecat.Internal.IStorageOperation, Wea
 
         builder.Append(" AND x.seq_id = e.seq_id);");
 
-        // #1070: after the tag rows are in, in the same command
+        // #1070: after the tag rows are in, in the same command. marten#6485: the version rows are *DEFAULT*'s when
+        // the events are not conjoined, and the tenant only limits the matching events when they are.
         Polecat.Events.Dcb.StreamTagVersionBump.WriteAssignedSql(builder, _events, _registration,
-            TagValueCodec.Format(_value), _tenantId, _whereFragment, _isConjoined);
+            TagValueCodec.Format(_value), Polecat.Events.Dcb.DcbTagVersionKeys.TenantFor(_events, _tenantId),
+            _whereFragment, _isConjoined);
     }
 
     // #363: a string tag value and the tenant id are bound as the key column type, as the DCB tag queries bind

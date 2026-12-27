@@ -1150,11 +1150,14 @@ internal partial class EventOperations : QueryEventStore, IEventOperations, IEve
         // gh-515: capture the tag versions FIRST, ahead of the events read. See DcbTagVersionCapture
         // for why the order is load-bearing and not an accident of how this method grew.
         var targets = DcbTagVersionCapture.TargetsFor(_events, query);
+
+        // marten#6485: the version rows are *DEFAULT*'s when the events are not conjoined
+        var versionTenant = DcbTagVersionKeys.TenantFor(_events, _tenantId);
         Dictionary<(string, string), long> capturedByKey;
         await using (var capture = new SqlBatch())
         {
             var builder = new BatchBuilder(capture);
-            DcbTagVersionCapture.WriteSql(builder, _events, targets, _tenantId);
+            DcbTagVersionCapture.WriteSql(builder, _events, targets, versionTenant);
             builder.Compile();
 
             await using var captureReader = (await _sessionBase.ExecuteReaderAsync(capture, cancellation).ConfigureAwait(false));
@@ -1174,7 +1177,7 @@ internal partial class EventOperations : QueryEventStore, IEventOperations, IEve
         // Handed to the session rather than queued as an operation: a boundary only belongs in the unit
         // of work if the session actually appends something. See DocumentSessionBase.CaptureDcbBoundary.
         _sessionBase.CaptureDcbBoundary(
-            DcbTagVersionCapture.BuildEntries(targets, capturedByKey, _tenantId, query, lastSeenSequence),
+            DcbTagVersionCapture.BuildEntries(targets, capturedByKey, versionTenant, query, lastSeenSequence),
             events.Count);
 
         // jasperfx#1044: the shared boundary appends through THESE operations, which stamp the tenant they

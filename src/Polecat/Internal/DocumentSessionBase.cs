@@ -266,7 +266,8 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
             {
                 if (@event.Tags is not { Count: > 0 }) continue;
 
-                var tenantId = @event.TenantId ?? stream.TenantId ?? TenantId;
+                // marten#6485: the stream's tenant's rows under conjoined tenancy, *DEFAULT*'s otherwise
+                var tenantId = DcbTagVersionKeys.TenantFor(_eventGraph, @event.TenantId ?? stream.TenantId ?? TenantId);
 
                 foreach (var tag in @event.Tags)
                 {

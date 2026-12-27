@@ -1,3 +1,5 @@
+using JasperFx;
+using JasperFx.Events;
 using JasperFx.Events.Tags;
 using Polecat.Internal;
 using Polecat.Linq.SqlGeneration;
@@ -15,7 +17,8 @@ namespace Polecat.Events.Dcb;
 /// <remarks>
 ///     <para>
 ///         All of it finds the tags through the stream's events, so it has to run ahead of anything
-///         deleting them. The command must bind <c>@id</c> and <c>@tenant_id</c>.
+///         deleting them. The command must bind <c>@id</c> and <c>@tenant_id</c>, the stream's tenant. The version
+///         rows are that tenant's under conjoined tenancy and <c>*DEFAULT*</c>'s otherwise (marten#6485).
 ///     </para>
 ///     <para>
 ///         One value is drawn per command rather than one per row. Nothing needs them to differ, because a
@@ -42,6 +45,7 @@ internal static class StreamTagVersionBump
         if (events.TagTypes.Count == 0) return;
 
         builder.Append($"\nDECLARE {Version} bigint = NEXT VALUE FOR {events.DcbTagVersionSequenceName};\n");
+        DeclareVersionTenant(builder, events);
 
         foreach (var registration in events.TagTypes)
         {
@@ -56,7 +60,7 @@ internal static class StreamTagVersionBump
 
                     UNION
                     SELECT DISTINCT {EventTypeKeySql(registration, "e")} AS tag_table,
-                        {tagValue} AS tag_value, CONVERT({events.KeyText()}, @tenant_id) AS tenant_id
+                        {tagValue} AS tag_value, {VersionTenant} AS tenant_id
                     FROM {events.TagTableName(registration)} t
                     INNER JOIN {events.EventsTableName} e ON {events.TagToEventJoin("t", "e")}
                     WHERE e.stream_id = @id AND e.tenant_id = @tenant_id AND {FitsKeySql(registration, "e")}
@@ -68,7 +72,7 @@ internal static class StreamTagVersionBump
                 MERGE {events.DcbTagVersionTableName} WITH (HOLDLOCK) AS target
                 USING (
                     SELECT DISTINCT '{SqlEscaping.LiteralBody(registration.TableSuffix)}' AS tag_table,
-                        {tagValue} AS tag_value, CONVERT({events.KeyText()}, @tenant_id) AS tenant_id
+                        {tagValue} AS tag_value, {VersionTenant} AS tenant_id
                     FROM {events.TagTableName(registration)} t
                     INNER JOIN {events.EventsTableName} e ON {events.TagToEventJoin("t", "e")}
                     WHERE e.stream_id = @id AND e.tenant_id = @tenant_id{byEventType}
@@ -197,6 +201,14 @@ internal static class StreamTagVersionBump
 
         builder.Append($"\nDECLARE {Version} bigint = NEXT VALUE FOR {events.DcbTagVersionSequenceName};\n");
 
+        // marten#6485: when the events are not conjoined, the rows are *DEFAULT*'s and shared by every tenant id, so
+        // another stream keeps a tag whatever tenant id wrote it, and the rows are the stream's by tag alone. That
+        // also erases the rows a store written before marten#6485 left under the tenant ids that appended. Under
+        // conjoined tenancy only the stream's tenant's rows and streams count.
+        var conjoined = events.TenancyStyle == TenancyStyle.Conjoined;
+        var otherStreamsTenant = conjoined ? " AND o.tenant_id = @tenant_id" : "";
+        var rowsTenant = conjoined ? " AND tenant_id = @tenant_id" : "";
+
         // #925: one row at a time, in the order DcbTagVersionPhase sorts them. A set-based UPDATE takes its
         // row locks in whatever order the plan produces them, and a tagged append taking the same rows in
         // (tag_table, tag_value) order then crossed it: each held a row the other wanted. BIN2 is the ordinal
@@ -248,7 +260,7 @@ internal static class StreamTagVersionBump
                     ORDER BY tag_table, tag_value;
                 IF @erase_table IS NULL BREAK;
                 UPDATE {events.DcbTagVersionTableName} SET version = {Version}
-                    WHERE tag_table = @erase_table AND tag_value = @erase_value AND tenant_id = @tenant_id;
+                    WHERE tag_table = @erase_table AND tag_value = @erase_value{rowsTenant};
                 SET @erase_prev_table = @erase_table;
                 SET @erase_prev_value = @erase_value;
             END;
@@ -265,7 +277,7 @@ internal static class StreamTagVersionBump
                     AND NOT EXISTS (
                         SELECT 1 FROM {events.TagTableName(registration)} c
                         INNER JOIN {events.EventsTableName} o ON {events.TagToEventJoin("c", "o")}
-                        WHERE c.value = s.value AND o.tenant_id = @tenant_id AND o.stream_id <> @id
+                        WHERE c.value = s.value{otherStreamsTenant} AND o.stream_id <> @id
                     );
 
                 DELETE v
@@ -274,13 +286,32 @@ internal static class StreamTagVersionBump
                     AND NOT EXISTS (
                         SELECT 1 FROM {events.TagTableName(registration)} c
                         INNER JOIN {events.EventsTableName} o ON {events.TagToEventJoin("c", "o")}
-                        WHERE c.value = s.value AND o.type = s.type AND o.tenant_id = @tenant_id
+                        WHERE c.value = s.value AND o.type = s.type{otherStreamsTenant}
                             AND o.stream_id <> @id
                     );
 
                 """);
         }
     }
+
+    private const string VersionTenant = "@dcb_tenant";
+
+    /// <summary>
+    ///     marten#6485: the tenant of the stream's version rows, the SQL form of <see cref="DcbTagVersionKeys.TenantFor" />.
+    ///     The stream's tenant, <c>@tenant_id</c>, under conjoined tenancy, and <c>*DEFAULT*</c> otherwise. The stream's
+    ///     events are still found by <c>@tenant_id</c> either way.
+    /// </summary>
+    private static void DeclareVersionTenant(ICommandBuilder builder, EventGraph events)
+    {
+        var value = events.TenancyStyle == TenancyStyle.Conjoined
+            ? "@tenant_id"
+            : $"'{SqlEscaping.LiteralBody(StorageConstants.DefaultTenantId)}'";
+        builder.Append($"DECLARE {VersionTenant} {events.KeyText()} = {value};\n");
+    }
+
+    // marten#6485: which of a tag's rows a tombstone erases, as WriteErasureSql explains
+    private static string RowsOfTheStreamsTenant(EventGraph events)
+        => events.TenancyStyle == TenancyStyle.Conjoined ? " AND v.tenant_id = @tenant_id" : "";
 
     /// <summary>
     ///     The SQL form of <see cref="DcbTagVersionKeys.ForEventType" />, from an events alias.
@@ -309,7 +340,7 @@ internal static class StreamTagVersionBump
                 ) s
                 INNER LOOP JOIN {events.DcbTagVersionTableName} v WITH (FORCESEEK)
                     ON v.tag_table = '{SqlEscaping.LiteralBody(registration.TableSuffix)}'
-                        AND v.tag_value = s.tag_value AND v.tenant_id = @tenant_id
+                        AND v.tag_value = s.tag_value{RowsOfTheStreamsTenant(events)}
             """;
 
     // The per-event-type form of RowsOfTheStreamsTags (#973), carrying the event type so the delete can ask
@@ -324,6 +355,6 @@ internal static class StreamTagVersionBump
                     WHERE e.stream_id = @id AND e.tenant_id = @tenant_id AND {FitsKeySql(registration, "e")}
                 ) s
                 INNER LOOP JOIN {events.DcbTagVersionTableName} v WITH (FORCESEEK)
-                    ON v.tag_table = s.tag_table AND v.tag_value = s.tag_value AND v.tenant_id = @tenant_id
+                    ON v.tag_table = s.tag_table AND v.tag_value = s.tag_value{RowsOfTheStreamsTenant(events)}
             """;
 }

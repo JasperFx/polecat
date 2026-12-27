@@ -45,7 +45,9 @@ internal class FetchForWritingByTagsBatchItem<T> : IBatchQueryItem where T : cla
     public void WriteSql(ICommandBuilder builder)
     {
         _targets = DcbTagVersionCapture.TargetsFor(_eventGraph, _query);
-        DcbTagVersionCapture.WriteSql(builder, _eventGraph, _targets, _tenantId);
+
+        // marten#6485: the version rows are *DEFAULT*'s when the events are not conjoined
+        DcbTagVersionCapture.WriteSql(builder, _eventGraph, _targets, DcbTagVersionKeys.TenantFor(_eventGraph, _tenantId));
 
         builder.StartNewCommand();
 
@@ -77,7 +79,8 @@ internal class FetchForWritingByTagsBatchItem<T> : IBatchQueryItem where T : cla
         }
 
         _session.CaptureDcbBoundary(DcbTagVersionCapture.BuildEntries(
-            _targets!, capturedByKey, _tenantId, _query, lastSeenSequence), events.Count);
+            _targets!, capturedByKey, DcbTagVersionKeys.TenantFor(_eventGraph, _tenantId), _query, lastSeenSequence),
+            events.Count);
 
         _tcs.SetResult(new JasperFx.Events.Tags.EventBoundary<T>(_events, _eventGraph, _eventGraph.TagTypes, aggregate, events));
     }
