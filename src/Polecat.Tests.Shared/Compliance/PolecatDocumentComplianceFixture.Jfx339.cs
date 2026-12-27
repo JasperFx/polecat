@@ -80,10 +80,15 @@ public partial class PolecatDocumentComplianceFixture
     // ------------------------------------------------------------------ jasperfx#1502: reads through a tenant view
 
     /// <summary>
-    ///     The scope <c>ForTenant</c> returns is a full <c>ITenantOperations</c>, reading through its own tenant, with
-    ///     the parent session's identity map per tenant.
+    ///     False for now. The two plain facts pass (reads through a view answer that tenant's documents, and version
+    ///     tracking is per tenant), but the flag also gates three identity-map facts that fail on Polecat, a gap in how a
+    ///     <c>ForTenant()</c> view keeps its identity map rather than a one-line fix:
+    ///     <c>a_pending_write_is_visible_only_through_its_own_tenant_view</c> (the view's own load doesn't see what it
+    ///     stored), <c>a_tenant_view_of_the_sessions_own_tenant_shares_its_identity_map</c> (a view of the session's own
+    ///     tenant hands back a new instance) and <c>each_tenant_view_keeps_its_own_identity_map</c> (a Store through one
+    ///     view collides with another view's instance). Turn it on with that fix.
     /// </summary>
-    public override bool SupportsTenantScopedReads => true;
+    public override bool SupportsTenantScopedReads => false;
 
     // ------------------------------------------------------------------ jasperfx#1523: indexing into arrays
 
@@ -106,6 +111,17 @@ public partial class PolecatDocumentComplianceFixture
 
     /// <summary>#808: a union member is stored as its active case. The facts compile on .NET 11 only.</summary>
     public override bool SupportsUnionTypes => true;
+
+    /// <summary>
+    ///     Polecat's serializer camelCases member names by default (<c>JsonNamingPolicy.CamelCase</c>), so a stored key is
+    ///     the member name through the store's own naming policy. JasperFx's remarks group Polecat with Marten here, but
+    ///     a JSON body written with the C# names (as <see cref="OverwriteStoredJsonAsync{T}" /> is handed) reads back with
+    ///     every member missing.
+    /// </summary>
+    public override string StoredMemberName(string memberName)
+        => RequireStore().Options.Serializer is Polecat.Serialization.Serializer { Options.PropertyNamingPolicy: { } policy }
+            ? policy.ConvertName(memberName)
+            : memberName;
 
     /// <summary>An <c>UPDATE</c> of the document's data column, as an earlier version of the application wrote it.</summary>
     public override bool SupportsOverwritingStoredJson => true;

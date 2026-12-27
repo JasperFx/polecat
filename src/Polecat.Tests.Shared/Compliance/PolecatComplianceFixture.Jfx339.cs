@@ -109,6 +109,11 @@ public partial class PolecatComplianceFixture
 
     public override HealthCheckRegistration HighWaterMarkHealthCheckRegistration(HighWaterMarkHealthSettings settings)
     {
+        // The check only judges a store whose daemon runs in this process (Solo or HotCold), and rightly reports a
+        // Disabled one as Healthy. The facts run the daemon here, through StartDaemonAsync, which is what Solo says; the
+        // fixture's store is otherwise left at Disabled because nothing hosts it.
+        _store.Options.DaemonSettings.AsyncMode = DaemonMode.Solo;
+
         var services = new ServiceCollection();
         services.AddHealthChecks()
             .AddPolecatHighWaterHealthCheck(settings.StaleThreshold, settings.MinimumGap, settings.AutoRestart);

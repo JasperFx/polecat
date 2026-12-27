@@ -36,7 +36,7 @@ var connectionString =
 // nothing in a consumer's code statically reads Quest.Id -- the store assigns it and the store reads
 // it, both reflectively -- so the trimmer removes it and the identity probe refuses:
 //
-//   InvalidOperationException: Document type 'Quest' must have a public property named 'Id' ...
+//   InvalidOperationException: Document type 'Quest' has no identity member. It must have a public property named 'Id' ...
 //
 // This is NOT something Polecat can fix on a consumer's behalf: it cannot name types it has never
 // seen. It is the AOT contract a consumer has to meet, and it is exactly the shape of the
