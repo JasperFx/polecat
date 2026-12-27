@@ -3,6 +3,8 @@ using JasperFx.MultiTenancy;
 using Microsoft.Data.SqlClient;
 using Polecat.Internal;
 using Polecat.Projections.Flattened;
+using Weasel.Core;
+using Weasel.Storage.Flattened;
 using Polecat.Linq;
 using Polecat.Storage;
 using Polecat.TestUtils;
@@ -145,7 +147,8 @@ public class sql_escaping_boundary_tests
     ///     Item 4: six of the seven flat-table column maps bracketed their column name by hand while
     ///     the seventh went through <see cref="SqlEscaping" /> and cited #390 for why. Config-time
     ///     names and parameterized values either way — but one file doing it two ways is what makes
-    ///     the next reader guess which was deliberate.
+    ///     the next reader guess which was deliberate. Since #1279 the maps are Weasel.Storage's, and
+    ///     every name goes through Polecat's dialect, so that is what this holds to the rule now.
     /// </summary>
     [Fact]
     public void every_flat_table_column_map_escapes_its_column_name()
@@ -155,18 +158,24 @@ public class sql_escaping_boundary_tests
 
         var maps = new IColumnMap[]
         {
-            new MemberMap(column),
-            new IncrementMemberMap(column),
-            new DecrementMemberMap(column),
+            new MemberMap(column, typeof(int)),
+            new IncrementMemberMap(column, typeof(int)),
+            new DecrementMemberMap(column, typeof(int)),
             new IncrementMap(column),
             new DecrementMap(column),
             new SetStringValueMap(column, "v"),
             new SetIntValueMap(column, 7)
         };
 
+        var context = new FlatTableColumnContext(SqlServerFlatTableDialect.Instance, new DbObjectName("dbo", "t"));
+
         foreach (var map in maps)
         {
-            map.UpdateExpression("@p0").ShouldStartWith(expected);
+            var update = map.UpdateExpression(context, "@p0");
+            update.ShouldStartWith(expected);
+
+            // The pre-update row reference is escaped too, wherever a map reads it.
+            update.ShouldNotContain("[we]ird]");
         }
     }
 

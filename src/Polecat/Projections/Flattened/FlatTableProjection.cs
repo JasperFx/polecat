@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
-using System.Reflection;
 using JasperFx.Events;
 using JasperFx.Events.Daemon;
 using JasperFx.Events.Descriptors;
@@ -12,6 +11,7 @@ using Polecat.Internal;
 using Polecat.Storage;
 using Weasel.SqlServer;
 using Weasel.SqlServer.Tables;
+using Weasel.Storage.Flattened;
 
 namespace Polecat.Projections.Flattened;
 
@@ -80,7 +80,7 @@ public abstract class FlatTableProjection : ProjectionBase,
     protected void Project<TEvent>(Action<StatementMap<TEvent>> configure,
         Expression<Func<TEvent, object>>? primaryKeySource = null)
     {
-        var pkMembers = primaryKeySource != null ? GetMemberPath(primaryKeySource) : null;
+        var pkMembers = primaryKeySource != null ? FlatTableMembers.MemberPath(primaryKeySource) : null;
         var map = new StatementMap<TEvent>(this, pkMembers);
         configure(map);
         _handlers[typeof(TEvent)] = map;
@@ -93,7 +93,7 @@ public abstract class FlatTableProjection : ProjectionBase,
     /// </summary>
     protected void Delete<TEvent>(Expression<Func<TEvent, object>>? primaryKeySource = null)
     {
-        var pkMembers = primaryKeySource != null ? GetMemberPath(primaryKeySource) : null;
+        var pkMembers = primaryKeySource != null ? FlatTableMembers.MemberPath(primaryKeySource) : null;
         _handlers[typeof(TEvent)] = new EventDeleter<TEvent>(this, pkMembers);
 
         IncludeType<TEvent>();
@@ -233,20 +233,5 @@ public abstract class FlatTableProjection : ProjectionBase,
     {
         return new ProjectionExecution<IDocumentSession, IQuerySession>(
             shardName, Options, store, database, this, logger);
-    }
-
-    private static MemberInfo[]? GetMemberPath<T>(Expression<Func<T, object>> expression)
-    {
-        var body = expression.Body;
-        if (body is UnaryExpression unary) body = unary.Operand;
-
-        var members = new List<MemberInfo>();
-        while (body is MemberExpression memberExpr)
-        {
-            members.Insert(0, memberExpr.Member);
-            body = memberExpr.Expression!;
-        }
-
-        return members.Count > 0 ? members.ToArray() : null;
     }
 }
