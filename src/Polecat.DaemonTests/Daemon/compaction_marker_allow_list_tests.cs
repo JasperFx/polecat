@@ -168,8 +168,8 @@ public class compaction_marker_allow_list_tests : OneOffConfigurationsContext
     /// <summary>
     ///     The daemon consequence, end to end: an async single-stream projection catching up over a
     ///     stream that was compacted before the shard ever reached it. Live aggregation is the
-    ///     unfiltered control — it reads the same rows through <c>PcEventsRowReader</c>, which has no
-    ///     allow list — so the two have to land on the same document.
+    ///     unfiltered control — it reads the same rows through the same reader with no allow list in its
+    ///     SQL — so the two have to land on the same document.
     /// </summary>
     [Fact]
     public async Task an_async_shard_folds_a_compacted_stream_the_way_live_aggregation_does()

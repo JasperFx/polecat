@@ -75,7 +75,7 @@ internal sealed class NaturalKeyFetchResult<T> where T : class
 ///     </para>
 /// </remarks>
 [UnconditionalSuppressMessage("Trimming", "IL2026:RequiresUnreferencedCode",
-    Justification = "Class-level: hydrates IEvent batches via PcEventsRowReader, as FetchStreamBatchItem does. Event types are preserved by EventGraph registration on the caller side per the AOT publishing guide.")]
+    Justification = "Class-level: hydrates IEvent batches via PolecatEventRowReader, as FetchStreamBatchItem does. Event types are preserved by EventGraph registration on the caller side per the AOT publishing guide.")]
 [UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode",
     Justification = "Class-level: as FetchStreamBatchItem. AOT consumers register concrete event types ahead of time.")]
 internal sealed class NaturalKeyFetchPlan<T> where T : class
@@ -322,8 +322,7 @@ internal sealed class NaturalKeyFetchPlan<T> where T : class
             await reader.NextResultAsync(token).ConfigureAwait(false);
 
             // A key that named no stream reads no events, but its result set is there all the same
-            events = await FetchStreamBatchItem.ReadEventsAsync(reader, _events, serializer,
-                found ? streamId : _isGuidStream ? Guid.Empty : string.Empty, tenantId, token).ConfigureAwait(false);
+            events = await FetchStreamBatchItem.ReadEventsAsync(reader, _events, serializer, token).ConfigureAwait(false);
         }
 
         T? document = null;

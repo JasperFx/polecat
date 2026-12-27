@@ -23,10 +23,10 @@ public record RoomCleaned(Guid RoomId);
 ///         The suite covers stream reads, live aggregation, <c>FetchForWriting</c>, the async daemon,
 ///         and the marten#4680 authority rule. It cannot cover the paths below, because each one is a
 ///         Polecat surface with no counterpart in the shared contract: the raw-event LINQ query, the
-///         batched stream fetch, and the DCB tag query. All three hydrate rows through their own copy
-///         of the read loop rather than through <c>PcEventsRowReader</c>, which is exactly why they
-///         are worth pinning — a seam added to one loop and forgotten in another is the
-///         characteristic failure here, and nothing upstream would catch it.
+///         batched stream fetch, and the DCB tag query. Until #1279 all three hydrated rows through their
+///         own copy of the read loop, which is why they were worth pinning — a seam added to one loop and
+///         forgotten in another was the characteristic failure, and nothing upstream would catch it. They
+///         share <c>PolecatEventRowReader</c> now, and these still pin each surface.
 ///     </para>
 ///     <para>
 ///         <c>QueryRawEventDataOnly&lt;T&gt;</c> is deliberately absent: it does not build an

@@ -19,7 +19,7 @@ namespace Polecat.Events.Daemon;
 ///     </para>
 ///     <para>
 ///         <b>The type filter matches on <c>dotnet_type</c> and on the <c>type</c> name</b>, the two inputs to type
-///         resolution (<c>EventGraph.ResolveStoredEventType</c>, #1259): a registered type stored under the row's
+///         resolution (<c>EventGraph.ResolveStoredEventMapping</c>, #1259): a registered type stored under the row's
 ///         name wins, and <c>dotnet_type</c> answers for the rest. Admitting by name is what lets a row written
 ///         before its event type moved namespace reach the shard that declares the type (#1268). The name list is
 ///         the allow list's aliases with its upcast sources, which may have no CLR type left to carry a

@@ -64,7 +64,7 @@ Flat table projections use SQL Server `MERGE` statements for upsert behavior, en
 
 The column mappings and the statements built from them are Weasel's shared flat-table code, the same
 mappings Marten and the other Critter Stack stores use, rendered as the same `MERGE` and `DELETE` Polecat
-has always run. A projection builds its statements the first time it handles an event. From Polecat 6.5, a
+has always run. A projection builds its statements the first time it handles an event. From Polecat 6.6, a
 `Project<T>()` that maps no columns is refused at that point, with an `InvalidOperationException` that
 names the table. Before, that mapping produced a `MERGE` with nothing to update, which SQL Server rejected
 as a syntax error when an event of that type first arrived.

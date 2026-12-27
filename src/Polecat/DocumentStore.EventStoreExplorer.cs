@@ -151,8 +151,8 @@ public partial class DocumentStore
         await using var session = ExplorerSession(database);
         await using var cmd = new SqlCommand();
 
-        // #57 pc_events half: share the column projection + row hydration
-        // with QueryEventStore.FetchStreamAsync via PcEventsRowReader. The
+        // #57 pc_events half: share the column projection with
+        // QueryEventStore.FetchStreamAsync via PcEventsRowReader. The
         // canonical SELECT projects all enabled metadata columns; the
         // explorer's EventRecord shape ignores the columns it doesn't surface
         // (dotnet_type, is_archived, correlation_id, causation_id) per the
@@ -175,7 +175,6 @@ public partial class DocumentStore
             defaultTenantId: JasperFx.StorageConstants.DefaultTenantId);
 
         // Per-batch hoist: optional-metadata column ordinals computed once.
-        // Explorer path doesn't need EventTypeCache (no EventMappingFor call).
         var slots = MetadataSlots.Compute(Events.EventOptions);
 
         await using var reader = (await session.ExecuteReaderAsync(cmd, ct).ConfigureAwait(false));

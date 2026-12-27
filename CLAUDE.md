@@ -268,28 +268,38 @@ A bare `marten#NNNN` citation means the opposite: Polecat implemented the same f
 number is provenance. Do not treat a `marten#NNNN` count as a porting backlog; it grows with every
 parity feature and never converges.
 
-### Event hydration paths — there are five, and they are copies
+### Event hydration: one reader, five paths
 
-Anything that changes how a stored `pc_events` row becomes an `IEvent` has to change **five** places.
-`PcEventsRowReader.ReadEventCore` is the canonical one, but four other loops hand-copy it:
+Every path that turns a stored `pc_events` row into an `IEvent` reads through
+`Events/Internal/PolecatEventRowReader`, on Weasel.Storage's `EventRowReaderBase` (#1279 item 4,
+weasel#975). Change how a row hydrates there, once. The paths it serves:
 
 | Path | Feeds |
 |---|---|
-| `Events/Internal/PcEventsRowReader.ReadEventCore` | `FetchStreamAsync`, live aggregation, `FetchForWriting`/`FetchLatest`, compaction, masking, batched stream fetch |
-| `Events/EventOperations.QueryByTagsAsync` | DCB tag queries |
-| `Events/EventOperations.ReadEventFromReader` | batched DCB tag queries |
+| `QueryEventStore` fetch / `FetchStreamBatchItem.ReadEventsAsync` | `FetchStreamAsync`, live aggregation, `FetchForWriting`/`FetchLatest`, compaction, masking, natural-key fetches, batched stream fetch |
+| `QueryEventStore.QueryByTagsAsync` (`QueryEventStore.Tags.cs`) | DCB tag queries |
+| `EventOperations.ReadEventFromReader` | batched DCB tag queries (synchronous, so an async-only upcaster throws there) |
 | `Events/Linq/EventListHandler` | `QueryAllRawEvents()`, `QueryEventsAsync`, `AggregateTo*` |
-| `Events/Daemon/PolecatEventLoader` | **every** async projection and subscription |
+| `Events/Daemon/PolecatEventLoader` | **every** async projection and subscription, the per-identity rebuild and the stored-event rewrite |
 
-Two more resolve differently and are easy to miss: `DocumentStore.ProjectionReplay.ToDomainEvent`
-keys on the event type ALIAS rather than `dotnet_type`, and `QueryRawEventDataOnly<T>` bypasses
-`EventGraph` entirely (it never builds an `IEvent`).
+They were five hand-copied loops until then, and every fix had to reach all five (#756, #1227, #1257,
+#1258 and #1259 each did). `event_row_reader_tests.every_read_path_hydrates_a_row_the_same` holds them
+together. The base owns the order: upcast first (#561, marten#4680: a registered transformation is the
+authoritative reading of its stored name), then the type, the body, the envelope, the metadata. Polecat's
+overrides supply the rest: the stored alias before `dotnet_type` (#1259, `EventGraph.ResolveStoredEventMapping`),
+the pooled binary read (#981, `EventRow.BinaryDataOnReader`), the failure carrying stream and tenant (#1258,
+marten#6003) and `PcEventsRowReader.ReadMetadata` (#756). The base's `Read`/`ReadAsync` answer null for a type
+nothing resolves, which the daemon turns into a skip or a pause; a session's read goes through
+`ReadOrThrow`/`ReadOrThrowAsync` instead (#1257). `ReadOrThrowAsync` is deliberately not `async`: a row with no
+upcast completes synchronously, and an `async` wrapper would put a state machine back on every row.
 
-`dotnet_type` — not the `type` alias — is the sole input to CLR type resolution on all five hot
-paths. Upcasting (#561) is the one thing that must be consulted *before* it; see
-`EventGraph.TryFindUpcast`. **The daemon loader additionally pushes a `dotnet_type` allow list into
-its SQL**, so any read-time reinterpretation of a row has to widen that filter too or the row is
-gone before hydration ever runs.
+Two reads resolve differently and are easy to miss: `DocumentStore.ProjectionReplay.ToDomainEvent`
+keys on the event type ALIAS alone, and `QueryRawEventDataOnly<T>` bypasses `EventGraph` entirely (it
+never builds an `IEvent`). The explorer's `PcEventsRowReader.ReadEventRecord` builds an `EventRecord`, not
+an `IEvent`, and deserializes nothing.
+
+**The daemon loader additionally pushes a `dotnet_type` allow list into its SQL**, so any read-time
+reinterpretation of a row has to widen that filter too or the row is gone before hydration ever runs.
 
 That allow list is built from the event types a projection *declares*, so **an event type the
 FRAMEWORK writes is invisible to it** — no projection has an `Apply` for `Compacted<T>` or

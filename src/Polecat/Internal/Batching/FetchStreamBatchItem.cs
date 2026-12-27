@@ -12,11 +12,11 @@ namespace Polecat.Internal.Batching;
 /// <summary>
 ///     #370: the batched half of <c>QueryEventStore.FetchStreamAsync</c>, carrying the same optional
 ///     <c>version</c> / <c>timestamp</c> / <c>fromVersion</c> filters. Composes its projection with
-///     <see cref="PcEventsRowReader" /> and hydrates through the same readers as the standalone fetch,
+///     <see cref="PcEventsRowReader" /> and hydrates through the same reader as the standalone fetch,
 ///     so the two can never drift apart across a schema migration.
 /// </summary>
 [UnconditionalSuppressMessage("Trimming", "IL2026:RequiresUnreferencedCode",
-    Justification = "Class-level: hydrates IEvent batches via PcEventsRowReader (routed through ISerializer.FromJson). Event types are preserved by EventGraph registration on the caller side per the AOT publishing guide.")]
+    Justification = "Class-level: hydrates IEvent batches via PolecatEventRowReader (routed through ISerializer.FromJson). Event types are preserved by EventGraph registration on the caller side per the AOT publishing guide.")]
 [UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode",
     Justification = "Class-level: ISerializer.FromJson and Event<T>.MakeGenericType are annotated RDC. AOT consumers register concrete event types ahead of time.")]
 internal class FetchStreamBatchItem : IBatchQueryItem
@@ -103,44 +103,24 @@ internal class FetchStreamBatchItem : IBatchQueryItem
 
     public async Task ReadResultSetAsync(DbDataReader reader, CancellationToken token)
     {
-        _tcs.SetResult(await ReadEventsAsync(reader, _events, _serializer, _streamId, _tenantId, token)
+        _tcs.SetResult(await ReadEventsAsync(reader, _events, _serializer, token)
             .ConfigureAwait(false));
     }
 
     /// <summary>
-    ///     Hydrate one stream's events from the current result set, through <see cref="PcEventsRowReader" />.
+    ///     Hydrate one stream's events from the current result set, through <see cref="PolecatEventRowReader" />.
     ///     Shared with the fetches by natural key (#1131), which read the events of a stream they have only
     ///     just resolved, in the same command.
     /// </summary>
     internal static async Task<IReadOnlyList<IEvent>> ReadEventsAsync(DbDataReader reader, EventGraph events,
-        ISerializer serializer, object streamId, string tenantId, CancellationToken token)
+        ISerializer serializer, CancellationToken token)
     {
-        var ctx = new EventHydrationContext(events, serializer, streamId, defaultTenantId: tenantId);
-
-        // Same per-batch hoists as the standalone fetch: metadata ordinals computed once, a single-slot
-        // type→mapping cache, and the StreamIdentity specialization picked once rather than per row.
-        var slots = MetadataSlots.Compute(events.EventOptions);
-        var cache = new EventTypeCache();
-
+        var rowReader = events.RowReaderFor(serializer);
         var results = new List<IEvent>();
 
-        if (events.StreamIdentity == StreamIdentity.AsGuid)
+        while (await reader.ReadAsync(token).ConfigureAwait(false))
         {
-            while (await reader.ReadAsync(token).ConfigureAwait(false))
-            {
-                var @event = await PcEventsRowReader
-                    .ReadEventAsGuidAsync(reader, ctx, slots, ref cache, token).ConfigureAwait(false);
-                if (@event != null) results.Add(@event);
-            }
-        }
-        else
-        {
-            while (await reader.ReadAsync(token).ConfigureAwait(false))
-            {
-                var @event = await PcEventsRowReader
-                    .ReadEventAsStringAsync(reader, ctx, slots, ref cache, token).ConfigureAwait(false);
-                if (@event != null) results.Add(@event);
-            }
+            results.Add(await rowReader.ReadOrThrowAsync(reader, token).ConfigureAwait(false));
         }
 
         return results;

@@ -93,6 +93,17 @@ Before 6.5 the first was silently left out, so an aggregate folded without it, a
 serializer's own `JsonException`. The async daemon is unchanged: its `SkipUnknownEvents` and `SkipSerializationErrors`
 options still decide.
 
+An [upcaster](/events/upcasting) that throws is reported the same way as a body that can't be deserialized
+<Badge type="tip" text="6.6" />: `EventDeserializationFailureException`, naming the event, with the upcaster's
+exception inside. Before 6.6 a session read surfaced the upcaster's own exception; the async daemon already reported it
+this way, under `SkipSerializationErrors`.
+
+A row with no `dotnet_type`, which another writer can leave, reads back with `IEvent.DotNetTypeName` set to the
+registered type's name <Badge type="tip" text="6.6" />. Before 6.6 it was null, although the property is not nullable.
+
+Every one of these reads, and the async daemon's, turns a row into an `IEvent` through the same reader
+([#1279](https://github.com/JasperFx/polecat/issues/1279)), so they can't disagree about how a row reads.
+
 ## Pre-registering Event Types
 
 Event types are registered with the store on the fly the first time they are appended, so registering

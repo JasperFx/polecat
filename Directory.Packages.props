@@ -1626,10 +1626,13 @@
         <!-- Weasel 10.4.0 (from 10.3.0), Polecat 6.4: the shared binary-document types (weasel#956), which replace
              Polecat's own DocumentBinaryDataBinder and BinaryDocumentTypeInfoResolver. Weasel.Core is pinned with the
              rest so the lockstep matrix stays coherent rather than resolving transitively. -->
-        <PackageVersion Include="Weasel.Core" Version="10.5.1" />
-        <PackageVersion Include="Weasel.EntityFrameworkCore" Version="10.5.1" />
-        <PackageVersion Include="Weasel.SqlServer" Version="10.5.1" />
-        <PackageVersion Include="Weasel.Storage" Version="10.5.1" />
+        <!-- Weasel 10.5.4 (from 10.5.1, through 10.5.2/10.5.3), #1279 item 4: weasel#975's EventRowReaderBase seams
+             (ResolveEventMapping, EventRow.BinaryDataOnReader and the synchronous ReadAsync path), which
+             PolecatEventRowReader is built on. Everything else in the span is Weasel.Postgresql index deltas. -->
+        <PackageVersion Include="Weasel.Core" Version="10.5.4" />
+        <PackageVersion Include="Weasel.EntityFrameworkCore" Version="10.5.4" />
+        <PackageVersion Include="Weasel.SqlServer" Version="10.5.4" />
+        <PackageVersion Include="Weasel.Storage" Version="10.5.4" />
 
         <!-- Strongly typed IDs. Both generators are test-only: they prove Polecat's value-type id
              support against the two libraries Marten's ValueTypeTests exercise. StronglyTypedId emits
