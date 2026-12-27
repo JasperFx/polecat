@@ -9,6 +9,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Polecat.Batching;
 using Polecat.Events;
@@ -742,6 +743,13 @@ public partial class PolecatComplianceFixture : EventStoreComplianceFixture<IDoc
         var builder = Host.CreateApplicationBuilder();
         builder.Services.AddLogging();
 
+        // #1283 / jasperfx#1493: the suite's log capture, added the way an application adds its own provider, leaving
+        // the host's other providers and filters alone
+        if (hostOptions.LoggerProvider != null)
+        {
+            builder.Logging.AddProvider(hostOptions.LoggerProvider);
+        }
+
         StoreOptions optionsFor(string? schemaSuffix)
         {
             // The same options the fixture's own store was built from -- same database, same schema --
@@ -1253,6 +1261,14 @@ public partial class PolecatComplianceFixture : EventStoreComplianceFixture<IDoc
         /// </summary>
         public void Add(ProjectionBase projection, int stageNumber)
             => _composite.Add((IProjectionSource<IDocumentSession, IQuerySession>)projection, stageNumber);
+
+        /// <summary>
+        ///     #1283 / jasperfx#1527 — a single-tag projection as a composite member. The upstream member has a
+        ///     throwing default.
+        /// </summary>
+        public void AddSingleTagProjection<TDoc, TTag, TId>(int stageNumber)
+            where TDoc : notnull where TTag : notnull where TId : notnull
+            => _composite.Add(new Polecat.Projections.SingleTagProjection<TDoc, TTag, TId>(), stageNumber);
     }
 
     internal class PolecatComplianceBatch : IComplianceBatch

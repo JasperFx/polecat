@@ -154,7 +154,9 @@ the continuation cursor in a `Polecat-Continuation` response header:
 {"items":[...],"nextCursor":"v1:..."}
 ```
 
-`nextCursor` is `null` at the end of the set. OpenAPI describes the `200` response as `CursorPagedResult<T>`. The wrapped query must order so its terminal key
+`nextCursor` is `null` at the end of the set, and the `Polecat-Continuation` header is left off. The envelope is
+written by the shared `CursorPageEnvelope` from `JasperFx.Events.AspNetCore`, the same writer Marten and Fisher use,
+with Polecat's own header name. <Badge type="tip" text="6.6" /> OpenAPI describes the `200` response as `CursorPagedResult<T>`. The wrapped query must order so its terminal key
 is the document identity (e.g. `OrderBy(x => x.Number).ThenBy(x => x.Id)`); a query lacking an
 `OrderBy` or with a non-identity terminal key is rejected. See
 [Keyset (Cursor) Pagination](./querying/linq/paging.md#keyset-cursor-pagination) for the
@@ -295,6 +297,17 @@ suppress it is `EmitETag = false`. `ETagHelpers` handles the `*` wildcard, comma
 `If-None-Match` lists, and `W/` weak validators (weak comparison, the correct function for
 `If-None-Match`).
 :::
+
+<Badge type="tip" text="6.6" /> The ETag formatting, the `If-None-Match` matching and the 200 / 304 / 404 decision now
+come from the shared `JasperFx.Events.AspNetCore` package (`HttpETags` and `ConditionalResponses`), so Polecat,
+Marten and Fisher answer a conditional request the same way. `ETagHelpers` stays where it is and forwards to
+`HttpETags`. Two details are now the same in all three stores:
+
+- A `w/` prefix counts as weak too, not just `W/`, so `If-None-Match: w/"3"` matches the tag `"3"`.
+- An empty tag never matches anything, the `*` wildcard included. With no validator there is nothing a `304`
+  could confirm.
+
+A `404` from these results now also sends `Content-Length: 0`.
 
 ### Customizing status code and content type
 

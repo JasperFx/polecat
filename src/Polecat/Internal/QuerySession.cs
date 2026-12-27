@@ -558,6 +558,14 @@ internal partial class QuerySession : IQuerySession, JasperFx.Events.IEventTenan
         return new BatchedQuery(this, _providers, _tableEnsurer);
     }
 
+    /// <summary>#1290: the batch of a <c>ForTenant(tenantId)</c> view, reading as that tenant.</summary>
+    internal IBatchedQuery CreateBatchQueryForTenant(string tenantId, Weasel.Storage.IStorageSession storageScope,
+        Polecat.Events.EventOperations events)
+    {
+        assertNotDisposed();
+        return new BatchedQuery(this, _providers, _tableEnsurer, tenantId, storageScope, events);
+    }
+
     public Task<T> QueryByPlanAsync<T>(IQueryPlan<T> plan, CancellationToken token = default)
     {
         return plan.Fetch(this, token);

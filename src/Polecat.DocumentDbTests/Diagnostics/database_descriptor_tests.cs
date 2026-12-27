@@ -68,4 +68,45 @@ public class database_descriptor_tests
         descriptor.Engine.ShouldBe(SqlServerProvider.EngineName);
         descriptor.ServerName.ShouldNotBeEmpty();
     }
+
+    private static PolecatDatabase DatabaseOn(string dataSource) =>
+        new(new StoreOptions
+        {
+            ConnectionString = $"Server={dataSource};Database=master;User Id=sa;Password=x;Encrypt=False",
+            DatabaseSchemaName = "dbo"
+        });
+
+    /// <summary>
+    ///     #1283 (JasperFx 3.39): <c>DatabaseDescriptor.ServerKey</c>, which build-slot limits and Wolverine's placement
+    ///     key on, is the host plus <c>Port</c>. Two databases on one host but different ports are two servers.
+    /// </summary>
+    [Fact]
+    public void the_port_is_part_of_the_server_identity()
+    {
+        var first = DatabaseOn("localhost,11433").Describe();
+        var second = DatabaseOn("localhost,11434").Describe();
+
+        first.Port.ShouldBe(11433);
+        second.Port.ShouldBe(11434);
+        first.ServerKey.ShouldNotBe(second.ServerKey);
+        first.ServerKey.ShouldBe("localhost:11433");
+
+        // The data source stays as written: DatabaseUri() is built from it and persisted elsewhere
+        first.ServerName.ShouldBe("localhost,11433");
+    }
+
+    [Fact]
+    public void a_data_source_without_a_port_leaves_it_unknown()
+    {
+        var descriptor = DatabaseOn("db.internal").Describe();
+
+        descriptor.Port.ShouldBeNull();
+        descriptor.ServerKey.ShouldBe("db.internal");
+    }
+
+    [Fact]
+    public void a_tcp_prefixed_data_source_still_carries_its_port()
+    {
+        DatabaseOn("tcp:db.internal,1433").Describe().Port.ShouldBe(1433);
+    }
 }

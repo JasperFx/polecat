@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using JasperFx.Events.AspNetCore;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
@@ -96,38 +97,27 @@ public sealed class StreamAggregate<T> : IResult, IEndpointMetadataProvider wher
             ? await _session.Events.FetchStreamStateAsync(_guidId, httpContext.RequestAborted)
             : await _session.Events.FetchStreamStateAsync(_stringId!, httpContext.RequestAborted);
 
-        if (state is null)
+        // #1284: the shared 200 / 304 / 404 decision (jasperfx#1537), made on the stream's version before
+        // the fold. Only a miss or a 304 is written here; the ETag header waits for the aggregate.
+        var etag = EmitETag && state is not null ? HttpETags.Format(state.Version) : null;
+        switch (ConditionalResponses.Decide(httpContext, state is not null, etag))
         {
-            httpContext.Response.StatusCode = StatusCodes.Status404NotFound;
-            return;
-        }
-
-        if (EmitETag)
-        {
-            var etag = ETagHelpers.Format(state.Version);
-
-            if (ETagHelpers.IfNoneMatchMatches(httpContext, etag))
-            {
-                httpContext.Response.StatusCode = StatusCodes.Status304NotModified;
-                httpContext.Response.Headers.ETag = etag;
-                httpContext.Response.ContentLength = 0;
+            case ConditionalOutcome.NotFound:
+                ConditionalResponses.WriteNotFound(httpContext);
                 return;
-            }
+
+            case ConditionalOutcome.NotModified:
+                ConditionalResponses.WriteNotModified(httpContext, etag!);
+                return;
         }
 
         var aggregate = _useGuid
             ? await _session.Events.FetchLatest<T>(_guidId, httpContext.RequestAborted)
             : await _session.Events.FetchLatest<T>(_stringId!, httpContext.RequestAborted);
 
-        if (aggregate is null)
+        if (ConditionalResponses.Apply(httpContext, aggregate is not null, etag) != ConditionalOutcome.WriteBody)
         {
-            httpContext.Response.StatusCode = StatusCodes.Status404NotFound;
             return;
-        }
-
-        if (EmitETag)
-        {
-            httpContext.Response.Headers.ETag = ETagHelpers.Format(state.Version);
         }
 
         httpContext.Response.StatusCode = OnFoundStatus;

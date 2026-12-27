@@ -198,7 +198,7 @@ await using (var session = theStore.LightweightSession())
     await session.SaveChangesAsync(Token);
 }
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.DocumentDbTests/Versioning/assert_expected_version.cs#L97-L106' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_assert_expected_version' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.DocumentDbTests/Versioning/assert_expected_version.cs#L84-L93' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_assert_expected_version' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 - `AssertExpectedVersion<T>(id, Guid version)` and `AssertExpectedVersion(entity, Guid version)` check a document with
@@ -229,7 +229,7 @@ await using (var session = theStore.LightweightSession())
     await session.SaveChangesAsync(Token);
 }
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.DocumentDbTests/Versioning/delete_expected_version.cs#L117-L124' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_delete_expected_version' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.DocumentDbTests/Versioning/delete_expected_version.cs#L88-L97' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_delete_expected_version' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 - `DeleteExpectedVersion<T>(id, Guid version)` and `DeleteExpectedVersion(entity, Guid version)` delete a document with

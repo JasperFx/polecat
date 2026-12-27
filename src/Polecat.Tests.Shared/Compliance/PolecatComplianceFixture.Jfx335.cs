@@ -64,6 +64,18 @@ public partial class PolecatComplianceFixture
             options.Events.TenancyStyle = TenancyStyle.Conjoined;
             options.EventGraph.UseTenantPartitionedEvents = true;
         }
+
+        // #1283 / jasperfx#1525: the identity map for aggregates axis
+        if (config.UseIdentityMapForAggregates)
+        {
+            options.Projections.UseIdentityMapForAggregates = true;
+        }
+
+        // #1283 / jasperfx#1534: every document conjoined, for the query-across-every-tenant facts
+        if (config.AllDocumentsConjoined)
+        {
+            options.Policies.AllDocumentsAreMultiTenanted();
+        }
     }
 
     // ------------------------------------------------------------------ jasperfx#1472: the DCB half

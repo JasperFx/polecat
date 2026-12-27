@@ -177,8 +177,12 @@ This matters beyond diagnostics: Wolverine enumerates event-subscription agents 
 `usage.Database.Databases`, so a store that reported itself as single-database would advertise agents
 for the main database only, and nothing would schedule the tenant databases' async projections.
 
-Two details worth knowing:
+Three details worth knowing:
 
+* <Badge type="tip" text="6.6" /> Each `DatabaseDescriptor` carries the port from its connection string's data source
+  (`localhost,11433` gives `Port = 11433`). Its `ServerKey`, the host plus the port, is what JasperFx's build-slot
+  limits and Wolverine's agent placement key on, so two tenant databases on one host but different ports count as
+  two servers. `ServerName` stays the data source as written.
 * `TryCreateUsage()` never throws while describing databases. A **dynamic** tenancy describes itself by
   reading its master table, so an unreachable control plane reports the right cardinality with an empty
   database list rather than failing the poll.

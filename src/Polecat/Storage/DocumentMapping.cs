@@ -54,7 +54,8 @@ internal class DocumentMapping
 
         _idProperty = FindIdProperty(documentType)
             ?? throw new InvalidOperationException(
-                $"Document type '{documentType.FullName}' must have a public property named 'Id' " +
+                // #1283 (jasperfx#1527): worded as Marten and Fisher word it, "no identity member"
+                $"Document type '{documentType.FullName}' has no identity member. It must have a public property named 'Id' " +
                 "or a property marked with [Identity] of type Guid, string, int, long, or DateOnly, or a strong-typed " +
                 "identifier (a struct) wrapping one of those." + explainUnusableId(documentType));
 

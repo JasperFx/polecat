@@ -143,68 +143,6 @@ public class aggregate_write_cache_tests : OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task a_type_nobody_enrolled_never_reaches_the_cache()
-    {
-        await ConfigureAsync(enroll: false);
-        var streamId = await AnOpenVaultAsync();
-
-        await WarmAsync(streamId, 10);
-        await WarmAsync(streamId, 5);
-
-        // ResolveCache hands back the Nullo instance for an unenrolled type, so the store's fetch
-        // path needs no branch of its own -- but it must also not have reached the configured cache.
-        _cache.Takes.ShouldBeEmpty();
-        _cache.Stores.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task the_entry_is_written_back_on_commit_and_not_at_fetch()
-    {
-        await ConfigureAsync();
-        var streamId = await AnOpenVaultAsync();
-
-        await using (var session = theStore.LightweightSession())
-        {
-            var stream = await session.Events
-                .FetchForWriting<Vault>(streamId, TestContext.Current.CancellationToken);
-
-            // Take-on-read is why: storing here would republish the very instance this caller is
-            // still holding, and a concurrent fetch could then take it. The commit is the point at
-            // which this caller is done with it.
-            _cache.Takes.ShouldHaveSingleItem();
-            _cache.Stores.ShouldBeEmpty();
-
-            stream.AppendOne(new CoinsAdded(10));
-            _cache.Stores.ShouldBeEmpty("appending is not committing");
-
-            await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-
-        _cache.Stores.ShouldHaveSingleItem();
-    }
-
-    [Fact]
-    public async Task a_fetch_that_appends_nothing_never_warms_the_cache()
-    {
-        // Not an omission -- a fetch with nothing appended has no work to commit, so
-        // SaveChangesAsync returns before there is a transaction to hang the write-back off. The
-        // shared suite allows either answer here, and this is the one that falls out of writing the
-        // entry back on commit. It costs nothing: a stream nobody writes to is not a stream a write
-        // cache exists for.
-        await ConfigureAsync();
-        var streamId = await AnOpenVaultAsync();
-
-        await using (var session = theStore.LightweightSession())
-        {
-            await session.Events.FetchForWriting<Vault>(streamId, TestContext.Current.CancellationToken);
-            await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-
-        _cache.Takes.ShouldHaveSingleItem();
-        _cache.Stores.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task the_entry_claims_the_version_the_instance_actually_reflects()
     {
         // The decision most likely to be got wrong, because jasperfx#674 says to take the version
@@ -255,45 +193,6 @@ public class aggregate_write_cache_tests : OneOffConfigurationsContext
         stream.Aggregate.ShouldNotBeNull();
         stream.Aggregate!.Coins.ShouldBe(1010, "events 1 and 2 were replaced by the baseline; event 3 was folded on");
         stream.StartingVersion.ShouldBe(3);
-    }
-
-    [Fact]
-    public async Task fetch_many_for_writing_uses_each_streams_own_baseline()
-    {
-        // polecat#712: the batched fetch takes every baseline BETWEEN its two round trips, which is the
-        // reason it is two and not one. Same doctored-baseline proof as the single-stream fact above,
-        // run over three streams at once and with one of them deliberately left uncached — if the batch
-        // read from version 1 it would answer 110, and if it applied one stream's baseline to another
-        // the uncached stream would not answer 110.
-        await ConfigureAsync();
-
-        var seeded = await AnOpenVaultAsync();
-        var alsoSeeded = await AnOpenVaultAsync();
-        var uncached = await AnOpenVaultAsync();
-
-        await WarmAsync(seeded, 10);        // version 3, entry at version 2
-        var seededKey = _cache.Stores[^1].Key;
-        await WarmAsync(alsoSeeded, 10);    // version 3, entry at version 2
-        var alsoSeededKey = _cache.Stores[^1].Key;
-        await WarmAsync(uncached, 10);      // version 3, entry at version 2
-        var uncachedKey = _cache.Stores[^1].Key;
-
-        _cache.Seed(seededKey, new Vault { Id = seeded, Owner = "Hilda", Coins = 1000 }, 2);
-        _cache.Seed(alsoSeededKey, new Vault { Id = alsoSeeded, Owner = "Hilda", Coins = 7000 }, 2);
-        _cache.Evict(uncachedKey);
-
-        await using var session = theStore.LightweightSession();
-        var streams = await session.Events.FetchManyForWriting<Vault>([seeded, alsoSeeded, uncached],
-            TestContext.Current.CancellationToken);
-
-        streams[0].Aggregate!.Coins.ShouldBe(1010, "its own baseline, plus event 3");
-        streams[1].Aggregate!.Coins.ShouldBe(7010, "its own baseline, plus event 3");
-        streams[2].Aggregate!.Coins.ShouldBe(110, "no baseline, so the whole stream");
-
-        streams.ShouldAllBe(x => x.StartingVersion == 3);
-
-        // Still two round trips with the cache in play.
-        session.RequestCount.ShouldBe(2);
     }
 
     [Fact]
@@ -368,20 +267,4 @@ public class aggregate_write_cache_tests : OneOffConfigurationsContext
         latest!.Coins.ShouldBe(110, "and the re-read reflects the commit, which the stale handle would not have");
     }
 
-    [Fact]
-    public async Task the_key_carries_the_database_the_aggregate_was_read_from()
-    {
-        // In the key because database-per-tenant deployments genuinely have the same tenant id and
-        // stream id in more than one physical database.
-        await ConfigureAsync();
-        var streamId = await AnOpenVaultAsync();
-
-        await WarmAsync(streamId, 10);
-
-        var key = _cache.Stores.ShouldHaveSingleItem().Key;
-        key.DocumentType.ShouldBe(typeof(Vault));
-        key.Id.ShouldBe(streamId);
-        key.TenantId.ShouldBe(theStore.Options.Tenancy!.DefaultTenantId);
-        key.DatabaseIdentifier.ShouldBe(theStore.Database.Identifier);
-    }
 }

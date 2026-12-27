@@ -219,7 +219,7 @@ statically *reads* that property — the store assigns it and the store reads it
 removes it and startup fails:
 
 ```
-InvalidOperationException: Document type 'Quest' must have a public property named 'Id'
+InvalidOperationException: Document type 'Quest' has no identity member. It must have a public property named 'Id'
 or a property marked with [Identity] of type Guid, string, int, or long.
 ```
 
