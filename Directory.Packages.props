@@ -967,21 +967,25 @@
         <!-- JasperFx 3.38.1 (from 3.37.0, spanning 3.38.0), Polecat 6.5: the line Marten 10.7.0 ships on. 3.38.1 carries
              jasperfx#1506: a composite rebuild under per-tenant partitioning recorded each tenant's progress at the
              highest seq_id of all tenants. -->
-        <PackageVersion Include="JasperFx" Version="3.39.0" />
-        <PackageVersion Include="JasperFx.Events" Version="3.39.0" />
+        <!-- JasperFx 3.40.0 (from 3.39.0): jasperfx#1549, a timeout inside a subscription pauses the shard as a
+             transient failure (the new SubscriptionCompliance fact, #1296); the ProjectionRolloutCompliance suite behind
+             SupportsProjectionRollouts and ProjectionGraph.CanStoreRollouts (false here until #1285); jasperfx#1550
+             exception advice text. -->
+        <PackageVersion Include="JasperFx" Version="3.40.0" />
+        <PackageVersion Include="JasperFx.Events" Version="3.40.0" />
         <!-- #1284 (jasperfx#1537): the ETag, conditional-response and cursor-envelope logic Polecat.AspNetCore
              shares with Marten.AspNetCore and Fisher.AspNetCore. -->
-        <PackageVersion Include="JasperFx.Events.AspNetCore" Version="3.39.0" />
+        <PackageVersion Include="JasperFx.Events.AspNetCore" Version="3.40.0" />
         <!--
              The shared cross-store event sourcing compliance suites. Source-only package: the
              suites compile inside Polecat.Tests.Shared (#1063) so JasperFx's aggregate source generator binds
              Polecat's own session types.
         -->
-        <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.39.0" />
+        <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.40.0" />
         <!-- jasperfx#1475 (#1250): the shared suites for the .NET integrations (ASP.NET Core streaming results, EF Core
              projections). Source-only like the package above; enrolled by Polecat.AspNetCore.Testing and
              Polecat.EntityFrameworkCore.Tests. -->
-        <PackageVersion Include="JasperFx.Events.ComplianceTests.DotNet" Version="3.39.0" />
+        <PackageVersion Include="JasperFx.Events.ComplianceTests.DotNet" Version="3.40.0" />
         <!-- Pin the sibling JasperFx packages for parity with Marten 9's matrix
              even though Polecat doesn't currently reference them directly —
              keeps the lockstep matrix coherent when transitive resolution
@@ -989,7 +993,7 @@
              JasperFx.RuntimeCompiler is deliberately NOT pinned: nothing in Polecat references it,
              directly or transitively (projection dispatch is source-generated, and Polecat.AotSmoke
              proves a consumer builds without it), so a pin only invited needless bumps. -->
-        <PackageVersion Include="JasperFx.SourceGenerator" Version="3.39.0" />
+        <PackageVersion Include="JasperFx.SourceGenerator" Version="3.40.0" />
         <!-- 7.1.2 (#1123): the floor Weasel.SqlServer 10.0.0-rc.1 depends on, and the first SqlClient whose
              transitive System.Security.Cryptography.Pkcs (9.0.21) carries the GHSA-846f-f764-76mx fix, so the
              direct Pkcs override is gone. -->
@@ -1637,10 +1641,11 @@
         <!-- #1279 item 4 also builds on this line: PolecatEventRowReader takes weasel#975's EventRowReaderBase seams
              (ResolveEventMapping, EventRow.BinaryDataOnReader and the synchronous ReadAsync path), first shipped in
              10.5.4. -->
-        <PackageVersion Include="Weasel.Core" Version="10.6.0" />
-        <PackageVersion Include="Weasel.EntityFrameworkCore" Version="10.6.0" />
-        <PackageVersion Include="Weasel.SqlServer" Version="10.6.0" />
-        <PackageVersion Include="Weasel.Storage" Version="10.6.0" />
+        <!-- Weasel 10.6.1 (from 10.6.0): the patch release beside JasperFx 3.40.0. -->
+        <PackageVersion Include="Weasel.Core" Version="10.6.1" />
+        <PackageVersion Include="Weasel.EntityFrameworkCore" Version="10.6.1" />
+        <PackageVersion Include="Weasel.SqlServer" Version="10.6.1" />
+        <PackageVersion Include="Weasel.Storage" Version="10.6.1" />
 
         <!-- Strongly typed IDs. Both generators are test-only: they prove Polecat's value-type id
              support against the two libraries Marten's ValueTypeTests exercise. StronglyTypedId emits
@@ -1650,7 +1655,7 @@
         <PackageVersion Include="Vogen" Version="7.0.0" />
 
         <!-- Source generators (matched to JasperFx.Events above) -->
-        <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.39.0" />
+        <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.40.0" />
 
         <!-- Build automation -->
         <PackageVersion Include="Nuke.Common" Version="9.0.4" />
