@@ -1,6 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
-using System.Text;
+using JasperFx.Events.AspNetCore;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
@@ -82,28 +82,10 @@ public sealed class StreamPagedByCursor<T> : IResult, IEndpointMetadataProvider
             return;
         }
 
-        httpContext.Response.StatusCode = OnFoundStatus;
-        httpContext.Response.ContentType = ContentType;
-
-        if (page.NextCursor != null)
-        {
-            httpContext.Response.Headers[CursorPagination.ContinuationHeader] = page.NextCursor;
-        }
-
-        var nextCursorJson = page.NextCursor is null
-            ? "null"
-            : JsonEncodedString(page.NextCursor);
-
-        var envelope = $"{{\"items\":{page.ItemsJson},\"nextCursor\":{nextCursorJson}}}";
-        await httpContext.Response.Body.WriteAsync(Encoding.UTF8.GetBytes(envelope), httpContext.RequestAborted);
-    }
-
-    // The cursor is "v1:" + base64 (chars A-Za-z0-9+/=:), none of which require JSON escaping.
-    // Escape the JSON metacharacters defensively anyway and wrap in quotes — AOT-clean, no STJ.
-    private static string JsonEncodedString(string value)
-    {
-        var escaped = value.Replace("\\", "\\\\").Replace("\"", "\\\"");
-        return $"\"{escaped}\"";
+        // #1284: the shared envelope writer (jasperfx#1537) copies the page's raw JSON around
+        // {"items":…,"nextCursor":…} and sets the continuation header, which stays Polecat-Continuation.
+        await CursorPageEnvelope.WriteAsync(httpContext, page.ItemsJson, page.NextCursor,
+            CursorPagination.ContinuationHeader, OnFoundStatus, ContentType);
     }
 
     /// <summary>

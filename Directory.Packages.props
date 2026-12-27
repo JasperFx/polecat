@@ -969,6 +969,9 @@
              highest seq_id of all tenants. -->
         <PackageVersion Include="JasperFx" Version="3.39.0-local.1" />
         <PackageVersion Include="JasperFx.Events" Version="3.39.0-local.1" />
+        <!-- #1284 (jasperfx#1537): the ETag, conditional-response and cursor-envelope logic Polecat.AspNetCore
+             shares with Marten.AspNetCore and Fisher.AspNetCore. -->
+        <PackageVersion Include="JasperFx.Events.AspNetCore" Version="3.39.0-local.1" />
         <!--
              The shared cross-store event sourcing compliance suites. Source-only package: the
              suites compile inside Polecat.Tests.Shared (#1063) so JasperFx's aggregate source generator binds

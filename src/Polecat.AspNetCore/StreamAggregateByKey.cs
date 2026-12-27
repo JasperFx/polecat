@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using JasperFx.Events.AspNetCore;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
@@ -72,36 +73,30 @@ public sealed class StreamAggregate<T, TKey> : IResult, IEndpointMetadataProvide
         var stream = await events.ResolveStreamAsync<T, TKey>(_key, httpContext.RequestAborted)
             .ConfigureAwait(false);
 
-        if (stream == null)
+        // #1284: the shared 200 / 304 / 404 decision (jasperfx#1537), made on the stream's version before
+        // the fold. Only a miss or a 304 is written here; the ETag header waits for the aggregate.
+        var etag = EmitETag && stream != null ? HttpETags.Format(stream.Value.Version) : null;
+        switch (ConditionalResponses.Decide(httpContext, stream != null, etag))
         {
-            httpContext.Response.StatusCode = StatusCodes.Status404NotFound;
-            return;
-        }
+            case ConditionalOutcome.NotFound:
+                ConditionalResponses.WriteNotFound(httpContext);
+                return;
 
-        var etag = ETagHelpers.Format(stream.Value.Version);
-        if (EmitETag && ETagHelpers.IfNoneMatchMatches(httpContext, etag))
-        {
-            httpContext.Response.StatusCode = StatusCodes.Status304NotModified;
-            httpContext.Response.Headers.ETag = etag;
-            httpContext.Response.ContentLength = 0;
-            return;
+            case ConditionalOutcome.NotModified:
+                ConditionalResponses.WriteNotModified(httpContext, etag!);
+                return;
         }
 
         // The stream the ETag describes, by its id, rather than resolving the key a second time
-        var aggregate = stream.Value.StreamId is Guid id
+        var resolved = stream!.Value;
+        var aggregate = resolved.StreamId is Guid id
             ? await events.FetchLatest<T>(id, httpContext.RequestAborted).ConfigureAwait(false)
-            : await events.FetchLatest<T>((string)stream.Value.StreamId, httpContext.RequestAborted)
+            : await events.FetchLatest<T>((string)resolved.StreamId, httpContext.RequestAborted)
                 .ConfigureAwait(false);
 
-        if (aggregate is null)
+        if (ConditionalResponses.Apply(httpContext, aggregate is not null, etag) != ConditionalOutcome.WriteBody)
         {
-            httpContext.Response.StatusCode = StatusCodes.Status404NotFound;
             return;
-        }
-
-        if (EmitETag)
-        {
-            httpContext.Response.Headers.ETag = etag;
         }
 
         httpContext.Response.StatusCode = OnFoundStatus;

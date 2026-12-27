@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text;
+using JasperFx.Events.AspNetCore;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
@@ -68,34 +69,22 @@ public sealed class StreamOne<T> : IResult, IEndpointMetadataProvider
         // extra query and a 200 streams the raw persisted JSON with no reserialize.
         var result = await _queryable.ToJsonFirstWithVersionAsync(httpContext.RequestAborted);
 
-        if (result is null)
+        // #1284: the shared 200 / 304 / 404 decision (jasperfx#1537). With EmitETag off there is no
+        // tag, so no header is written and no If-None-Match can match.
+        var etag = EmitETag && result is not null ? HttpETags.Format(result.Version) : null;
+        if (ConditionalResponses.Apply(httpContext, result is not null, etag) != ConditionalOutcome.WriteBody)
         {
-            httpContext.Response.StatusCode = StatusCodes.Status404NotFound;
             return;
-        }
-
-        if (EmitETag)
-        {
-            var etag = ETagHelpers.Format(result.Version);
-
-            if (ETagHelpers.IfNoneMatchMatches(httpContext, etag))
-            {
-                httpContext.Response.StatusCode = StatusCodes.Status304NotModified;
-                httpContext.Response.Headers.ETag = etag;
-                httpContext.Response.ContentLength = 0;
-                return;
-            }
-
-            httpContext.Response.Headers.ETag = etag;
         }
 
         httpContext.Response.StatusCode = OnFoundStatus;
         httpContext.Response.ContentType = ContentType;
         // Encode straight into the response pipe's buffers rather than allocating a byte[] copy of
         // the whole document first; the length is known up front so the response stays unchunked.
-        httpContext.Response.ContentLength = Encoding.UTF8.GetByteCount(result.Json);
+        var json = result!.Json;
+        httpContext.Response.ContentLength = Encoding.UTF8.GetByteCount(json);
         var writer = httpContext.Response.BodyWriter;
-        Encoding.UTF8.GetBytes(result.Json, writer);
+        Encoding.UTF8.GetBytes(json, writer);
         await writer.FlushAsync(httpContext.RequestAborted);
     }
 
