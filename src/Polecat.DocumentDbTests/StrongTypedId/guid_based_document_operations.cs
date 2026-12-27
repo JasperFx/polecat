@@ -12,6 +12,8 @@ public class Invoice
     public string Name { get; set; } = string.Empty;
 }
 
+// #1280: store-and-load by a Guid wrapper is DocumentLoadAndStoreCompliance.store_and_load_by_strong_typed_identity.
+// StrongTypedDocumentIdCompliance has no Guid backing, so everything else here stays.
 [Collection("integration")]
 public class guid_based_document_operations : IntegrationContext
 {
@@ -35,18 +37,6 @@ public class guid_based_document_operations : IntegrationContext
         await session.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         invoice.Id.Value.ShouldNotBe(Guid.Empty);
-    }
-
-    [Fact]
-    public async Task store_a_document_smoke_test()
-    {
-        var invoice = new Invoice { Name = "Smoke" };
-        await using var session = theStore.LightweightSession();
-        session.Store(invoice);
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var query = theStore.QuerySession();
-        (await query.Query<Invoice>().AnyAsync(TestContext.Current.CancellationToken)).ShouldBeTrue();
     }
 
     [Fact]
@@ -80,21 +70,6 @@ public class guid_based_document_operations : IntegrationContext
         var loaded = await query.LoadAsync<Invoice>(invoice.Id.Value, TestContext.Current.CancellationToken);
         loaded.ShouldNotBeNull();
         loaded!.Name.ShouldBe("Updated");
-    }
-
-    [Fact]
-    public async Task load_document()
-    {
-        var invoice = new Invoice { Id = new InvoiceId(Guid.NewGuid()), Name = "Load Me" };
-        await using var session = theStore.LightweightSession();
-        session.Store(invoice);
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var query = theStore.QuerySession();
-        var loaded = await query.LoadAsync<Invoice>(invoice.Id.Value, TestContext.Current.CancellationToken);
-        loaded.ShouldNotBeNull();
-        loaded!.Id.ShouldBe(invoice.Id);
-        loaded.Name.ShouldBe("Load Me");
     }
 
     [Fact]

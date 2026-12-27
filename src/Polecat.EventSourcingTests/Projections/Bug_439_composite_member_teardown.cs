@@ -13,7 +13,7 @@ namespace Polecat.Tests.Projections;
 /// <summary>
 ///     polecat#439 (parity with marten#5175): a composite's rebuild tears its members down by reading
 ///     each member's own <c>PublishedTypes()</c> and <c>Options.CleanUps</c>. A member registered as a
-///     raw <see cref="IProjection" /> is wrapped in <c>CompositeIProjectionSource</c>, which carried a
+///     raw <see cref="IProjection" /> was wrapped in <c>CompositeIProjectionSource</c>, which carried a
 ///     fresh, EMPTY <c>AsyncOptions</c> and published nothing — so that member contributed no teardown
 ///     at all. Its progression row was deleted anyway, so the rebuild restarted from sequence zero and
 ///     replayed onto a table still holding the previous run's rows: a silent double-count.
@@ -46,7 +46,7 @@ public class Bug_439_composite_member_teardown : IAsyncLifetime
                 // through the composite parent's fan-out, so this is the control.
                 composite.Add(new Teardown439ProductProjection());
 
-                // The regression: a raw IProjection wrapped in CompositeIProjectionSource. It declares
+                // The regression: a raw IProjection wrapped in JasperFx's CompositeProjectionSource. It declares
                 // nothing about its own storage, so the teardown rule is declared at registration —
                 // which is what the new Add(IProjection, Action<AsyncOptions>) overload is for.
                 composite.Add(new Teardown439MetricProjection(),

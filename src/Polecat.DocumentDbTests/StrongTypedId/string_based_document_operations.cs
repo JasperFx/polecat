@@ -12,6 +12,8 @@ public class Team
     public string Name { get; set; } = string.Empty;
 }
 
+// #1280: store, insert, update, load, delete by document and Where are StrongTypedDocumentIdCompliance's. What stays is what that suite leaves to the stores:
+// the identity map, delete by id, IsOneOf, bulk insert and Polecat's own CheckExistsAsync query.
 [Collection("integration")]
 public class string_based_document_operations : IntegrationContext
 {
@@ -22,66 +24,6 @@ public class string_based_document_operations : IntegrationContext
     public override async ValueTask InitializeAsync()
     {
         await StoreOptions(opts => { opts.DatabaseSchemaName = "strong_string"; });
-    }
-
-    [Fact]
-    public async Task store_a_document_smoke_test()
-    {
-        var team = new Team { Id = new TeamId("team-" + Guid.NewGuid()), Name = "Smoke" };
-        await using var session = theStore.LightweightSession();
-        session.Store(team);
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var query = theStore.QuerySession();
-        (await query.Query<Team>().AnyAsync(TestContext.Current.CancellationToken)).ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task insert_a_document_smoke_test()
-    {
-        var team = new Team { Id = new TeamId("team-insert-" + Guid.NewGuid()), Name = "Inserted" };
-        await using var session = theStore.LightweightSession();
-        session.Insert(team);
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var query = theStore.QuerySession();
-        var loaded = await query.LoadAsync<Team>(team.Id.Value, TestContext.Current.CancellationToken);
-        loaded.ShouldNotBeNull();
-        loaded!.Name.ShouldBe("Inserted");
-    }
-
-    [Fact]
-    public async Task update_a_document_smoke_test()
-    {
-        var team = new Team { Id = new TeamId("team-update-" + Guid.NewGuid()), Name = "Original" };
-        await using var session = theStore.LightweightSession();
-        session.Insert(team);
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        team.Name = "Updated";
-        await using var session2 = theStore.LightweightSession();
-        session2.Update(team);
-        await session2.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var query = theStore.QuerySession();
-        var loaded = await query.LoadAsync<Team>(team.Id.Value, TestContext.Current.CancellationToken);
-        loaded.ShouldNotBeNull();
-        loaded!.Name.ShouldBe("Updated");
-    }
-
-    [Fact]
-    public async Task load_document()
-    {
-        var team = new Team { Id = new TeamId("team-load-" + Guid.NewGuid()), Name = "Load Me" };
-        await using var session = theStore.LightweightSession();
-        session.Store(team);
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var query = theStore.QuerySession();
-        var loaded = await query.LoadAsync<Team>(team.Id.Value, TestContext.Current.CancellationToken);
-        loaded.ShouldNotBeNull();
-        loaded!.Id.ShouldBe(team.Id);
-        loaded.Name.ShouldBe("Load Me");
     }
 
     [Fact]
@@ -114,40 +56,6 @@ public class string_based_document_operations : IntegrationContext
         await using var query = theStore.QuerySession();
         var loaded = await query.LoadAsync<Team>(team.Id.Value, TestContext.Current.CancellationToken);
         loaded.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task delete_by_document()
-    {
-        var team = new Team { Id = new TeamId("team-deldoc-" + Guid.NewGuid()), Name = "Delete Doc" };
-        await using var session = theStore.LightweightSession();
-        session.Store(team);
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var session2 = theStore.LightweightSession();
-        session2.Delete(team);
-        await session2.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var query = theStore.QuerySession();
-        var loaded = await query.LoadAsync<Team>(team.Id.Value, TestContext.Current.CancellationToken);
-        loaded.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task use_in_LINQ_where_clause()
-    {
-        var team = new Team { Id = new TeamId("team-linq-" + Guid.NewGuid()), Name = "LINQ Where" };
-        await using var session = theStore.LightweightSession();
-        session.Store(team);
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var query = theStore.QuerySession();
-        var result = await query.Query<Team>()
-            .Where(x => x.Id == team.Id)
-            .FirstOrDefaultAsync(TestContext.Current.CancellationToken);
-
-        result.ShouldNotBeNull();
-        result!.Name.ShouldBe("LINQ Where");
     }
 
     [Fact]

@@ -259,6 +259,26 @@ Two limits:
 
 - Composite projections can include any kind of projection (single-stream, multi-stream, event projections, flat-table projections).
 - Composite projections can only run asynchronously.
+- A rebuild deletes each member's documents before it replays. A custom `IProjection` member has to say which
+  documents it writes, or the rebuild leaves them in place and the replay counts every event again. Either implement
+  `IPublishesTypes` from `JasperFx.Events.Projections` on the projection, which Polecat reads wherever the projection
+  is registered, a composite included (from Polecat 6.5, #1279; before that only a projection registered on its own),
+  or declare the teardown when you add it:
+
+  ```cs
+  public class CleaningScheduleProjection : IProjection, IPublishesTypes
+  {
+      public IEnumerable<Type> PublishedTypes() => [typeof(CleaningSchedule)];
+
+      // ApplyAsync() as before
+  }
+
+  composite.Add(new CleaningScheduleProjection());
+
+  // or, without IPublishesTypes
+  composite.Add(new CleaningScheduleProjection(),
+      options => options.DeleteViewTypeOnTeardown<CleaningSchedule>());
+  ```
 - In `pc_event_progression`, you will see rows for both the parent composite and every constituent projection — they should never disagree.
 - You can use as many stages as you wish, but two or three is usually enough.
 - Members grouped by a DCB tag (`IdentityFromTag()` projections, [single tag projections](/events/projections/single-tag-projections)

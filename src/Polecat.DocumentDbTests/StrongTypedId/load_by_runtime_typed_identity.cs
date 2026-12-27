@@ -10,9 +10,10 @@ namespace Polecat.Tests.StrongTypedId;
 // identifier: the wrapper does not compile against Guid/string/int/long, and passing the wrapped
 // primitive instead is a *runtime* fault on a store that does not accept it -- which is how the
 // CritterWatch MCP get_alert tool shipped broken. The shared DocumentLoadAndStoreCompliance suite
-// pins the Guid-wrapped case and the boxed-canonical case; these are the Polecat-side facts it does
-// not reach: all four inner id types, the inner value accepted alongside its wrapper, the identity
-// map treating the two spellings as one identity, the tenant-scoped session, and the two rejections.
+// pins the Guid-wrapped case and the boxed-canonical case, and StrongTypedDocumentIdCompliance.load_by_each_backing
+// the int, long and string wrappers (the four per-type loads moved there in #1280). These are the Polecat-side
+// facts neither reaches: the inner value accepted alongside its wrapper, the identity map treating the two
+// spellings as one identity, the tenant-scoped session, and the rejections.
 
 public record struct TicketId(Guid Value);
 
@@ -70,64 +71,6 @@ public class load_by_runtime_typed_identity : IntegrationContext
         await StoreOptions(opts => { opts.DatabaseSchemaName = "load_by_object_id"; });
     }
 
-    [Fact]
-    public async Task load_a_guid_wrapped_identity_by_its_wrapper()
-    {
-        var ticket = new Ticket { Id = new TicketId(Guid.NewGuid()), Name = "Wrapped Guid" };
-        await PersistAsync(ticket);
-
-        await using var query = theStore.QuerySession();
-        var loaded = await query.LoadAsync<Ticket>(ticket.Id, TestContext.Current.CancellationToken);
-
-        loaded.ShouldNotBeNull();
-        loaded.Id.ShouldBe(ticket.Id);
-        loaded.Name.ShouldBe("Wrapped Guid");
-    }
-
-    [Fact]
-    public async Task load_a_string_wrapped_identity_by_its_wrapper()
-    {
-        var badge = new Badge { Id = new BadgeId("badge-472"), Name = "Wrapped string" };
-        await PersistAsync(badge);
-
-        await using var query = theStore.QuerySession();
-        var loaded = await query.LoadAsync<Badge>(badge.Id, TestContext.Current.CancellationToken);
-
-        loaded.ShouldNotBeNull();
-        loaded.Id.ShouldBe(badge.Id);
-        loaded.Name.ShouldBe("Wrapped string");
-    }
-
-    [Fact]
-    public async Task load_an_int_wrapped_identity_by_its_wrapper()
-    {
-        var seat = new Seat { Name = "Wrapped int" };
-        await PersistAsync(seat);
-        seat.Id.Value.ShouldBeGreaterThan(0);
-
-        await using var query = theStore.QuerySession();
-        var loaded = await query.LoadAsync<Seat>(seat.Id, TestContext.Current.CancellationToken);
-
-        loaded.ShouldNotBeNull();
-        loaded.Id.ShouldBe(seat.Id);
-        loaded.Name.ShouldBe("Wrapped int");
-    }
-
-    [Fact]
-    public async Task load_a_long_wrapped_identity_by_its_wrapper()
-    {
-        var aisle = new Aisle { Name = "Wrapped long" };
-        await PersistAsync(aisle);
-        aisle.Id.Value.ShouldBeGreaterThan(0);
-
-        await using var query = theStore.QuerySession();
-        var loaded = await query.LoadAsync<Aisle>(aisle.Id, TestContext.Current.CancellationToken);
-
-        loaded.ShouldNotBeNull();
-        loaded.Id.ShouldBe(aisle.Id);
-        loaded.Name.ShouldBe("Wrapped long");
-    }
-
     /// <remarks>
     ///     The typed overloads already accept the wrapped inner value for a strong-typed-id document,
     ///     so the object overload has to as well or the two spellings would disagree about which rows
@@ -183,17 +126,6 @@ public class load_by_runtime_typed_identity : IntegrationContext
         object longIdentity = aisle.Id.Value;
         (await query.LoadAsync<Aisle>(longIdentity, TestContext.Current.CancellationToken))
             .ShouldNotBeNull().Name.ShouldBe("Boxed long");
-    }
-
-    [Fact]
-    public async Task a_missing_strong_typed_identity_returns_null()
-    {
-        await using var query = theStore.QuerySession();
-
-        (await query.LoadAsync<Ticket>(new TicketId(Guid.NewGuid()), TestContext.Current.CancellationToken))
-            .ShouldBeNull();
-        (await query.LoadAsync<Badge>(new BadgeId("nothing-here"), TestContext.Current.CancellationToken))
-            .ShouldBeNull();
     }
 
     /// <remarks>

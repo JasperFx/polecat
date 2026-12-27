@@ -35,6 +35,8 @@ public class TaskDoc
     public string Title { get; set; } = string.Empty;
 }
 
+// #1280: store-and-load by a Guid or int wrapper, and HiLo assignment of int wrappers, are
+// DocumentLoadAndStoreCompliance and StrongTypedDocumentIdCompliance facts.
 [Collection("integration")]
 public class strong_typed_id_tests : IntegrationContext
 {
@@ -45,23 +47,6 @@ public class strong_typed_id_tests : IntegrationContext
     public override async ValueTask InitializeAsync()
     {
         await StoreOptions(opts => { opts.DatabaseSchemaName = "strong_typed_id"; });
-    }
-
-    [Fact]
-    public async Task store_and_load_guid_wrapper()
-    {
-        var orderId = new OrderId(Guid.NewGuid());
-        var order = new Order { Id = orderId, Name = "Widget" };
-
-        await using var session = theStore.LightweightSession();
-        session.Store(order);
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var query = theStore.QuerySession();
-        var loaded = await query.LoadAsync<Order>(orderId.Value, TestContext.Current.CancellationToken);
-        loaded.ShouldNotBeNull();
-        loaded!.Id.ShouldBe(orderId);
-        loaded.Name.ShouldBe("Widget");
     }
 
     [Fact]
@@ -80,46 +65,6 @@ public class strong_typed_id_tests : IntegrationContext
         var loaded = await query.LoadAsync<Order>(order.Id.Value, TestContext.Current.CancellationToken);
         loaded.ShouldNotBeNull();
         loaded!.Name.ShouldBe("Auto Assign");
-    }
-
-    [Fact]
-    public async Task store_and_load_int_wrapper()
-    {
-        await using var session = theStore.LightweightSession();
-        var item = new Item { Name = "Bolt" };
-        session.Store(item);
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        item.Id.Value.ShouldBeGreaterThan(0);
-
-        await using var query = theStore.QuerySession();
-        var loaded = await query.LoadAsync<Item>(item.Id.Value, TestContext.Current.CancellationToken);
-        loaded.ShouldNotBeNull();
-        loaded!.Id.ShouldBe(item.Id);
-        loaded.Name.ShouldBe("Bolt");
-    }
-
-    [Fact]
-    public async Task store_assigns_hilo_id_for_int_wrapper()
-    {
-        await using var session = theStore.LightweightSession();
-        var items = new List<Item>();
-        for (var i = 0; i < 5; i++)
-        {
-            var item = new Item { Name = $"Item {i}" };
-            session.Store(item);
-            items.Add(item);
-        }
-
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        foreach (var item in items)
-        {
-            item.Id.Value.ShouldBeGreaterThan(0);
-        }
-
-        // All IDs should be unique
-        items.Select(i => i.Id.Value).Distinct().Count().ShouldBe(5);
     }
 
     [Fact]

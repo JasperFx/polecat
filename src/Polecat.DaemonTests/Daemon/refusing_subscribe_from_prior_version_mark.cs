@@ -13,6 +13,11 @@ namespace Polecat.Tests.Daemon;
 ///     2's document with a count of 1 instead of 4. That combination is refused when the store is built. Everything
 ///     around it is left alone.
 /// </summary>
+/// <remarks>
+///     #1280: the accepted cases with no composite (no mark, a first version, inline, an event projection) are
+///     ProjectionValidationCompliance's. What stays pins Polecat's refusal message and the composite cases, which the
+///     shared suite leaves to the stores.
+/// </remarks>
 public class refusing_subscribe_from_prior_version_mark
 {
     private static InvalidProjectionException refused(Action<StoreOptions> configure) =>
@@ -105,35 +110,6 @@ public class refusing_subscribe_from_prior_version_mark
         }));
     }
 
-    [Fact]
-    public void a_version_bumped_aggregate_without_the_mark_is_accepted()
-    {
-        accepted(opts => opts.Projections.Add(new PriorMarkTallyProjection(2, false), ProjectionLifecycle.Async));
-    }
-
-    [Fact]
-    public void the_first_version_of_an_aggregate_with_the_mark_is_accepted()
-    {
-        // With no prior version, the mark is the projection's own progress: an ordinary resume
-        accepted(opts => opts.Projections.Add(new PriorMarkTallyProjection(1, true), ProjectionLifecycle.Async));
-    }
-
-    [Fact]
-    public void an_inline_aggregate_with_the_mark_is_accepted()
-    {
-        // The daemon never starts an inline projection, so the starting position is never read
-        accepted(opts => opts.Projections.Add(new PriorMarkTallyProjection(2, true), ProjectionLifecycle.Inline));
-    }
-
-    [Fact]
-    public void a_version_bumped_event_projection_with_the_mark_is_accepted()
-    {
-        // The documented use: a new version that works on the documents the prior version wrote
-        var projection = new PriorMarkEventProjection { Version = 2 };
-        projection.Options.SubscribeFromPriorVersionMark("counts-v2");
-
-        accepted(opts => opts.Projections.Add(projection, ProjectionLifecycle.Async));
-    }
 }
 
 public record PriorMarkCounted(Guid TotalId);

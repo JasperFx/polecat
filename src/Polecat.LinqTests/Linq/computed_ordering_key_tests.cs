@@ -44,6 +44,10 @@ public class OrderKeyCoalesceChild
 // the negation), and arithmetic keys were refused. Computed keys now translate, and a key with no exact
 // translation is refused. Every ordering is compared, in order, with LINQ to Objects, ascending and
 // descending, with x.Number breaking ties.
+//
+// #1280: paging after a computed key and a second OrderBy with one are LinqOrderingAndPagingCompliance's. What stays
+// has keys the shared suite leaves out (long, double, decimal, ToUpper), checks refusal messages where the suite pins
+// only the exception type, and refuses ?? keys, which the suite doesn't cover.
 public class computed_ordering_key_tests : OneOffConfigurationsContext
 {
     private static readonly OrderKeyComputedDoc[] Docs = Enumerable.Range(1, 9).Select(i => new OrderKeyComputedDoc
@@ -129,36 +133,6 @@ public class computed_ordering_key_tests : OneOffConfigurationsContext
             .Select(x => x.Number).ToListAsync(TestContext.Current.CancellationToken);
 
         actual.ShouldBe(expected, $"{name} descending={descending}");
-    }
-
-    // marten#5957
-    [Fact]
-    public async Task paging_after_a_computed_key_pages_the_ordered_rows()
-    {
-        await SeedAsync();
-        await using var session = theStore.QuerySession();
-
-        var expected = Docs.OrderBy(x => x.Number % 3).ThenByDescending(x => x.Number).Skip(2).Take(4)
-            .Select(x => x.Number).ToList();
-        var actual = await session.Query<OrderKeyComputedDoc>().OrderBy(x => x.Number % 3)
-            .ThenByDescending(x => x.Number).Skip(2).Take(4).Select(x => x.Number)
-            .ToListAsync(TestContext.Current.CancellationToken);
-
-        actual.ShouldBe(expected);
-    }
-
-    // marten#5957 (with marten#5959)
-    [Fact]
-    public async Task a_second_order_by_with_a_computed_key()
-    {
-        await SeedAsync();
-        await using var session = theStore.QuerySession();
-
-        var expected = Docs.OrderBy(x => x.Number).OrderBy(x => x.Number % 3).Select(x => x.Number).ToList();
-        var actual = await session.Query<OrderKeyComputedDoc>().OrderBy(x => x.Number).OrderBy(x => x.Number % 3)
-            .Select(x => x.Number).ToListAsync(TestContext.Current.CancellationToken);
-
-        actual.ShouldBe(expected);
     }
 
     private static Dictionary<string, Func<IQueryable<OrderKeyComputedDoc>, IQueryable<OrderKeyComputedDoc>>> Refused()

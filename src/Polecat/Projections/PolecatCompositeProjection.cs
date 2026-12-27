@@ -45,11 +45,12 @@ public class PolecatCompositeProjection : CompositeProjection<IDocumentSession, 
 
     /// <summary>
     ///     Add a custom IProjection implementation to be executed within this composite.
-    ///     The projection will be wrapped for composite-safe execution.
+    ///     The projection will be wrapped for composite-safe execution. A rebuild tears down the documents it
+    ///     names through <see cref="IPublishesTypes" />, if it implements it (#1279).
     /// </summary>
     public void Add(IProjection projection, int stageNumber = 1)
     {
-        var wrapper = new CompositeIProjectionSource(projection);
+        var wrapper = new CompositeProjectionSource<IDocumentSession, IQuerySession>(projection);
         StageFor(stageNumber).Add(wrapper);
     }
 
@@ -62,8 +63,9 @@ public class PolecatCompositeProjection : CompositeProjection<IDocumentSession, 
     ///     teardown, so a composite rebuild has nothing to delete for it and would replay onto surviving
     ///     rows. Use this overload — typically
     ///     <c>options =&gt; options.DeleteViewTypeOnTeardown&lt;MyView&gt;()</c> — for any custom
-    ///     projection that writes documents. A member that derives from <c>ProjectionBase</c> already
-    ///     carries its own options and needs no declaration here.
+    ///     projection that writes documents and does not implement <see cref="IPublishesTypes" />. A member
+    ///     that derives from <c>ProjectionBase</c>, or implements <see cref="IPublishesTypes" /> (#1279),
+    ///     already says what it writes and needs no declaration here.
     /// </remarks>
     /// <param name="projection">The custom IProjection implementation.</param>
     /// <param name="configure">Configures the member's async options, principally its teardown rules.</param>
@@ -72,7 +74,7 @@ public class PolecatCompositeProjection : CompositeProjection<IDocumentSession, 
     {
         ArgumentNullException.ThrowIfNull(configure);
 
-        var wrapper = new CompositeIProjectionSource(projection);
+        var wrapper = new CompositeProjectionSource<IDocumentSession, IQuerySession>(projection);
         configure(wrapper.Options);
         StageFor(stageNumber).Add(wrapper);
     }

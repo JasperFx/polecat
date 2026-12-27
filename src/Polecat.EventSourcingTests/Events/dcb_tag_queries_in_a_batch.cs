@@ -1,7 +1,6 @@
 #nullable enable
 using JasperFx.Events;
 using JasperFx.Events.Tags;
-using JasperFx.MultiTenancy;
 using Polecat.Tests.Harness;
 
 namespace Polecat.Tests.Events;
@@ -22,22 +21,17 @@ public class Gh1227Note
 [Collection("integration")]
 public class dcb_tag_queries_in_a_batch : IntegrationContext
 {
-    private const string TenantA = "tenant-a";
-    private const string TenantB = "tenant-b";
-
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     public dcb_tag_queries_in_a_batch(DefaultStoreFixture fixture) : base(fixture)
     {
     }
 
-    private Task configureAsync(TenancyStyle tenancy = TenancyStyle.Single)
+    // Tenant isolation of the batched tag reads is DcbConjoinedTenancyCompliance.batched_tag_queries_are_isolated_by_tenant
+    private Task configureAsync()
         => StoreOptions(opts =>
         {
-            opts.DatabaseSchemaName = tenancy == TenancyStyle.Single
-                ? "dcb_batch_tag_queries"
-                : "dcb_batch_tag_queries_conjoined";
-            opts.Events.TenancyStyle = tenancy;
+            opts.DatabaseSchemaName = "dcb_batch_tag_queries";
 
             opts.Events.AddEventType<StudentEnrolled>();
             opts.Events.AddEventType<AssignmentSubmitted>();
@@ -49,11 +43,9 @@ public class dcb_tag_queries_in_a_batch : IntegrationContext
         });
 
     private async Task appendOnTwoStreamsAsync(StudentId studentId, CourseId courseId, string studentName,
-        string assignment, string? tenantId = null)
+        string assignment)
     {
-        await using var session = tenantId == null
-            ? theStore.LightweightSession()
-            : theStore.LightweightSession(tenantId);
+        await using var session = theStore.LightweightSession();
 
         var enrolled = session.Events.BuildEvent(new StudentEnrolled(studentName, "Math"));
         enrolled.WithTag(studentId, courseId);
@@ -167,71 +159,4 @@ public class dcb_tag_queries_in_a_batch : IntegrationContext
         (await aggregated)!.Assignments.ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task batched_tag_queries_are_isolated_by_tenant()
-    {
-        await configureAsync(TenancyStyle.Conjoined);
-        var studentId = new StudentId(Guid.NewGuid());
-        var courseId = new CourseId(Guid.NewGuid());
-        await appendOnTwoStreamsAsync(studentId, courseId, "Alice", "HW-A", TenantA);
-        await appendOnTwoStreamsAsync(studentId, courseId, "Bob", "HW-B", TenantB);
-
-        var tagQuery = new EventTagQuery().Or<StudentId>(studentId);
-
-        await using IQuerySession queryA = theStore.QuerySession(TenantA);
-        var batchA = queryA.CreateBatchQuery();
-        var eventsA = batchA.Events.QueryByTags(tagQuery);
-        await batchA.Execute(Token);
-        (await eventsA).Count.ShouldBe(2);
-        (await eventsA)[0].Data.ShouldBeOfType<StudentEnrolled>().StudentName.ShouldBe("Alice");
-
-        await using IQuerySession queryB = theStore.QuerySession(TenantB);
-        var batchB = queryB.CreateBatchQuery();
-        var enrollmentB = batchB.Events.AggregateByTags<StudentCourseEnrollment>(tagQuery);
-        await batchB.Execute(Token);
-        (await enrollmentB)!.StudentName.ShouldBe("Bob");
-        (await enrollmentB)!.Assignments.ShouldBe(["HW-B"]);
-    }
-
-    [Fact]
-    public async Task a_batched_aggregate_by_tags_adds_no_boundary_check_to_the_save()
-    {
-        await configureAsync();
-        var studentId = new StudentId(Guid.NewGuid());
-        var courseId = new CourseId(Guid.NewGuid());
-        await appendOnTwoStreamsAsync(studentId, courseId, "Alice", "HW1");
-
-        var tagQuery = new EventTagQuery().Or<StudentId>(studentId);
-
-        await using var session = theStore.LightweightSession();
-        var batch = session.CreateBatchQuery();
-        var enrollment = batch.Events.AggregateByTags<StudentCourseEnrollment>(tagQuery);
-        await batch.Execute(Token);
-        (await enrollment)!.Assignments.ShouldBe(["HW1"]);
-
-        // Another session appends under the same tag after the read
-        await appendOnTwoStreamsAsync(studentId, courseId, "Alice", "HW2");
-
-        // A FetchForWritingByTags read would fail this save with DcbConcurrencyException
-        var submitted = session.Events.BuildEvent(new AssignmentSubmitted("HW3", 80));
-        submitted.WithTag(studentId, courseId);
-        session.Events.Append(Guid.NewGuid(), submitted);
-        await session.SaveChangesAsync(Token);
-
-        await using var query = theStore.QuerySession();
-        (await query.Events.AggregateByTagsAsync<StudentCourseEnrollment>(tagQuery, Token))!.Assignments
-            .ShouldBe(["HW1", "HW2", "HW3"]);
-    }
-
-    [Fact]
-    public async Task a_batched_tag_query_needs_a_condition()
-    {
-        await configureAsync();
-
-        await using IQuerySession query = theStore.QuerySession();
-        var batch = query.CreateBatchQuery();
-        Should.Throw<ArgumentException>(() => batch.Events.QueryByTags(new EventTagQuery()));
-        Should.Throw<ArgumentException>(() =>
-            batch.Events.AggregateByTags<StudentCourseEnrollment>(new EventTagQuery()));
-    }
 }

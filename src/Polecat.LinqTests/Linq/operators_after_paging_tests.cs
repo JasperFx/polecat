@@ -18,6 +18,11 @@ public class PagedOperatorDoc
 ///     page. A second <c>Skip</c>/<c>Take</c> replaced the first, and an <c>OrderBy</c> after a <c>Take</c> cleared
 ///     the ordering that chose the page and took the TOP of the new one: a different page, silently. Every
 ///     expected value here is LINQ to Objects over the same documents.
+///     <para>
+///         #1280: a Where after a page is LinqOrderingAndPagingCompliance.a_where_after_a_page_filters_that_page.
+///         The paging and reordering theories here keep shapes the shared ones don't have (negative Skip/Take, a
+///         reordered page paged again, a Where before the page).
+///     </para>
 /// </summary>
 public class operators_after_paging_tests : OneOffConfigurationsContext
 {
@@ -106,10 +111,6 @@ public class operators_after_paging_tests : OneOffConfigurationsContext
             .OrderByDescending(x => x.Number).Select(x => x.Number),
         _ => throw new ArgumentOutOfRangeException(nameof(shape))
     });
-
-    [Fact]
-    public Task a_where_after_a_page_filters_that_page() => numbersShouldMatch(q =>
-        q.OrderBy(x => x.Number).Take(5).Where(x => x.Number > 3).Select(x => x.Number));
 
     // A second page that is itself reordered or filtered would take another level of derived table
     [Fact]
