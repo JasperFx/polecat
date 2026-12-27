@@ -459,29 +459,12 @@ public class nullable_natural_key_tests : OneOffConfigurationsContext
 
 /// <summary>
 ///     #1131 (marten#6150): a natural key of the store's own stream identity type would be fetched as a stream id,
-///     so the store refuses it when it is built. A bare <c>string</c> key on a Guid store is a natural key.
+///     so the store refuses it when it is built. The refusal, and a bare <c>string</c> key accepted on a Guid store,
+///     are <c>NaturalKeyRegistrationCompliance</c> facts since JasperFx 3.39 (#1283); what stays here is the fetch by a
+///     wrapped key.
 /// </summary>
 public class natural_key_stream_identity_clash_tests : OneOffConfigurationsContext
 {
-    [Fact]
-    public void a_string_key_on_a_string_identity_store_is_refused()
-    {
-        var ex = Should.Throw<InvalidProjectionException>(() => ConfigureStore(opts =>
-        {
-            opts.Events.StreamIdentity = StreamIdentity.AsString;
-            opts.Projections.Snapshot<NkClashLabel>(SnapshotLifecycle.Inline);
-        }));
-
-        ex.Message.ShouldContain("NkClashLabel.Label has type string, the same type as this store's stream identity");
-        ex.Message.ShouldContain("Wrap it in a strong-typed identifier");
-    }
-
-    [Fact]
-    public void a_string_key_on_a_guid_identity_store_is_fine()
-    {
-        ConfigureStore(opts => opts.Projections.Snapshot<NkClashLabelByGuid>(SnapshotLifecycle.Inline));
-        theStore.ShouldNotBeNull();
-    }
 
     [Fact]
     public async Task a_wrapped_string_key_on_a_string_identity_store_is_fetched_by_key()
@@ -510,30 +493,6 @@ public class natural_key_stream_identity_clash_tests : OneOffConfigurationsConte
         (await query.Events.FetchLatest<NkClashWrappedLabel, string>(streamKey,
             TestContext.Current.CancellationToken))!.Label.ShouldBe(label);
     }
-}
-
-public record NkClashLabelCreated(string Label);
-
-public partial class NkClashLabel
-{
-    public string Id { get; set; } = string.Empty;
-
-    [NaturalKey]
-    public string Label { get; set; } = string.Empty;
-
-    [NaturalKeySource]
-    public void Apply(NkClashLabelCreated e) => Label = e.Label;
-}
-
-public partial class NkClashLabelByGuid
-{
-    public Guid Id { get; set; }
-
-    [NaturalKey]
-    public string Label { get; set; } = string.Empty;
-
-    [NaturalKeySource]
-    public void Apply(NkClashLabelCreated e) => Label = e.Label;
 }
 
 public readonly record struct NkClashLabelValue(string Value);

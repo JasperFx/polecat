@@ -36,6 +36,12 @@ public class StoredFile : IBinaryDocument
 ///     Port of marten#6351 (marten#6355). Polecat has no dirty-tracking sessions, no Newtonsoft serializer, no
 ///     <c>Include()</c> and no compiled queries, so Marten's tests of those have no counterpart here.
 /// </summary>
+/// <remarks>
+///     #1283 (jasperfx#1522): what a binary document does as a document (writes, batches, bulk insert, patching, the
+///     identity map, soft deletes, conjoined tenancy, concurrency, string ids, a binary sub-class under a plain root) is
+///     <c>BinaryDocumentCompliance</c>'s and <c>DocumentHierarchyCompliance</c>'s now. What stays is the storage: the
+///     column, the JSON, the serializers, migrations, payload sizes and the SQL a query reads.
+/// </remarks>
 public class binary_documents : OneOffConfigurationsContext
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -256,49 +262,6 @@ public class binary_documents : OneOffConfigurationsContext
         loaded.BinaryData.Length.ShouldBe(0);
     }
 
-    [Fact]
-    public async Task insert_update_and_store_all_write_the_payload()
-    {
-        ConfigureStore(_ => { });
-
-        var file = newFile("versions.txt", "v1");
-        await using (var session = theStore.LightweightSession())
-        {
-            session.Insert(file);
-            await session.SaveChangesAsync(Ct);
-        }
-
-        (await rawRowAsync<StoredFile>(file.Id)).Binary.ShouldBe(bytes("v1"));
-
-        await using (var session = theStore.LightweightSession())
-        {
-            file.BinaryData = bytes("v2");
-            session.Update(file);
-            await session.SaveChangesAsync(Ct);
-        }
-
-        (await rawRowAsync<StoredFile>(file.Id)).Binary.ShouldBe(bytes("v2"));
-
-        await using (var session = theStore.LightweightSession())
-        {
-            file.BinaryData = bytes("v3");
-            session.Store(file);
-            await session.SaveChangesAsync(Ct);
-        }
-
-        (await rawRowAsync<StoredFile>(file.Id)).Binary.ShouldBe(bytes("v3"));
-
-        // Storing null clears the column
-        await using (var session = theStore.LightweightSession())
-        {
-            file.BinaryData = null;
-            session.Store(file);
-            await session.SaveChangesAsync(Ct);
-        }
-
-        (await rawRowAsync<StoredFile>(file.Id)).Binary.ShouldBeNull();
-    }
-
     [Theory]
     [InlineData(8000)] // the largest varbinary(n)
     [InlineData(8001)] // the smallest that has to travel as varbinary(max)
@@ -416,116 +379,6 @@ public class binary_documents : OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task linq_refuses_to_compare_the_payload_to_anything_but_null()
-    {
-        ConfigureStore(_ => { });
-
-        await using var query = theStore.QuerySession();
-        var payload = bytes("some");
-
-        await Should.ThrowAsync<BadLinqExpressionException>(async () =>
-            await query.Query<StoredFile>().Where(x => x.BinaryData == payload).ToListAsync(Ct));
-    }
-
-    [Fact]
-    public async Task batched_queries_carry_the_payload()
-    {
-        ConfigureStore(_ => { });
-
-        var one = newFile("one.txt", "1");
-        var two = newFile("two.txt", "2");
-        await storeAsync(one, two);
-
-        await using var query = theStore.QuerySession();
-        var batch = query.CreateBatchQuery();
-        var loaded = batch.Load<StoredFile>(one.Id);
-        var many = batch.LoadMany<StoredFile>(one.Id, two.Id);
-        var queried = batch.Query<StoredFile>().Where(x => x.FileName == "two.txt").ToList();
-        var first = batch.Query<StoredFile>().Where(x => x.FileName == "one.txt").FirstOrDefault();
-        await batch.Execute(Ct);
-
-        (await loaded)!.BinaryData.ShouldBe(bytes("1"));
-        (await many).Count.ShouldBe(2);
-        (await many).Single(x => x.Id == two.Id).BinaryData.ShouldBe(bytes("2"));
-        (await queried).Single().BinaryData.ShouldBe(bytes("2"));
-        (await first)!.BinaryData.ShouldBe(bytes("1"));
-    }
-
-    [Fact]
-    public async Task bulk_insert_writes_the_payload()
-    {
-        ConfigureStore(_ => { });
-
-        var files = Enumerable.Range(0, 50).Select(i => newFile($"bulk-{i}.txt", i % 5 == 0 ? null : $"bulk {i}"))
-            .ToArray();
-
-        await theStore.Advanced.BulkInsertAsync(files, Ct);
-
-        await using (var query = theStore.QuerySession())
-        {
-            var loaded = await query.Query<StoredFile>().ToListAsync(Ct);
-            loaded.Count.ShouldBe(50);
-            foreach (var file in loaded)
-            {
-                var i = int.Parse(file.FileName.Replace("bulk-", "").Replace(".txt", ""));
-                if (i % 5 == 0)
-                {
-                    file.BinaryData.ShouldBeNull();
-                }
-                else
-                {
-                    file.BinaryData.ShouldBe(bytes($"bulk {i}"));
-                }
-            }
-        }
-
-        // Overwriting duplicates carries the column too
-        files[1].BinaryData = bytes("replaced");
-        await theStore.Advanced.BulkInsertAsync([files[1]], BulkInsertMode.OverwriteExisting, 200, Ct);
-        (await rawRowAsync<StoredFile>(files[1].Id)).Binary.ShouldBe(bytes("replaced"));
-
-        // So does the version-checked MERGE
-        files[2].BinaryData = bytes("version checked");
-        await theStore.Advanced.BulkInsertWithVersionAsync([(files[2], 1L)], Ct);
-        (await rawRowAsync<StoredFile>(files[2].Id)).Binary.ShouldBe(bytes("version checked"));
-    }
-
-    [Fact]
-    public async Task patching_leaves_the_payload_alone()
-    {
-        ConfigureStore(_ => { });
-
-        var file = newFile("patched.txt", "keep me");
-        await storeAsync(file);
-
-        await using (var session = theStore.LightweightSession())
-        {
-            session.Patch<StoredFile>(file.Id).Set(x => x.FileName, "renamed.txt");
-            await session.SaveChangesAsync(Ct);
-        }
-
-        var (json, binary) = await rawRowAsync<StoredFile>(file.Id);
-        json.ShouldContain("renamed.txt");
-        json.ShouldNotContain(nameof(IBinaryDocument.BinaryData), Case.Insensitive);
-        binary.ShouldBe(bytes("keep me"));
-    }
-
-    [Fact]
-    public async Task identity_map_returns_the_same_instance_with_the_payload()
-    {
-        ConfigureStore(_ => { });
-
-        var file = newFile("mapped.txt", "mapped");
-        await storeAsync(file);
-
-        await using var session = theStore.IdentitySession();
-        var first = await session.LoadAsync<StoredFile>(file.Id, Ct);
-        var second = await session.LoadAsync<StoredFile>(file.Id, Ct);
-        second.ShouldBeSameAs(first);
-        second!.BinaryData.ShouldBe(bytes("mapped"));
-    }
-
-    [Fact]
     public async Task an_unchanged_store_still_writes_the_row()
     {
         // Polecat has no dirty-tracking session, so there is no change detection to defeat: every Store() writes
@@ -541,84 +394,6 @@ public class binary_documents : OneOffConfigurationsContext
 
         (await rowVersionAsync(file.Id)).ShouldBe(before + 1);
         (await rawRowAsync<StoredFile>(file.Id)).Binary.ShouldBe(bytes("different"));
-    }
-
-    [Fact]
-    public async Task soft_deleted_binary_documents_keep_their_payload()
-    {
-        ConfigureStore(opts => opts.Policies.AllDocumentsSoftDeleted());
-
-        var file = newFile("deleted.txt", "still here");
-        await storeAsync(file);
-
-        await using (var session = theStore.LightweightSession())
-        {
-            session.Delete<StoredFile>(file.Id);
-            await session.SaveChangesAsync(Ct);
-        }
-
-        (await rawRowAsync<StoredFile>(file.Id)).Binary.ShouldBe(bytes("still here"));
-
-        await using (var query = theStore.QuerySession())
-        {
-            (await query.Query<StoredFile>().Where(x => x.Id == file.Id).ToListAsync(Ct)).ShouldBeEmpty();
-
-            var deleted = await query.Query<StoredFile>().IsDeleted().Where(x => x.Id == file.Id).SingleAsync(Ct);
-            deleted.BinaryData.ShouldBe(bytes("still here"));
-        }
-
-        await using (var session = theStore.LightweightSession())
-        {
-            session.UndoDeleteWhere<StoredFile>(x => x.Id == file.Id);
-            await session.SaveChangesAsync(Ct);
-        }
-
-        await using (var query = theStore.QuerySession())
-        {
-            (await query.LoadAsync<StoredFile>(file.Id, Ct))!.BinaryData.ShouldBe(bytes("still here"));
-        }
-    }
-
-    [Fact]
-    public async Task conjoined_tenancy_keeps_each_tenants_payload()
-    {
-        ConfigureStore(opts => opts.Schema.For<StoredFile>().MultiTenanted());
-
-        var id = Guid.NewGuid();
-
-        await using (var red = theStore.LightweightSession("red"))
-        {
-            red.Store(new StoredFile { Id = id, FileName = "shared.txt", BinaryData = bytes("red") });
-            await red.SaveChangesAsync(Ct);
-        }
-
-        await using (var blue = theStore.LightweightSession("blue"))
-        {
-            blue.Store(new StoredFile { Id = id, FileName = "shared.txt", BinaryData = bytes("blue") });
-            await blue.SaveChangesAsync(Ct);
-        }
-
-        await using (var red = theStore.QuerySession("red"))
-        {
-            (await red.LoadAsync<StoredFile>(id, Ct))!.BinaryData.ShouldBe(bytes("red"));
-            (await red.Query<StoredFile>().SingleAsync(Ct)).BinaryData.ShouldBe(bytes("red"));
-        }
-
-        await using (var blue = theStore.QuerySession("blue"))
-        {
-            (await blue.LoadAsync<StoredFile>(id, Ct))!.BinaryData.ShouldBe(bytes("blue"));
-        }
-
-        (await rawRowAsync<StoredFile>(id, "red")).Binary.ShouldBe(bytes("red"));
-
-        await theStore.Advanced.BulkInsertAsync(
-            [new StoredFile { Id = id, FileName = "shared.txt", BinaryData = bytes("green") }],
-            BulkInsertMode.InsertsOnly, 200, "green", Ct);
-
-        await using (var green = theStore.QuerySession("green"))
-        {
-            (await green.LoadAsync<StoredFile>(id, Ct))!.BinaryData.ShouldBe(bytes("green"));
-        }
     }
 
     [Theory]
@@ -654,47 +429,6 @@ public class binary_documents : OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task works_with_optimistic_concurrency()
-    {
-        ConfigureStore(_ => { });
-
-        var doc = new VersionedFile { Id = Guid.NewGuid(), Name = "ver", BinaryData = bytes("v1") };
-        await using (var session = theStore.LightweightSession())
-        {
-            session.Store(doc);
-            await session.SaveChangesAsync(Ct);
-        }
-
-        await using (var session = theStore.LightweightSession())
-        {
-            var loaded = await session.LoadAsync<VersionedFile>(doc.Id, Ct);
-            loaded!.Version.ShouldNotBe(Guid.Empty);
-            loaded.BinaryData = bytes("v2");
-            session.Store(loaded);
-            await session.SaveChangesAsync(Ct);
-        }
-
-        (await rawRowAsync<VersionedFile>(doc.Id)).Binary.ShouldBe(bytes("v2"));
-    }
-
-    [Fact]
-    public async Task works_with_a_string_identity()
-    {
-        ConfigureStore(_ => { });
-
-        var doc = new NamedBlob { Id = "blobs/one", BinaryData = bytes("named") };
-        await using (var session = theStore.LightweightSession())
-        {
-            session.Store(doc);
-            await session.SaveChangesAsync(Ct);
-        }
-
-        await using var query = theStore.QuerySession();
-        (await query.LoadAsync<NamedBlob>("blobs/one", Ct))!.BinaryData.ShouldBe(bytes("named"));
-        (await query.LoadManyAsync<NamedBlob>(["blobs/one"], Ct)).Single().BinaryData.ShouldBe(bytes("named"));
-    }
-
-    [Fact]
     public async Task hierarchies_store_the_payload_on_the_root_table()
     {
         ConfigureStore(opts => opts.Schema.For<Attachment>().AddSubClass<ImageAttachment>());
@@ -720,19 +454,6 @@ public class binary_documents : OneOffConfigurationsContext
         all[1].BinaryData.ShouldBe(bytes("txt"));
 
         (await query.Query<ImageAttachment>().SingleAsync(Ct)).BinaryData.ShouldBe(bytes("png"));
-    }
-
-    [Fact]
-    public void a_sub_class_cannot_be_binary_under_a_root_that_is_not()
-    {
-        var ex = Should.Throw<InvalidOperationException>(() =>
-        {
-            ConfigureStore(opts => opts.Schema.For<PlainRoot>().AddSubClass<BinarySubClass>());
-            _ = theStore.GetProvider(typeof(PlainRoot));
-        });
-
-        ex.Message.ShouldContain(nameof(BinarySubClass));
-        ex.Message.ShouldContain(nameof(IBinaryDocument));
     }
 
     [Fact]

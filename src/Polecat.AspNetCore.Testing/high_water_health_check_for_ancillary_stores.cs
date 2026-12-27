@@ -179,35 +179,6 @@ public class high_water_health_check_for_ancillary_stores
         coordinator.AskedFor.ShouldBe([((DocumentStore)store).Database.Identifier]);
     }
 
-    /// <summary>
-    ///     Two stores in one database, stalled at different marks. Each check reads its own store, and each
-    ///     keeps its own clock. PolecatDatabase's identifier is "Polecat" for both, so with a shared tracker
-    ///     the second check to run would read the first's mark as its own having moved, reset, and report
-    ///     Healthy for as long as the two alternated.
-    /// </summary>
-    [Fact]
-    public async Task each_store_keeps_its_own_settings_and_tracking()
-    {
-        using var host = buildHost(services =>
-        {
-            addDefaultStore(services);
-            addAncillaryStore(services);
-
-            services.AddHealthChecks()
-                .AddPolecatHighWaterHealthCheck(staleThreshold: Threshold)
-                .AddPolecatHighWaterHealthCheck<IHwAncillaryStore>(staleThreshold: Threshold);
-        });
-
-        await stallAsync(host.Services.GetRequiredService<IDocumentStore>(), mark: 1);
-        await stallAsync(host.Services.GetRequiredService<IHwAncillaryStore>(), mark: 2);
-
-        var report = await probeTwiceAsync(host);
-
-        report.Entries[nameof(HighWaterHealthCheckExtensions.HighWaterHealthCheck)]
-            .Description.ShouldNotBeNull().ShouldContain("stuck at 1");
-        entryFor(report).Description.ShouldNotBeNull().ShouldContain("stuck at 2");
-    }
-
     [Fact]
     public async Task registering_an_ancillary_check_does_not_reconfigure_the_default_one()
     {

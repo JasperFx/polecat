@@ -63,7 +63,7 @@ await using (var query = theStore.QuerySession())
     loaded!.BinaryData.ShouldBe(file.BinaryData);
 }
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.DocumentDbTests/BinaryDocuments/binary_documents.cs#L103-L126' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_storing_and_loading_a_binary_document' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.DocumentDbTests/BinaryDocuments/binary_documents.cs#L109-L132' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_storing_and_loading_a_binary_document' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 The same `IBinaryDocument` interface works with Marten and Fisher too, so a binary document type can be shared
@@ -103,7 +103,7 @@ var missing = await query.Query<StoredFile>()
     .Where(x => x.BinaryData == null)
     .ToListAsync();
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.DocumentDbTests/BinaryDocuments/binary_documents.cs#L402-L409' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_querying_for_binary_documents_without_a_payload' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.DocumentDbTests/BinaryDocuments/binary_documents.cs#L365-L372' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_querying_for_binary_documents_without_a_payload' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Comparing `BinaryData` to anything but `null` throws a `BadLinqExpressionException`, and
@@ -124,7 +124,7 @@ var names = await query.Query<StoredFile>()
     .Select(x => new FileSummary(x.Id, x.FileName))
     .ToListAsync();
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.DocumentDbTests/BinaryDocuments/binary_documents.cs#L372-L380' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_selecting_binary_document_metadata_only' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.DocumentDbTests/BinaryDocuments/binary_documents.cs#L335-L343' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_selecting_binary_document_metadata_only' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ## Raw JSON

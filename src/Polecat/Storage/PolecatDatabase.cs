@@ -205,6 +205,23 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
     }
 
     /// <summary>
+    ///     The TCP port in a SQL Server data source, <c>host,1433</c> or <c>tcp:host,1433</c>, or null when it names
+    ///     none (the default instance's port, or a named instance resolved through the SQL Browser).
+    /// </summary>
+    internal static int? PortOf(string? dataSource)
+    {
+        if (string.IsNullOrWhiteSpace(dataSource)) return null;
+
+        var comma = dataSource.LastIndexOf(',');
+        if (comma < 0) return null;
+
+        return int.TryParse(dataSource[(comma + 1)..].Trim(), System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out var port)
+            ? port
+            : null;
+    }
+
+    /// <summary>
     ///     #583 — the descriptor JasperFx's <c>db-list</c> renders, and the shape monitoring tools key on.
     ///     Mirrors <c>MartenDatabase.Describe()</c> field for field; the two properties below were the
     ///     ones Polecat left at their defaults, and both of them show up in <c>db-list</c> output.
@@ -216,6 +233,11 @@ public partial class PolecatDatabase : DatabaseBase<SqlConnection>, IEventDataba
         {
             Engine = SqlServerProvider.EngineName,
             ServerName = builder.DataSource ?? string.Empty,
+
+            // JasperFx 3.39: ServerKey, what build-slot limits and Wolverine's placement key on, is the host plus this
+            // port, so two databases on one host but different ports count as two servers. ServerName keeps the
+            // data source as written, since DatabaseUri() is built from it and is persisted elsewhere.
+            Port = PortOf(builder.DataSource),
             DatabaseName = builder.InitialCatalog ?? string.Empty,
 
             // Without this, DatabaseDescriptor.SubjectUri keeps its "database://unknown" default and

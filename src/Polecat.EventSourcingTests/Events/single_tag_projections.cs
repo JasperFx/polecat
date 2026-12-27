@@ -77,21 +77,12 @@ public class Housekeeping
 
 #endregion
 
-[AggregateByTag(typeof(RoomNumber))]
-public class RoomLog
-{
-    public int Cleanings { get; set; }
-
-    public static RoomLog Create(RoomBooked e) => new();
-
-    public void Apply(RoomCleaned e) => Cleanings++;
-}
-
 /// <summary>
 ///     jasperfx#1420 (Marten 10.2.0 parity): Polecat's <see cref="SingleTagProjection{TDoc,TTag,TId}" />,
 ///     <c>[AggregateByTag]</c> documents and <c>Advanced.RebuildSingleTagAsync&lt;T&gt;</c>, beyond the shared
-///     <c>SingleTagProjectionCompliance</c> suite: a projection subclass, the struct-tag identity, the asynchronous paths,
-///     a composite member and the refusals.
+///     <c>SingleTagProjectionCompliance</c> suite: a projection subclass, the documented registrations and
+///     <c>Advanced.RebuildSingleTagAsync</c> as Polecat spells it. #1283 (jasperfx#1527): the struct-tag identity, the
+///     composite members, the identity-less refusal and the rebuild of an async projection with no daemon are shared facts.
 /// </summary>
 public class single_tag_projections : OneOffConfigurationsContext
 {
@@ -176,22 +167,6 @@ public class single_tag_projections : OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task a_struct_tag_can_be_the_documents_identity()
-    {
-        ConfigureStore(opts =>
-        {
-            registerTags(opts);
-            opts.Projections.Add<SuiteCardProjection>(ProjectionLifecycle.Inline);
-        });
-
-        await seedAsync();
-        await appendAsync(new RoomBooked(4), 101);
-
-        await using var query = theStore.QuerySession();
-        (await query.LoadAsync<SuiteCard>(new SuiteNumber(101), Ct)).ShouldNotBeNull().Nights.ShouldBe(7);
-    }
-
-    [Fact]
     public async Task an_aggregate_by_tag_document_registers_with_snapshot()
     {
         ConfigureStore(opts =>
@@ -210,56 +185,6 @@ public class single_tag_projections : OneOffConfigurationsContext
 
         (await loadAsync<Housekeeping>(101)).ShouldNotBeNull().Cleanings.ShouldBe(2);
         (await loadAsync<Housekeeping>(102)).ShouldNotBeNull().Cleanings.ShouldBe(1);
-    }
-
-    [Fact]
-    public void an_aggregate_by_tag_document_without_an_identity_member_is_refused()
-    {
-        var ex = Should.Throw<Exception>(() => ConfigureStore(opts =>
-        {
-            registerTags(opts);
-            opts.Projections.Snapshot<RoomLog>(SnapshotLifecycle.Inline);
-        }));
-
-        ex.ToString().ShouldContain("Id");
-    }
-
-    /// <summary>
-    ///     A composite loads the events once for all of its members, so it has to read the stored tags back when any
-    ///     member groups by them. The composite itself never sets <c>IncludeEventTags</c>, so without that the
-    ///     <c>[AggregateByTag]</c> member slices events with no tags and builds nothing.
-    /// </summary>
-    [Fact]
-    public async Task an_aggregate_by_tag_document_in_a_composite()
-    {
-        ConfigureStore(opts =>
-        {
-            registerTags(opts);
-            opts.Projections.CompositeProjectionFor("rooms", composite => composite.Snapshot<Housekeeping>());
-        });
-
-        await seedAsync();
-        await catchUpAsync();
-
-        (await loadAsync<Housekeeping>(101)).ShouldNotBeNull().Cleanings.ShouldBe(2);
-        (await loadAsync<Housekeeping>(102)).ShouldNotBeNull().Cleanings.ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task an_identity_from_tag_member_of_a_composite()
-    {
-        ConfigureStore(opts =>
-        {
-            registerTags(opts);
-            opts.Projections.CompositeProjectionFor("rooms", composite => composite.Add<RoomProjection>());
-        });
-
-        await seedAsync();
-        await catchUpAsync();
-
-        var room = (await loadAsync<Room>(101)).ShouldNotBeNull();
-        room.Nights.ShouldBe(3);
-        room.Cleanings.ShouldBe(2);
     }
 
     [Fact]
@@ -340,44 +265,6 @@ public class single_tag_projections : OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task rebuilding_an_async_projection_with_no_daemon_folds_up_to_the_committed_position()
-    {
-        ConfigureStore(opts =>
-        {
-            registerTags(opts);
-            opts.Projections.Add<RoomProjection>(ProjectionLifecycle.Async);
-        });
-
-        await seedAsync();
-        await catchUpAsync();
-
-        // A stopped shard's row looks live for 30 seconds after its last write, so Polecat would refuse the rebuild
-        // as running elsewhere. Age it, as if the daemon stopped a while ago.
-        var conn = await OpenConnectionAsync();
-        await using (var cmd = conn.CreateCommand())
-        {
-            cmd.CommandText =
-                "UPDATE [single_tag_projections].[pc_event_progression] SET last_updated = DATEADD(minute, -10, SYSDATETIMEOFFSET()), heartbeat = NULL";
-            await cmd.ExecuteNonQueryAsync(Ct);
-        }
-
-        // After the shard's committed position: the daemon applies this when it next runs
-        await appendAsync(new RoomBooked(10), 101);
-        await corruptAsync(new Room { Id = 101, Nights = 99, Cleanings = 99 });
-
-        await theStore.Advanced.RebuildSingleTagAsync<Room>(new RoomNumber(101), token: Ct);
-
-        var room = (await loadAsync<Room>(101)).ShouldNotBeNull();
-        room.Nights.ShouldBe(3);
-        room.Cleanings.ShouldBe(2);
-
-        // And the daemon picks up from there without applying anything twice
-        await catchUpAsync();
-
-        (await loadAsync<Room>(101)).ShouldNotBeNull().Nights.ShouldBe(13);
-    }
-
-    [Fact]
     public async Task rebuilding_an_async_projection_goes_through_the_running_daemon()
     {
         ConfigureStore(opts =>
@@ -425,9 +312,4 @@ public class single_tag_projections : OneOffConfigurationsContext
             theStore.Advanced.RebuildSingleTagAsync<Room>(Guid.NewGuid(), token: Ct));
     }
 
-    [Fact]
-    public void the_event_store_says_it_rebuilds_one_tag_value()
-    {
-        ((IEventStore)theStore).SupportsSingleTagRebuild.ShouldBeTrue();
-    }
 }

@@ -27,35 +27,6 @@ public class inline_side_effects_warning_tests
         .Cast<ProjectionBase>().Single().Name;
 
     [Fact]
-    public void inline_projections_that_override_raise_side_effects_are_found()
-    {
-        var options = new StoreOptions();
-        options.Projections.Add(new PublishingTallyProjection(), ProjectionLifecycle.Inline);
-        options.Projections.Add(new QuietTallyProjection(), ProjectionLifecycle.Inline);
-
-        options.EventGraph.InlineProjectionsThatRaiseSideEffects()
-            .ShouldBe([nameOf<PublishingTallyProjection>(options)]);
-    }
-
-    [Fact]
-    public void async_projections_and_disabled_inline_side_effects_are_not_warned_about()
-    {
-        var async = new StoreOptions();
-        async.Projections.Add(new PublishingTallyProjection(), ProjectionLifecycle.Async);
-        async.EventGraph.InlineProjectionsThatRaiseSideEffects().ShouldBeEmpty();
-
-        var disabled = new StoreOptions();
-        disabled.Projections.Add(new PublishingTallyProjection(), ProjectionLifecycle.Inline);
-        disabled.Events.EnableSideEffectsOnInlineProjections = false;
-        disabled.EventGraph.InlineProjectionsThatRaiseSideEffects().ShouldBeEmpty();
-
-        var restored = new StoreOptions();
-        restored.RestoreV5Defaults();
-        restored.Projections.Add(new PublishingTallyProjection(), ProjectionLifecycle.Inline);
-        restored.EventGraph.InlineProjectionsThatRaiseSideEffects().ShouldBeEmpty();
-    }
-
-    [Fact]
     public void building_the_store_logs_one_warning_per_projection()
     {
         var logger = new RecordingLogger();

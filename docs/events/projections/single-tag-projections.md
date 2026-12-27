@@ -87,7 +87,7 @@ Register the tag type, and the projection:
 opts.Events.RegisterTagType<RoomNumber>("room");
 opts.Projections.Add<RoomProjection>(ProjectionLifecycle.Inline);
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/single_tag_projections.cs#L155-L160' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_registering_a_single_tag_projection' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/single_tag_projections.cs#L146-L151' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_registering_a_single_tag_projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Or key the document by the tag itself with `SingleTagProjection<TDoc, TTag>`, when the tag is a valid
@@ -140,7 +140,7 @@ session.Events.StartStream(Guid.NewGuid(), cleaning);
 
 await session.SaveChangesAsync();
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/single_tag_projections.cs#L284-L300' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_tagging_events_for_a_single_tag_projection' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/single_tag_projections.cs#L209-L225' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_tagging_events_for_a_single_tag_projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Tagging at each call site is easy to forget, and an event with no tag of the projection's type reaches no document, even
@@ -161,7 +161,7 @@ A single-tag projection runs with either lifecycle:
 // The async daemon reads each event's stored RoomNumber tags back to group it
 opts.Projections.Add<RoomProjection>(ProjectionLifecycle.Async);
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/single_tag_projections.cs#L387-L392' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_registering_an_async_single_tag_projection' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/single_tag_projections.cs#L274-L279' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_registering_an_async_single_tag_projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Because the grouping is a tag, when your code throws on one room's event, the daemon
@@ -200,7 +200,7 @@ and register it with `Snapshot<T>()`, inline or async:
 opts.Events.RegisterTagType<RoomNumber>("room");
 opts.Projections.Snapshot<Housekeeping>(SnapshotLifecycle.Inline);
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/single_tag_projections.cs#L201-L206' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_registering_an_aggregate_by_tag_document' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/single_tag_projections.cs#L176-L181' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_registering_an_aggregate_by_tag_document' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Polecat builds a closed `SingleTagProjection` over the document's identity member, so the identity member has to be the
@@ -225,7 +225,7 @@ opts.Projections.CompositeProjectionFor("rooms", composite =>
     composite.Snapshot<Housekeeping>();
 });
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/single_tag_projections.cs#L270-L281' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_single_tag_projection_in_a_composite' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/single_tag_projections.cs#L195-L206' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_single_tag_projection_in_a_composite' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ::: warning Before 6.2
@@ -245,7 +245,7 @@ or the value it wraps, and a tenant id when the store is multi-tenanted:
 // The tag, or the int it wraps
 await theStore.Advanced.RebuildSingleTagAsync<Room>(new RoomNumber(101));
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/single_tag_projections.cs#L324-L329' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_rebuilding_one_tag_value' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/single_tag_projections.cs#L249-L254' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_rebuilding_one_tag_value' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 For an inline projection, the document is folded right there over every committed event. For an async projection,

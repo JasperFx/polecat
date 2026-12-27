@@ -219,7 +219,7 @@ var shipment = await session.Events.ProjectLatestForCommit<CommitShipment>(id);
 
 await session.SaveChangesAsync();
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/project_latest_for_commit_tests.cs#L201-L213' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_project_latest_for_commit' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/project_latest_for_commit_tests.cs#L115-L127' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_project_latest_for_commit' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ```csharp
