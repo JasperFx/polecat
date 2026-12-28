@@ -88,6 +88,34 @@ jobs:
           echo "SQL Server failed to become healthy"
           exit 1
 
+      # GH-1184: which build this leg actually ran against, in the log of every run, so a transient can be
+      # matched to a server build after the fact. docker-compose.edge.yml pins the 2022 image to a CU tag
+      # for the same reason.
+      - name: Log SQL Server version
+        run: |
+          docker exec "$SQLSERVER_CONTAINER" bash -c \
+            '$SQLCMD_PATH -S localhost -U sa -P "$SA_PASSWORD" -C -h -1 -W -Q "SET NOCOUNT ON; SELECT @@VERSION"'
+
+      # GH-1184: the edge leg's transient "Incorrect syntax near" with non-text characters has never
+      # reproduced locally. An Extended Events session records every error 102 (and 156, the "near the
+      # keyword" form) with the statement the server received and who sent it, so the next occurrence
+      # shows whether the batch arrived garbled. Read back and uploaded only when the job fails.
+      - name: Start Extended Events capture (GH-1184)
+        if: ${{ inputs.STORAGE_TYPE == 'edge' }}
+        continue-on-error: true
+        run: |
+          docker exec "$SQLSERVER_CONTAINER" bash -c '$SQLCMD_PATH -S localhost -U sa -P "$SA_PASSWORD" -C -b -Q "
+            CREATE EVENT SESSION [polecat_gh1184] ON SERVER
+            ADD EVENT sqlserver.error_reported (
+                ACTION (sqlserver.sql_text, sqlserver.tsql_stack, sqlserver.client_app_name,
+                        sqlserver.client_hostname, sqlserver.client_pid, sqlserver.session_id,
+                        sqlserver.database_name)
+                WHERE ([error_number] = (102) OR [error_number] = (156)))
+            ADD TARGET package0.event_file (SET filename = N'"'"'/var/opt/mssql/log/polecat_gh1184.xel'"'"',
+                max_file_size = (50), max_rollover_files = (4))
+            WITH (MAX_DISPATCH_LATENCY = 1 SECONDS, EVENT_RETENTION_MODE = ALLOW_SINGLE_EVENT_LOSS);
+            ALTER EVENT SESSION [polecat_gh1184] ON SERVER STATE = START;"'
+
       # The last green main run's ledgers for this target and server, so lanes are balanced by recent
       # measured durations. The pattern takes every shard's ledger (and an unsharded one), because a
       # shard's classes are only a slice and the files all carry the same name; the build merges
@@ -153,6 +181,30 @@ jobs:
           reporter: dotnet-trx
           list-suites: "failed"
           list-tests: "failed"
+
+      # GH-1184: the Extended Events capture above, as XML (one event per line) and as the raw .xel files.
+      - name: Collect Extended Events capture (GH-1184)
+        if: ${{ failure() && inputs.STORAGE_TYPE == 'edge' }}
+        continue-on-error: true
+        run: |
+          mkdir -p artifacts/xe-gh1184
+          docker exec "$SQLSERVER_CONTAINER" bash -c '$SQLCMD_PATH -S localhost -U sa -P "$SA_PASSWORD" -C -y 0 -Q "
+            SET NOCOUNT ON;
+            ALTER EVENT SESSION [polecat_gh1184] ON SERVER STATE = STOP;
+            SELECT CAST(event_data AS nvarchar(max))
+            FROM sys.fn_xe_file_target_read_file(N'"'"'/var/opt/mssql/log/polecat_gh1184*.xel'"'"', NULL, NULL, NULL);"' \
+            > artifacts/xe-gh1184/error_102_events.xml
+          docker cp "$SQLSERVER_CONTAINER:/var/opt/mssql/log/." artifacts/xe-gh1184/log/ || true
+          echo "Captured $(grep -c '<event' artifacts/xe-gh1184/error_102_events.xml || true) error 102/156 events"
+
+      - name: Publish Extended Events capture (GH-1184)
+        if: ${{ failure() && inputs.STORAGE_TYPE == 'edge' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: xe-gh1184-${{ inputs.NUKE_TARGET }}-${{ inputs.STORAGE_TYPE }}${{ inputs.SHARD_COUNT > 1 && format('-shard{0}of{1}', inputs.SHARD, inputs.SHARD_COUNT) || '' }}
+          path: artifacts/xe-gh1184/
+          retention-days: 30
+          if-no-files-found: warn
 
       - name: Stop containers
         if: ${{ always() }}

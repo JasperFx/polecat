@@ -36,11 +36,7 @@ public class polecat_compliance_suite_inventory
         AssertEnrolled(new PolecatComplianceFixture(), new Dictionary<Type, string>
         {
             [typeof(BackfillCompliance<,,>)] =
-                "Projection backfills wait on the table naming for version-bumped projections (polecat#1055, marten#5632)",
-            [typeof(ProjectionRolloutCompliance<,,>)] =
-                "New in JasperFx 3.40.0 (jasperfx#1504, StartWhenReleased). Polecat's side is polecat#1285, deferred; "
-                + "until it lands Polecat's projection graph keeps CanStoreRollouts false and refuses StartWhenReleased "
-                + "at startup. SupportsProjectionRollouts stays false until then"
+                "Projection backfills wait on the table naming for version-bumped projections (polecat#1055, marten#5632)"
         });
     }
 
