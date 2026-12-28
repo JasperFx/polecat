@@ -43,50 +43,8 @@ public class archived_partitioning_dcb_tag_tests : IntegrationContext
         await theDatabase.ApplyAllConfiguredChangesToDatabaseAsync(ct: TestContext.Current.CancellationToken);
     }
 
-    [Fact]
-    public async Task can_append_events_with_tags_and_archived_partitioning()
-    {
-        await StoreOptions(opts =>
-        {
-            opts.DatabaseSchemaName = "arch_dcb_tags";
-            opts.EventGraph.UseArchivedStreamPartitioning = true;
-            opts.Events.RegisterTagType<ArchStudentId>("arch_student");
-            opts.Events.RegisterTagType<ArchCourseId>("arch_course");
-        });
-
-        var studentId = new ArchStudentId(Guid.NewGuid());
-        var courseId = new ArchCourseId(Guid.NewGuid());
-        var streamId = Guid.NewGuid();
-
-        var enrolled = theSession.Events.BuildEvent(new ArchStudentEnrolled("Alice", "Math"));
-        enrolled.WithTag(studentId, courseId);
-        theSession.Events.StartStream(streamId, enrolled);
-        await theSession.SaveChangesAsync(TestContext.Current.CancellationToken);
-    }
-
-    [Fact]
-    public async Task can_query_events_exist_with_tags_and_archived_partitioning()
-    {
-        await StoreOptions(opts =>
-        {
-            opts.DatabaseSchemaName = "arch_dcb_tags";
-            opts.EventGraph.UseArchivedStreamPartitioning = true;
-            opts.Events.RegisterTagType<ArchStudentId>("arch_student");
-            opts.Events.RegisterTagType<ArchCourseId>("arch_course");
-        });
-
-        var studentId = new ArchStudentId(Guid.NewGuid());
-        var courseId = new ArchCourseId(Guid.NewGuid());
-        var streamId = Guid.NewGuid();
-
-        var enrolled = theSession.Events.BuildEvent(new ArchStudentEnrolled("Bob", "Science"));
-        enrolled.WithTag(studentId, courseId);
-        theSession.Events.StartStream(streamId, enrolled);
-        await theSession.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var reader = theStore.LightweightSession();
-        var exists = await reader.Events.EventsExistAsync(
-            new EventTagQuery().Or<ArchStudentId>(studentId), TestContext.Current.CancellationToken);
-        exists.ShouldBeTrue();
-    }
+    // Appending tagged events and reading them back with EventsExist over archived-stream partitioning are
+    // DcbTagLifecycleCompliance.over_archived_partitioning_tag_reads_leave_out_an_archived_streams_events and the
+    // archived_partitioning_dcb_tag_lifecycle_compliance enrolment (JasperFx 3.42, marten#6412 item 5). The schema's
+    // idempotent re-apply stays here.
 }

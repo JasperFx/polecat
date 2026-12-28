@@ -558,7 +558,7 @@ var aggregated = batch.Events.AggregateByTags<StudentCourseEnrollment>(
 
 await batch.Execute(TestContext.Current.CancellationToken);
 ```
-<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/dcb_tag_queries_in_a_batch.cs#L76-L88' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_dcb_tag_queries_in_a_batch' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/polecat/blob/main/src/Polecat.EventSourcingTests/Events/dcb_tag_queries_in_a_batch.cs#L80-L92' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_polecat_dcb_tag_queries_in_a_batch' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Unlike [`FetchForWritingByTags`](#fetch-for-writing-consistency-boundary), these reads capture no consistency

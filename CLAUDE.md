@@ -175,10 +175,10 @@ Event sourcing behavior that Polecat and Marten both have belongs in
 beside `PolecatComplianceFixture`, so JasperFx's aggregate source generator binds Polecat's session types).
 The enrollments are in `src/Polecat.ComplianceTests/Compliance/`. Enroll a suite with an empty
 subclass in `Compliance/polecat_event_store_compliance.cs`, implement whatever seam it needs on
-`PolecatComplianceFixture`, and delete the Polecat-local copy. **About 130 enrolments, through wave 40
-(#1250, JasperFx 3.36.1)** — the enrollment files are `Compliance/polecat_event_store_compliance*.cs` and
+`PolecatComplianceFixture`, and delete the Polecat-local copy. **About 146 enrolments, through wave 42
+(JasperFx 3.42.0)** — the enrollment files are `Compliance/polecat_event_store_compliance*.cs` and
 `Compliance/polecat_document_compliance*.cs`, mostly one per wave, and the fixtures' `Supports…` overrides are the
-map of what Polecat has opted into (the JasperFx 3.35/3.36 ones are in the `*.Jfx335.cs` partials). The .NET
+map of what Polecat has opted into (the JasperFx 3.35/3.36 ones are in the `*.Jfx335.cs` partials, 3.39's in `*.Jfx339.cs`, 3.42's in `*.Jfx342.cs`). The .NET
 integration suites (`JasperFx.Events.ComplianceTests.DotNet`) are enrolled where their dependencies are:
 streaming results in Polecat.AspNetCore.Testing, EF Core projections in Polecat.EntityFrameworkCore.Tests and vector
 projections in Polecat.ComplianceTests.

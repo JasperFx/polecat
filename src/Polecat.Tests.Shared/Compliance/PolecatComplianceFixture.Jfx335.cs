@@ -59,6 +59,21 @@ public partial class PolecatComplianceFixture
             throw new NotSupportedException("Polecat keeps DCB tags in tag tables only");
         }
 
+        // marten#6412 item 4 (JasperFx 3.42): the store-neutral conflict scope onto Polecat's own setting. Only set when
+        // the axis or a suite asks, so every other suite keeps Polecat's default, TagValueAndEventType
+        if (config.DcbConflictScope is { } scope)
+        {
+            options.Events.DcbConflictScope = scope == ComplianceDcbConflictScope.TagValue
+                ? Polecat.Events.DcbConflictScope.TagValue
+                : Polecat.Events.DcbConflictScope.TagValueAndEventType;
+        }
+
+        // marten#6412 item 5 (JasperFx 3.42): only switched on, never off, so the other suites keep Polecat's default
+        if (config.UseArchivedStreamPartitioning)
+        {
+            options.EventGraph.UseArchivedStreamPartitioning = true;
+        }
+
         if (config.TenantPartitionedEvents)
         {
             options.Events.TenancyStyle = TenancyStyle.Conjoined;

@@ -58,8 +58,12 @@ public class dcb_tag_queries_in_a_batch : IntegrationContext
         await session.SaveChangesAsync(Token);
     }
 
+    // What the batch reads, beside a document load, is DcbTagQueryAndConsistencyCompliance's
+    // query_and_aggregate_by_tags_in_a_query_session_batch and a_query_session_batch_loads_a_document_beside_its_tag_reads
+    // (JasperFx 3.42, marten#6412 item 6). This fact is the docs sample, and keeps the two checks the shared facts leave
+    // out: the stream ids agree with the session's own read, and a tag query nothing matches reads an empty list.
     [Fact]
-    public async Task query_and_aggregate_by_tags_in_a_query_session_batch()
+    public async Task the_documented_batch_reads_tags_beside_a_document_load()
     {
         await configureAsync();
         var studentId = new StudentId(Guid.NewGuid());
@@ -88,31 +92,17 @@ public class dcb_tag_queries_in_a_batch : IntegrationContext
         #endregion
 
         var missing = query.CreateBatchQuery();
-        var nothing = missing.Events.AggregateByTags<StudentCourseEnrollment>(
-            new EventTagQuery().Or<StudentId>(new StudentId(Guid.NewGuid())));
         var noEvents = missing.Events.QueryByTags(new EventTagQuery().Or<StudentId>(new StudentId(Guid.NewGuid())));
         await missing.Execute(Token);
 
         (await loaded)!.Text.ShouldBe(note.Text);
+        (await aggregated)!.Assignments.ShouldBe(["HW1"]);
 
         var events = await queried;
-        events.Count.ShouldBe(2);
-        events[0].Data.ShouldBeOfType<StudentEnrolled>().StudentName.ShouldBe("Alice");
-        events[1].Data.ShouldBeOfType<AssignmentSubmitted>().AssignmentName.ShouldBe("HW1");
         events[0].StreamId.ShouldNotBe(Guid.Empty);
-        events[0].StreamId.ShouldNotBe(events[1].StreamId);
-
-        // The same events, in the same order, from the same streams, as the session's own read
         var direct = await query.Events.QueryByTagsAsync(new EventTagQuery().Or<StudentId>(studentId), Token);
-        events.Select(x => x.Sequence).ShouldBe(direct.Select(x => x.Sequence));
         events.Select(x => x.StreamId).ShouldBe(direct.Select(x => x.StreamId));
 
-        var enrollment = await aggregated;
-        enrollment.ShouldNotBeNull();
-        enrollment.StudentName.ShouldBe("Alice");
-        enrollment.Assignments.ShouldBe(["HW1"]);
-
-        (await nothing).ShouldBeNull();
         (await noEvents).ShouldBeEmpty();
     }
 

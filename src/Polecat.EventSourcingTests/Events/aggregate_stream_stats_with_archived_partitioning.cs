@@ -21,8 +21,7 @@ public partial class StatsBerth
 
 /// <summary>
 ///     #1130 (jasperfx#1282, marten#6152): <c>FetchAggregateStreamStatsAsync</c> under
-///     <see cref="Polecat.Events.EventGraph.UseArchivedStreamPartitioning" />, which the compliance suite cannot turn
-///     on. Polecat partitions <c>pc_events</c> by <c>is_archived</c> and leaves <c>pc_streams</c> whole, so the stats
+///     <see cref="Polecat.Events.EventGraph.UseArchivedStreamPartitioning" />. Polecat partitions <c>pc_events</c> by <c>is_archived</c> and leaves <c>pc_streams</c> whole, so the stats
 ///     read, which only reads <c>pc_streams</c>, decides on the stream row's own <c>is_archived</c> flag either way.
 /// </summary>
 [Collection("integration")]
@@ -47,37 +46,10 @@ public class aggregate_stream_stats_with_archived_partitioning : IntegrationCont
         });
     }
 
-    [Fact]
-    public async Task archived_streams_count_only_when_asked_for()
-    {
-        var token = TestContext.Current.CancellationToken;
-
-        var live = theSession.Events.StartStream<StatsBerth>(new StatsBerthOpened(), new StatsBerthUsed()).Id;
-        var archived = theSession.Events.StartStream<StatsBerth>(new StatsBerthOpened(), new StatsBerthUsed(),
-            new StatsBerthUsed(), new StatsBerthUsed()).Id;
-        await theSession.SaveChangesAsync(token);
-
-        await using (var session = theStore.LightweightSession())
-        {
-            session.Events.ArchiveStream(archived);
-            await session.SaveChangesAsync(token);
-        }
-
-        var database = (IEventDatabase)theStore.Database;
-
-        var withoutArchived = (await database.FetchAggregateStreamStatsAsync(new AggregateStreamStatsRequest(), token))
-            .ShouldHaveSingleItem();
-        withoutArchived.AggregateType.ShouldBe(typeof(StatsBerth));
-        withoutArchived.StreamCount.ShouldBe(1);
-        withoutArchived.MaxVersion.ShouldBe(2);
-        withoutArchived.LongestStreams.Single().Id.ShouldBe(live);
-
-        var withArchived = (await database.FetchAggregateStreamStatsAsync(
-            new AggregateStreamStatsRequest { IncludeArchived = true }, token)).ShouldHaveSingleItem();
-        withArchived.StreamCount.ShouldBe(2);
-        withArchived.TotalEvents.ShouldBe(6);
-        withArchived.LongestStreams.Select(x => x.Id).ShouldBe([archived, live]);
-    }
+    // What the stats read counts over archived-stream partitioning, archived streams in and out, is
+    // AggregateStreamStatsCompliance over PolecatArchivedPartitioningComplianceFixture
+    // (archived_partitioning_aggregate_stream_stats_compliance, JasperFx 3.42, marten#6412 item 5). The SQL shape stays
+    // here: it is Polecat's own.
 
     [Fact]
     public void the_read_is_one_batch_over_pc_streams_alone()

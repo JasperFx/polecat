@@ -1314,6 +1314,17 @@ public partial class PolecatComplianceFixture : EventStoreComplianceFixture<IDoc
         public Task<T?> AggregateByTags<T>(EventTagQuery query) where T : class
             => _batch.Events.AggregateByTags<T>(query);
 
+        // marten#6412 item 6 (JasperFx 3.42): a document load beside the tag reads, through the typed overloads
+        public Task<T?> Load<T>(object id) where T : class => id switch
+        {
+            Guid guid => _batch.Load<T>(guid),
+            string text => _batch.Load<T>(text),
+            int number => _batch.Load<T>(number),
+            long number => _batch.Load<T>(number),
+            _ => throw new ArgumentOutOfRangeException(nameof(id), id,
+                "The compliance batch loads documents by Guid, string, int or long id")
+        };
+
         public Task Execute(CancellationToken token = default) => _batch.Execute(token);
     }
 }

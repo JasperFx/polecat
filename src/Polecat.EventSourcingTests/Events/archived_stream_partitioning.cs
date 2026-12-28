@@ -63,43 +63,7 @@ public class archived_stream_partitioning : IntegrationContext
         partitionCount.ShouldBe(2);
     }
 
-    [Fact]
-    public async Task can_write_and_read_events_with_partitioning()
-    {
-        var streamId = Guid.NewGuid();
-        theSession.Events.StartStream(streamId,
-            new QuestStarted("Readable Quest"),
-            new MembersJoined(1, "Town", ["Beta", "Gamma"]));
-        await theSession.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var query = theStore.QuerySession();
-        var events = await query.Events.FetchStreamAsync(streamId, token: TestContext.Current.CancellationToken);
-
-        events.Count.ShouldBe(2);
-        events[0].Data.ShouldBeOfType<QuestStarted>();
-        events[1].Data.ShouldBeOfType<MembersJoined>();
-    }
-
-    [Fact]
-    public async Task can_archive_and_query_active_events_only()
-    {
-        var streamId = Guid.NewGuid();
-        theSession.Events.StartStream(streamId,
-            new QuestStarted("Archive Quest"),
-            new MembersJoined(1, "Town", ["Delta"]));
-        await theSession.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        // Archive the stream
-        theSession.Events.ArchiveStream(streamId);
-        await theSession.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        // FetchStream should return empty for archived streams (default filters archived)
-        await using var query = theStore.QuerySession();
-        var events = await query.Events.FetchStreamAsync(streamId, token: TestContext.Current.CancellationToken);
-        events.Count.ShouldBe(0);
-
-        // Aggregate should return null for archived stream
-        var aggregate = await query.Events.FetchLatest<QuestAggregate>(streamId, TestContext.Current.CancellationToken);
-        aggregate.ShouldBeNull();
-    }
+    // Writing, reading and archiving over the partitioned table are StreamArchivingCompliance over
+    // PolecatArchivedPartitioningComplianceFixture (archived_partitioning_stream_archiving_compliance, JasperFx 3.42,
+    // marten#6412 item 5). The table's partitioning in the catalog stays here.
 }

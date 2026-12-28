@@ -81,8 +81,9 @@ public class assign_tag_where_moves_dcb_tag_versions : OneOffConfigurationsConte
         return keys.ToArray();
     }
 
+    // The TagValue row is DcbTagLifecycleCompliance.a_boundary_conflicts_with_a_tag_assigned_to_events_it_did_not_read
+    // over PolecatTagValueScopeComplianceFixture (JasperFx 3.42, marten#6412 item 4)
     [Theory]
-    [InlineData(DcbConflictScope.TagValue, false)]
     [InlineData(DcbConflictScope.TagValueAndEventType, false)]
     [InlineData(DcbConflictScope.TagValueAndEventType, true)]
     public async Task a_boundary_conflicts_with_a_tag_assigned_to_events_it_did_not_read(DcbConflictScope scope,

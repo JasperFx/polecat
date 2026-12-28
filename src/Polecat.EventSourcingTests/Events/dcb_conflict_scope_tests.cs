@@ -164,9 +164,12 @@ public class dcb_conflict_scope_tests : OneOffConfigurationsContext
         (await VersionAsync("scope_course", course.Value)).ShouldNotBe(before);
     }
 
-    /// <summary>#973, per scope: only the DCB specification's condition lets the unselected type through.</summary>
+    /// <summary>
+    ///     #973, per scope: only the DCB specification's condition lets the unselected type through. The TagValue row
+    ///     is DcbAppendConditionCompliance.under_the_tag_value_scope_an_event_of_a_type_the_condition_does_not_name_still_conflicts
+    ///     over PolecatTagValueScopeComplianceFixture (JasperFx 3.42, marten#6412 item 4).
+    /// </summary>
     [Theory]
-    [InlineData(DcbConflictScope.TagValue, true)]
     [InlineData(DcbConflictScope.TagValueRecordingEventTypes, true)]
     [InlineData(DcbConflictScope.TagValueAndEventType, false)]
     public async Task an_event_of_a_type_the_condition_does_not_name(DcbConflictScope scope, bool conflicts)
@@ -192,8 +195,9 @@ public class dcb_conflict_scope_tests : OneOffConfigurationsContext
         }
     }
 
+    // The TagValue row is DcbAppendConditionCompliance.an_event_of_a_type_the_condition_names_conflicts over
+    // PolecatTagValueScopeComplianceFixture (JasperFx 3.42, marten#6412 item 4)
     [Theory]
-    [InlineData(DcbConflictScope.TagValue)]
     [InlineData(DcbConflictScope.TagValueRecordingEventTypes)]
     [InlineData(DcbConflictScope.TagValueAndEventType)]
     public async Task an_event_of_a_type_the_condition_names_conflicts_under_every_scope(DcbConflictScope scope)
