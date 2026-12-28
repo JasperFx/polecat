@@ -96,6 +96,13 @@ internal interface IPolecatObjectStorage<TDoc> : IPolecatObjectWriteStorage wher
     Task<IReadOnlyList<TDoc>> LoadManyByObjectIdsAsync(IReadOnlyList<object> ids, IStorageSession session,
         string tenantId, CancellationToken token);
 
+    /// <summary>
+    ///     #1293: the instance <paramref name="session" />'s identity map already holds for this id, if any. The
+    ///     explicit-tenant loads above always read the database, so a <c>ForTenant()</c> view asks this first:
+    ///     otherwise a document stored through the view and not yet committed loads as nothing.
+    /// </summary>
+    bool TryGetMapped(object id, IStorageSession session, out TDoc? document);
+
     IDeletion DeletionForObjectId(object id, string tenantId);
 }
 
@@ -248,6 +255,20 @@ internal interface IPolecatClosedShapeStorage<TDoc, TId>
         }
 
         return list;
+    }
+
+    // #1293: the map an identity-map Store and the identity-map selector both write, keyed as Weasel keys it
+    bool IPolecatObjectStorage<TDoc>.TryGetMapped(object id, IStorageSession session, out TDoc? document)
+    {
+        if (session.ItemMap.TryGetValue(typeof(TDoc), out var items) && items is Dictionary<TId, TDoc> map
+            && map.TryGetValue(PolecatRules.NormalizeId(id), out var mapped))
+        {
+            document = mapped;
+            return true;
+        }
+
+        document = default;
+        return false;
     }
 
     IDeletion IPolecatObjectStorage<TDoc>.DeletionForObjectId(object id, string tenantId)

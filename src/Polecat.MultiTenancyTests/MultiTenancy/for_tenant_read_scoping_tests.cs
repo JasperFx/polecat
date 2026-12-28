@@ -238,6 +238,44 @@ public class for_tenant_read_scoping_tests : IntegrationContext
     }
 
     /// <summary>
+    ///     #1293: the batched read answers from the view's identity map as the singular one does, so a document stored
+    ///     through the view and not yet committed comes back beside the committed rows it reads, as the same instance.
+    ///     The shared <c>a_pending_write_is_visible_only_through_its_own_tenant_view</c> covers <c>LoadAsync</c> only.
+    /// </summary>
+    [Fact]
+    public async Task load_many_through_for_tenant_includes_the_views_pending_write()
+    {
+        await ConfigureAsync("ft_read_many_pending");
+
+        var committed = Guid.NewGuid();
+
+        await using (var writes = theStore.LightweightSession())
+        {
+            writes.ForTenant("tenant-b").Store(new TenantDoc { Id = committed, Name = "B1" });
+            await writes.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await using var session = theStore.IdentitySession(new SessionOptions { TenantId = "tenant-a" });
+
+        var pending = new TenantDoc { Id = Guid.NewGuid(), Name = "B2" };
+        session.ForTenant("tenant-b").Store(pending);
+
+        var docs = await session.ForTenant("tenant-b")
+            .LoadManyAsync<TenantDoc>(new[] { committed, pending.Id }, TestContext.Current.CancellationToken);
+
+        docs.Count.ShouldBe(2);
+        docs.ShouldContain(pending);
+        docs.Single(x => x.Id == committed).Name.ShouldBe("B1");
+
+        // Another tenant's view, and the session itself, answer what the database holds
+        (await session.ForTenant("tenant-c")
+                .LoadManyAsync<TenantDoc>(new[] { pending.Id }, TestContext.Current.CancellationToken))
+            .ShouldBeEmpty();
+        (await session.LoadManyAsync<TenantDoc>(new[] { pending.Id }, TestContext.Current.CancellationToken))
+            .ShouldBeEmpty();
+    }
+
+    /// <summary>
     ///     ForTenant() for the session's OWN tenant must stay consistent with reading the session
     ///     directly — the guard rail marten#4801 added after its first cut over-isolated.
     /// </summary>

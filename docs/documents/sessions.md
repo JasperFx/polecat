@@ -22,6 +22,17 @@ await using var session = store.OpenSession(DocumentTracking.IdentityMap);
 
 Deleting a document drops it from the identity map, as `Eject()` would, but keeps the queued delete. That holds for `Delete`, `HardDelete`, `DeleteExpectedVersion` and `DeleteExpectedRevision`, by document or by id, and for deletes through a `ForTenant()` view. Once the delete is saved, a load of that id goes to the database and finds nothing. Before 6.6, `Delete` and `HardDelete` left the deleted instance in the map, so a later load in the same session still returned it. `DeleteWhere` doesn't touch the identity map. <Badge type="tip" text="6.6" />
 
+A load through a `ForTenant()` view of an identity map session answers from the view's identity map first, so it
+returns the instance you stored through the same view before `SaveChangesAsync()`. When the store has conjoined
+documents, each tenant's view keeps its own identity map, because the same id is a different document in each tenant:
+other tenants' views and the session itself don't see that pending write. A view of the session's own tenant shares the
+session's identity map, in both directions. A store with no conjoined documents has one row per id, so every view shares
+the session's map. Storing a different instance under an id the map already holds throws an
+`InvalidOperationException`, through a view or not: store the instance the session handed you, or `Eject()` the
+mapped one first. Before 6.6 a load through a view always went to the database, so it missed a pending write, and a
+view of the session's own tenant handed back a new instance
+([#1293](https://github.com/JasperFx/polecat/issues/1293)). <Badge type="tip" text="6.6" />
+
 ### Query Session (Read-Only)
 
 For read-only operations. Cannot store or delete documents:

@@ -102,6 +102,19 @@ internal sealed class SubClassPolecatStorage<T, TRoot, TId>
 
     public IDeletion DeletionForObjectId(object id, string tenantId) => ParentBridge.DeletionForObjectId(id, tenantId);
 
+    // #1293: a sub-class is mapped under the root, as it is stored and loaded through the root
+    public bool TryGetMapped(object id, IStorageSession session, out T? document)
+    {
+        if (ParentBridge.TryGetMapped(id, session, out var mapped) && mapped is T subclass)
+        {
+            document = subclass;
+            return true;
+        }
+
+        document = default;
+        return false;
+    }
+
     public async Task<T?> LoadByObjectIdAsync(object id, IStorageSession session, string tenantId,
         CancellationToken token)
     {

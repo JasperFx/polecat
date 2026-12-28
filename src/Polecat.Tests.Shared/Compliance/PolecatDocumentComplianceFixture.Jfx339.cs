@@ -80,15 +80,14 @@ public partial class PolecatDocumentComplianceFixture
     // ------------------------------------------------------------------ jasperfx#1502: reads through a tenant view
 
     /// <summary>
-    ///     False for now. The two plain facts pass (reads through a view answer that tenant's documents, and version
-    ///     tracking is per tenant), but the flag also gates three identity-map facts that fail on Polecat, a gap in how a
-    ///     <c>ForTenant()</c> view keeps its identity map rather than a one-line fix:
-    ///     <c>a_pending_write_is_visible_only_through_its_own_tenant_view</c> (the view's own load doesn't see what it
-    ///     stored), <c>a_tenant_view_of_the_sessions_own_tenant_shares_its_identity_map</c> (a view of the session's own
-    ///     tenant hands back a new instance) and <c>each_tenant_view_keeps_its_own_identity_map</c> (a Store through one
-    ///     view collides with another view's instance). Turn it on with that fix.
+    ///     #1293. A <c>ForTenant()</c> view's load answers from the view's own identity map before the database, so it
+    ///     sees what it stored and has not committed (<c>a_pending_write_is_visible_only_through_its_own_tenant_view</c>),
+    ///     and a view of the session's own tenant shares the session's map
+    ///     (<c>a_tenant_view_of_the_sessions_own_tenant_shares_its_identity_map</c>). Storing a second instance under an
+    ///     id a view's map already holds is refused with an <see cref="InvalidOperationException" /> (weasel#740), which
+    ///     JasperFx 3.41 accepts (Q14, "allow the throw").
     /// </summary>
-    public override bool SupportsTenantScopedReads => false;
+    public override bool SupportsTenantScopedReads => true;
 
     // ------------------------------------------------------------------ jasperfx#1523: indexing into arrays
 

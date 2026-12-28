@@ -468,6 +468,10 @@ internal partial class QuerySession : IQuerySession, JasperFx.Events.IEventTenan
 
         var storage = (Polecat.Storage.ClosedShape.IPolecatObjectStorage<T>)
             ((Weasel.Storage.IStorageSession)this).StorageFor<T>();
+
+        // #1293: what the view's identity map holds first, which includes a Store through the view not yet committed
+        if (storage.TryGetMapped(id, state, out var mapped)) return mapped;
+
         return await storage.LoadByObjectIdAsync(id, state, tenantId, token).ConfigureAwait(false);
     }
 
@@ -506,7 +510,24 @@ internal partial class QuerySession : IQuerySession, JasperFx.Events.IEventTenan
 
         var storage = (Polecat.Storage.ClosedShape.IPolecatObjectStorage<T>)
             ((Weasel.Storage.IStorageSession)this).StorageFor<T>();
-        return await storage.LoadManyByObjectIdsAsync(ids, state, tenantId, token).ConfigureAwait(false);
+
+        // #1293: mapped documents first, as Weasel's own identity-map load does, then the ones read
+        var results = new List<T>();
+        var missing = new List<object>();
+        foreach (var id in ids)
+        {
+            if (storage.TryGetMapped(id, state, out var mapped) && mapped is not null) results.Add(mapped);
+            else missing.Add(id);
+        }
+
+        if (missing.Count == 0) return results;
+        if (results.Count == 0)
+        {
+            return await storage.LoadManyByObjectIdsAsync(ids, state, tenantId, token).ConfigureAwait(false);
+        }
+
+        results.AddRange(await storage.LoadManyByObjectIdsAsync(missing, state, tenantId, token).ConfigureAwait(false));
+        return results;
     }
 
     protected virtual async Task<IReadOnlyList<T>> LoadManyInternalAsync<T>(

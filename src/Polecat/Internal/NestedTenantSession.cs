@@ -46,11 +46,18 @@ internal class NestedTenantSession : ITenantOperations
     ///     map. Aliasing it while one type is conjoined would reintroduce marten#4801 for that type,
     ///     which is a wrong document; isolating it while every type is single-tenanted only hides the
     ///     parent's uncommitted writes, and a store with no conjoined type at all still aliases.
+    ///
+    ///     #1293: a view of the session's OWN tenant aliases the parent's map even when a type is conjoined, since its
+    ///     rows are the parent's very same rows (jasperfx#1502's
+    ///     <c>a_tenant_view_of_the_sessions_own_tenant_shares_its_identity_map</c>, as in Marten). Not when the session
+    ///     reads across a tenant scope (polecat#1048): its map can then hold another tenant's document under the id.
     /// </summary>
     private TenantScopedStorageSession StorageScope
         => _storageScope ??= new TenantScopedStorageSession(
             (Weasel.Storage.IStorageSession)_parent, _tenantId,
-            shareIdentityState: !_parent.Options.HasAnyConjoinedDocuments);
+            shareIdentityState: !_parent.Options.HasAnyConjoinedDocuments || isTheSessionsOwnTenant);
+
+    private bool isTheSessionsOwnTenant => _tenantId == _parent.TenantId && _parent.TenantScope == null;
     public IDocumentSession Parent => _parent;
 
     public IEventOperations Events =>
