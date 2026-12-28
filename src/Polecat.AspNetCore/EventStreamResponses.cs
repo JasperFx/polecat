@@ -15,7 +15,13 @@ namespace Polecat.AspNetCore;
 /// Property names match Marten's <c>StreamStateResponse</c> so a client can move between the two
 /// stores unchanged.
 /// </para>
+/// <para>
+/// Obsolete since Polecat moved to JasperFx 3.42: <see cref="StreamEventState"/> writes the shared
+/// <see cref="JasperFx.Events.AspNetCore.StreamStateResponse"/>, field for field the same JSON. This copy goes in
+/// Polecat 7.
+/// </para>
 /// </summary>
+[Obsolete("Use JasperFx.Events.AspNetCore.StreamStateResponse, the same JSON shared by Marten, Polecat and Fisher. Polecat.AspNetCore.StreamStateResponse is removed in Polecat 7.")]
 public sealed record StreamStateResponse
 {
     /// <summary>Identity of the stream when using Guid identity; <see cref="Guid.Empty"/> for string-keyed streams.</summary>
@@ -72,7 +78,13 @@ public sealed record StreamStateResponse
 /// Property names match Marten's <c>EventResponse</c> so a client can move between the two stores
 /// unchanged.
 /// </para>
+/// <para>
+/// Obsolete since Polecat moved to JasperFx 3.42: <see cref="StreamEvents"/> writes the shared
+/// <see cref="JasperFx.Events.AspNetCore.EventResponse"/>, field for field the same JSON. This copy goes in
+/// Polecat 7.
+/// </para>
 /// </summary>
+[Obsolete("Use JasperFx.Events.AspNetCore.EventResponse, the same JSON shared by Marten, Polecat and Fisher. Polecat.AspNetCore.EventResponse is removed in Polecat 7.")]
 public sealed record EventResponse
 {
     /// <summary>Unique identifier of the event.</summary>

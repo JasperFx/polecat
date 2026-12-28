@@ -45,7 +45,7 @@ public class stream_event_result_types_tests : IAsyncLifetime
             s.StatusCodeShouldBeOk();
         });
 
-        Read<StreamStateResponse>(result).Version.ShouldBe(2);
+        Read<JasperFx.Events.AspNetCore.StreamStateResponse>(result).Version.ShouldBe(2);
     }
 
     /// <summary>
@@ -64,7 +64,7 @@ public class stream_event_result_types_tests : IAsyncLifetime
             s.StatusCodeShouldBeOk();
         });
 
-        var events = Read<EventResponse[]>(result);
+        var events = Read<JasperFx.Events.AspNetCore.EventResponse[]>(result);
         events.ShouldAllBe(x => !string.IsNullOrEmpty(x.EventTypeName));
 
         var body = result.ReadAsText();
@@ -91,7 +91,7 @@ public class stream_event_result_types_tests : IAsyncLifetime
             s.StatusCodeShouldBeOk();
         });
 
-        Read<EventResponse[]>(result).ShouldBeEmpty();
+        Read<JasperFx.Events.AspNetCore.EventResponse[]>(result).ShouldBeEmpty();
     }
 
     /// <summary>
@@ -109,7 +109,7 @@ public class stream_event_result_types_tests : IAsyncLifetime
             s.StatusCodeShouldBeOk();
         });
 
-        Read<EventResponse[]>(result).ShouldBeEmpty();
+        Read<JasperFx.Events.AspNetCore.EventResponse[]>(result).ShouldBeEmpty();
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public class stream_event_result_types_tests : IAsyncLifetime
         });
 
         // The endpoint's plan caps at version 1
-        var events = Read<EventResponse[]>(result);
+        var events = Read<JasperFx.Events.AspNetCore.EventResponse[]>(result);
         events.Length.ShouldBe(1);
         events[0].Version.ShouldBe(1);
     }
@@ -145,6 +145,81 @@ public class stream_event_result_types_tests : IAsyncLifetime
             result.Context.Response.ContentLength.ShouldNotBeNull($"{url} must set Content-Length");
             result.Context.Response.ContentLength!.Value.ShouldBeGreaterThan(0);
         }
+    }
+
+    // ───────────────────────── The shared response records (JasperFx 3.42) ─────────────────────────
+
+    // jasperfx#1535: StreamEventState and StreamEvents write JasperFx.Events.AspNetCore's StreamStateResponse and
+    // EventResponse, which Marten and Fisher write too. Polecat's own copies are obsolete, and the wire is the same:
+    // the body is byte for byte what the obsolete record serializes to through the store's serializer.
+
+    [Fact]
+    public async Task stream_event_state_writes_the_same_json_as_the_obsolete_polecat_record()
+    {
+        var streamId = await StartPartyAsync();
+
+        var result = await _host.Scenario(s =>
+        {
+            s.Get.Url($"/api/streams/{streamId}/state");
+            s.StatusCodeShouldBeOk();
+        });
+
+        var store = _host.Services.GetRequiredService<IDocumentStore>();
+        await using var query = store.QuerySession();
+        var state = await query.Events.FetchStreamStateAsync(streamId, TestContext.Current.CancellationToken);
+
+#pragma warning disable CS0618 // the obsolete record is the point of the comparison
+        var legacy = Serialize(query, StreamStateResponse.From(state!));
+#pragma warning restore CS0618
+
+        result.ReadAsText().ShouldBe(legacy);
+        Serialize(query, JasperFx.Events.AspNetCore.StreamStateResponse.From(state!)).ShouldBe(legacy);
+    }
+
+    [Fact]
+    public async Task stream_events_writes_the_same_json_as_the_obsolete_polecat_record()
+    {
+        var streamId = await StartPartyAsync();
+
+        var result = await _host.Scenario(s =>
+        {
+            s.Get.Url($"/api/streams/{streamId}/events");
+            s.StatusCodeShouldBeOk();
+        });
+
+        var store = _host.Services.GetRequiredService<IDocumentStore>();
+        await using var query = store.QuerySession();
+        var events = await query.Events.FetchStreamAsync(streamId, token: TestContext.Current.CancellationToken);
+
+#pragma warning disable CS0618 // the obsolete record is the point of the comparison
+        var legacy = Serialize(query, EventResponse.From(events));
+#pragma warning restore CS0618
+
+        result.ReadAsText().ShouldBe(legacy);
+        Serialize(query, JasperFx.Events.AspNetCore.EventResponse.From(events)).ShouldBe(legacy);
+    }
+
+    [Fact]
+    public async Task both_results_advertise_the_shared_response_types()
+    {
+        var sources = _host.Services.GetServices<Microsoft.AspNetCore.Routing.EndpointDataSource>();
+        var endpoints = sources.SelectMany(x => x.Endpoints).OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
+            .ToList();
+
+        Produces200("/api/streams/{id:guid}/state").ShouldBe(typeof(JasperFx.Events.AspNetCore.StreamStateResponse));
+        Produces200("/api/streams/{id:guid}/events").ShouldBe(typeof(JasperFx.Events.AspNetCore.EventResponse[]));
+
+        Type? Produces200(string pattern) => endpoints.Single(x => x.RoutePattern.RawText == pattern).Metadata
+            .OfType<Microsoft.AspNetCore.Http.Metadata.IProducesResponseTypeMetadata>()
+            .Single(x => x.StatusCode == 200).Type;
+    }
+
+    // The same call the endpoints make
+    private static string Serialize(IQuerySession session, object value)
+    {
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+        session.Serializer.ToJson(value, buffer);
+        return System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
     }
 
     [Fact]

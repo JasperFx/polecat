@@ -21,7 +21,8 @@ namespace Polecat.AspNetCore;
 /// expected rather than exceptional.
 /// </para>
 /// <para>
-/// Elements are <see cref="EventResponse"/>, not Polecat's <c>IEvent</c> directly:
+/// Elements are <see cref="JasperFx.Events.AspNetCore.EventResponse"/> (shared with Marten and Fisher since
+/// JasperFx 3.42), not Polecat's <c>IEvent</c> directly:
 /// <c>IEvent.EventType</c> is a <see cref="Type"/> and System.Text.Json refuses to serialize those.
 /// Use <c>EventTypeName</c>, Polecat's stable event type alias, to discriminate event types client
 /// side; the assembly qualified .NET type name is deliberately not written to the wire.
@@ -110,7 +111,7 @@ public sealed class StreamEvents : IResult, IEndpointMetadataProvider
         ArgumentNullException.ThrowIfNull(builder);
 
         builder.Metadata.Add(new ProducesResponseTypeMetadata(
-            StatusCodes.Status200OK, typeof(EventResponse[]), ["application/json"]));
+            StatusCodes.Status200OK, typeof(JasperFx.Events.AspNetCore.EventResponse[]), ["application/json"]));
         builder.Metadata.Add(new ProducesResponseTypeMetadata(
             StatusCodes.Status404NotFound, typeof(void), []));
     }

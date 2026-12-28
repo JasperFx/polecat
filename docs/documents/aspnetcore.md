@@ -235,6 +235,28 @@ match Marten's equivalents, so a client can move between the two stores unchange
 event `Data` inside them, are written with the store's serializer, so they follow the store's casing
 (`eventTypeName` by default; see [JSON casing](#json-casing)).
 
+### The response types come from JasperFx <Badge type="tip" text="6.6" /> {#shared-event-stream-response-types}
+
+`StreamStateResponse` and `EventResponse` live in `JasperFx.Events.AspNetCore` now, shared with Marten and
+Fisher, so an HTTP client reads the same shape whichever store is behind the endpoint. `StreamEventState` and
+`StreamEvents` write the shared types, and their OpenAPI metadata names them. The JSON is unchanged, field for field
+and byte for byte, and the OpenAPI schema names stay `StreamStateResponse` and `EventResponse`.
+
+Polecat's own `Polecat.AspNetCore.StreamStateResponse` and `Polecat.AspNetCore.EventResponse` still compile, but
+they are marked `[Obsolete]` and go away in Polecat 7. Code that reads a response back, a test deserializing the body
+for example, should switch to the JasperFx types:
+
+```csharp
+using JasperFx.Events.AspNetCore;
+
+var state = JsonSerializer.Deserialize<StreamStateResponse>(body, options);
+var events = JsonSerializer.Deserialize<EventResponse[]>(body, options);
+```
+
+A file that imports both `Polecat.AspNetCore` and `JasperFx.Events.AspNetCore` sees two types of each name while the
+obsolete ones remain, and the compiler reports the name as ambiguous (CS0104). Qualify the name, or add a using
+alias such as `using EventResponse = JasperFx.Events.AspNetCore.EventResponse;`.
+
 ### Empty streams are ambiguous
 
 `FetchStream` yields an empty list both for a stream that does not exist and for a filter that excludes

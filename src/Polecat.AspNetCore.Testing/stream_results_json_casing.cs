@@ -97,8 +97,8 @@ public abstract class stream_results_json_casing : IAsyncLifetime
         body.GetArrayLength().ShouldBe(2);
         foreach (var e in body.EnumerateArray())
         {
-            ShouldHaveStoreCasing(e, nameof(EventResponse.StreamId), nameof(EventResponse.EventTypeName),
-                nameof(EventResponse.Version));
+            ShouldHaveStoreCasing(e, nameof(JasperFx.Events.AspNetCore.EventResponse.StreamId), nameof(JasperFx.Events.AspNetCore.EventResponse.EventTypeName),
+                nameof(JasperFx.Events.AspNetCore.EventResponse.Version));
         }
     }
 
@@ -109,8 +109,8 @@ public abstract class stream_results_json_casing : IAsyncLifetime
 
         var body = await GetJsonAsync($"/api/streams/{streamId}/state");
 
-        ShouldHaveStoreCasing(body, nameof(StreamStateResponse.Version), nameof(StreamStateResponse.IsArchived),
-            nameof(StreamStateResponse.LastTimestamp));
+        ShouldHaveStoreCasing(body, nameof(JasperFx.Events.AspNetCore.StreamStateResponse.Version), nameof(JasperFx.Events.AspNetCore.StreamStateResponse.IsArchived),
+            nameof(JasperFx.Events.AspNetCore.StreamStateResponse.LastTimestamp));
     }
 
     private string Name(string member) => _expected.ConvertName(member);
