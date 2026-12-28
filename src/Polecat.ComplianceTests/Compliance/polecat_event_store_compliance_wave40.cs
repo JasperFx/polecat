@@ -41,24 +41,10 @@ public class partitioned_fetch_for_writing_compliance
 public class partitioned_fetch_latest_compliance
     : FetchLatestCompliance<PolecatTenantPartitionedComplianceFixture, IDocumentSession, IQuerySession>;
 
+// #1296: JasperFx 3.41's ComplianceShardNames.RunsAs (jasperfx#1553) matches the per-tenant shards a tenant-partitioned
+// store runs, ComplianceSubscription:All:<tenant>, so the timeout fact runs here and shows each one pausing.
 public class partitioned_subscription_compliance
-    : SubscriptionCompliance<PolecatTenantPartitionedComplianceFixture, IDocumentSession, IQuerySession>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        PolecatComplianceKnownGaps.SkipIfKnownGap(Gaps);
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        // #1296: the fact waits for the store-wide shard name, ComplianceSubscription:All, but under tenant-partitioned
-        // events the shard runs per tenant, ComplianceSubscription:All:<tenant>, so the wait can't match. Marten skips
-        // it the same way (marten#6501). Whether the per-tenant shard pauses is not shown by this run.
-        [nameof(a_timeout_inside_the_subscription_pauses_the_shard_as_a_transient_failure)] =
-            "jasperfx#1553: the fact waits for the store-wide shard name, which a tenant-partitioned shard does not have"
-    };
-}
+    : SubscriptionCompliance<PolecatTenantPartitionedComplianceFixture, IDocumentSession, IQuerySession>;
 
 public class partitioned_dcb_tag_query_and_consistency_compliance
     : DcbTagQueryAndConsistencyCompliance<PolecatTenantPartitionedComplianceFixture, IDocumentSession, IQuerySession>;
