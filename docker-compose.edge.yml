@@ -17,11 +17,15 @@
 # detect that.
 #
 # Port 11435, not 11434: 11434 is Ollama's default.
+#
+# GH-1184: pinned to a CU tag rather than `2022-latest`, so a transient seen on this leg can be tied to
+# one server build. CU28-GDR1 is what `2022-latest` resolved to on 2026-12-28 (the same digest), so the
+# pin changes nothing today. Move it forward on purpose, and say so in the commit.
 name: polecat-edge
 
 services:
   sqlserver-edge:
-    image: mcr.microsoft.com/mssql/server:2022-latest
+    image: mcr.microsoft.com/mssql/server:2022-CU28-GDR1-ubuntu-22.04
     container_name: polecat-sqlserver-edge
     environment:
       ACCEPT_EULA: "Y"
