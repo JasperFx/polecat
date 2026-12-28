@@ -188,6 +188,11 @@ open doesn't wait at all. Either way, a write that can't get the lock goes ahead
 happen without the tenant's ordinal, and a busy schema doesn't fail a write. A retried split is the
 exception: it's skipped if the lock is taken, and comes round again later.
 
+Within one process, writes for new tenants take turns before they open a connection, and a write
+for a tenant another write just provisioned finds it done. A burst of first writes for more new tenants
+than the connection pool holds therefore waits its turn instead of draining the pool. A session with a
+transaction open doesn't wait for its turn either.
+
 Each process keeps its own copy of the `pc_tenant_partitions` map. When two processes pick the same ordinal
 for different new tenants, the second one reloads the map and takes the next ordinal, so both writes succeed.
 

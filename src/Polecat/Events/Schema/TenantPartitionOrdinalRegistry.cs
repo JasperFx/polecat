@@ -63,6 +63,9 @@ internal sealed class TenantPartitionOrdinalRegistry
 
     private PolecatDatabase? _splitRetryDatabase;
 
+    // #1297: one provisioner at a time in this process, waited for before any connection is opened.
+    private readonly SemaphoreSlim _provisioning = new(1, 1);
+
     public TenantPartitionOrdinalRegistry(ManagedTenantPartitions partitions, PolecatDatabase database,
         StoreOptions options, ILogger logger)
     {
@@ -127,13 +130,41 @@ internal sealed class TenantPartitionOrdinalRegistry
             return cached;
         }
 
-        var result = await ProvisionAsync(() => firstRegistrationAsync(tenantId, token), insideTransaction, token)
-            .ConfigureAwait(false);
+        var serialized = await enterProvisioningAsync(insideTransaction, token).ConfigureAwait(false);
+        try
+        {
+            // Another save may have provisioned this tenant while this one waited its turn.
+            if (_cache.TryGetValue(tenantId, out var raced)) return raced;
 
-        var ordinal = result.Ordinals[tenantId];
-        recordSplitOutcome(tenantId, ordinal, result.Tables);
+            var result = await provisionAsync(() => firstRegistrationAsync(tenantId, token), insideTransaction, token)
+                .ConfigureAwait(false);
 
-        return _cache.GetOrAdd(tenantId, ordinal);
+            var ordinal = result.Ordinals[tenantId];
+            recordSplitOutcome(tenantId, ordinal, result.Tables);
+
+            return _cache.GetOrAdd(tenantId, ordinal);
+        }
+        finally
+        {
+            if (serialized) _provisioning.Release();
+        }
+    }
+
+    /// <summary>
+    ///     Take this process's turn at provisioning, which is waited for without a connection (#1297).
+    /// </summary>
+    /// <remarks>
+    ///     A caller inside a transaction doesn't wait for it, for the same reason it doesn't wait for the
+    ///     migration lock (#868): the provisioner ahead of it may be SPLITting a table that caller's
+    ///     transaction holds locks on. It goes ahead the way it did before, on connections of its own, and
+    ///     it was already holding one. The result says whether there is a turn to give back.
+    /// </remarks>
+    private async ValueTask<bool> enterProvisioningAsync(bool insideTransaction, CancellationToken token)
+    {
+        if (insideTransaction) return _provisioning.Wait(0, CancellationToken.None);
+
+        await _provisioning.WaitAsync(token).ConfigureAwait(false);
+        return true;
     }
 
     /// <summary>
@@ -179,8 +210,28 @@ internal sealed class TenantPartitionOrdinalRegistry
     ///     ahead without the lock could lose a concurrent tenant's SPLIT that way, and the next tenant's SPLIT
     ///     fills it in.
     ///     </para>
+    ///     <para>
+    ///     #1297: the lock is waited for on a connection, and the work is done on another, so in one process
+    ///     the provisioners take turns before either is opened. Otherwise every provisioner waiting for the
+    ///     lock holds a connection, and once they fill the pool the one holding the lock can't get the
+    ///     connection it needs to finish, and everyone times out waiting for the pool.
+    ///     </para>
     /// </remarks>
     internal async Task<TenantPartitionAddResult> ProvisionAsync(Func<Task<TenantPartitionAddResult>> register,
+        bool insideTransaction, CancellationToken token)
+    {
+        var serialized = await enterProvisioningAsync(insideTransaction, token).ConfigureAwait(false);
+        try
+        {
+            return await provisionAsync(register, insideTransaction, token).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (serialized) _provisioning.Release();
+        }
+    }
+
+    private async Task<TenantPartitionAddResult> provisionAsync(Func<Task<TenantPartitionAddResult>> register,
         bool insideTransaction, CancellationToken token)
     {
         await using var conn = _database.CreateConnection();
