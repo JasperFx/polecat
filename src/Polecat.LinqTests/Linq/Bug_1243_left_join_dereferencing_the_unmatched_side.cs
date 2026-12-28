@@ -32,6 +32,10 @@ public record Bug1243Row(string Customer, string? Status);
 ///     where a missing side reads as <c>NULL</c>, so the same query answered there. The missing side now reads as
 ///     null in Polecat too: each member or method read through it is the default of its type.
 /// </summary>
+/// <remarks>
+///     jasperfx#1562: the string-member reads through the left and right join are the shared
+///     <c>LinqJoinCompliance</c> facts now, under <c>SupportsUnguardedReadsOfAnUnmatchedJoinSide</c>.
+/// </remarks>
 public class Bug_1243_left_join_dereferencing_the_unmatched_side : OneOffConfigurationsContext
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -56,31 +60,14 @@ public class Bug_1243_left_join_dereferencing_the_unmatched_side : OneOffConfigu
                 ShipTo = new Bug1243Address { City = "Austin" }
             });
 
-            // An order whose customer does not exist, for the right join
-            session.Store(new Bug1243Order { Id = Guid.NewGuid(), CustomerId = Guid.NewGuid(), Status = "Orphaned" });
-
             await session.SaveChangesAsync(Ct);
         }
 
         return theStore.QuerySession();
     }
 
-    [Fact]
-    public async Task left_join_reads_a_member_of_the_unmatched_side_as_null()
-    {
-        await using var query = await seedAsync();
-
-        var rows = await query.Query<Bug1243Customer>()
-            .LeftJoin(query.Query<Bug1243Order>(), c => c.Id, o => o.CustomerId,
-                (c, o) => new Bug1243Row(c.Name, o!.Status))
-            .ToListAsync(Ct);
-
-        rows.OrderBy(x => x.Customer).ShouldBe([
-            new Bug1243Row("Alice", "Shipped"),
-            new Bug1243Row("Charlie", null)
-        ]);
-    }
-
+    // Kept: the nested-member, method-call and non-nullable (Amount = 0m) reads of the missing side, which the shared
+    // LinqJoinCompliance facts don't cover
     [Fact]
     public async Task left_join_into_an_anonymous_type_with_nested_members_and_method_calls()
     {
@@ -111,6 +98,7 @@ public class Bug_1243_left_join_dereferencing_the_unmatched_side : OneOffConfigu
         alice.NullableAmount.ShouldBe(100m);
     }
 
+    // Kept: the control for the fact above, the same seed read through a selector that checks for null itself
     [Fact]
     public async Task left_join_with_a_null_check_of_its_own_is_unchanged()
     {
@@ -124,22 +112,6 @@ public class Bug_1243_left_join_dereferencing_the_unmatched_side : OneOffConfigu
         rows.OrderBy(x => x.Customer).ShouldBe([
             new Bug1243Row("Alice", "Shipped"),
             new Bug1243Row("Charlie", "none")
-        ]);
-    }
-
-    [Fact]
-    public async Task right_join_reads_a_member_of_the_unmatched_outer_side_as_null()
-    {
-        await using var query = await seedAsync();
-
-        var rows = await query.Query<Bug1243Customer>()
-            .RightJoin(query.Query<Bug1243Order>(), c => c.Id, o => o.CustomerId,
-                (c, o) => new Bug1243Row(c!.Name, o.Status))
-            .ToListAsync(Ct);
-
-        rows.OrderBy(x => x.Status).ShouldBe([
-            new Bug1243Row(null!, "Orphaned"),
-            new Bug1243Row("Alice", "Shipped")
         ]);
     }
 }

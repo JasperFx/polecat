@@ -2,6 +2,30 @@
 
 [Polecat 6 and Fisher 2: SQL Server and SQLite as First-Class Stores](https://jasperfx.net/news/polecat-6-and-fisher-2) summarizes what is new in Polecat 6. If you would like help with an upgrade, see the [JasperFx support plans](https://jasperfx.net/support-plans/).
 
+## Upgrading to 6.6: `ProjectLatest` folds in place <Badge type="tip" text="6.6" /> {#upgrading-to-6-6-projectlatest-folds-in-place}
+
+Polecat 6.6 takes Marten's behaviour for reads in the session that appended (marten#6507). As a performance
+optimization, `ProjectLatest` folds the pending events onto the instance the session already holds instead of reading
+a fresh copy: the aggregate of the write handle `FetchForWriting()` returned, or for an `Inline` aggregate in an
+identity session the document the session tracks. The session then lets go of that instance.
+
+- **A mutable aggregate changes.** With `void Apply` methods, `stream.Aggregate`, or a document you loaded in an
+  identity session, shows the pending events after `ProjectLatest`. Before 6.6 it kept the committed state (#916,
+  #1135). If your code reads `stream.Aggregate` after `ProjectLatest` and expects the committed state, read it again
+  with `FetchLatest` or copy it first. Immutable aggregates are unaffected.
+- **A tracked document is ejected.** The document `ProjectLatest` folded onto leaves the identity map and the session's
+  tracking, so a `Store()` of it still pending in the session is dropped, and the next `LoadAsync` reads the database.
+- **The write handle is kept whatever `UseIdentityMapForAggregates` says**, for the session's next read only, and every
+  commit lets go of it.
+- **`FetchLatest` before the commit**, on a `Live` or `Async` aggregate in the session that fetched it for writing and
+  appended, now shows the pending events the first time and then the committed state. Before 6.6 it always answered
+  the committed state. `Inline` aggregates still answer the stored document, and every read after
+  `SaveChangesAsync()` is unchanged.
+
+The pending events are still applied once: calling `ProjectLatest` twice, or again after a failed `SaveChangesAsync()`,
+and the commit's inline projection all start from the database again. See
+[ProjectLatest](/events/projections/project-latest#folds-in-place).
+
 ## What's new in Polecat 6.0
 
 Polecat 6.0 is Polecat's part of the Critter Stack's .NET 11 release, beside JasperFx 3, Weasel 10, Marten 10,

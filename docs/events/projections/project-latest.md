@@ -38,15 +38,53 @@ ValueTask<T?> ProjectLatest<T>(string key, CancellationToken cancellation = defa
 ## Behavior
 
 1. Finds any pending (uncommitted) events for that stream in the current session
-2. Fetches the current committed aggregate state from the database
+2. Starts from the committed aggregate state, using the instance the session already holds if there is one
 3. Applies the pending events on top using the aggregate's Apply/Create methods
 4. Returns the result
 
-With pending events to apply, the committed state always comes from the database and never from an
-identity map, because an aggregate with void `Apply` methods is changed in place. So the instance you get
-back is your own: the session's cached copy, `stream.Aggregate` and `LoadAsync` still show only what has
-been committed, and calling `ProjectLatest` twice, or again after a failed `SaveChangesAsync`, applies the
-pending events once.
+### ProjectLatest folds onto the instance the session holds <Badge type="tip" text="6.6" /> {#folds-in-place}
+
+As a performance optimization, `ProjectLatest` folds the pending events onto the committed state the session
+already has in hand rather than reading it again, which would cost a database round trip or a replay of the
+stream. This is Marten's behaviour, and Polecat follows it from 6.6. The instance it folds onto is, in order:
+
+1. for an `Inline` aggregate in an identity session, the document the session tracks, from an earlier
+   `LoadAsync<T>()` for instance
+2. the aggregate of the write handle `FetchForWriting()` returned in this session, whatever
+   `UseIdentityMapForAggregates` says
+3. with neither, the committed state read from the database (the projected document for an `Inline` aggregate)
+
+What that means for your code:
+
+- **A mutable aggregate shows the pending events.** An aggregate with `void Apply` methods is changed in place, so
+  after `ProjectLatest` the write handle's `stream.Aggregate`, or the document you loaded, is the same object
+  `ProjectLatest` returned, pending events applied. An immutable aggregate (one whose `Apply` methods return a new
+  instance) can't be changed, so `stream.Aggregate` still shows what was committed.
+- **The session lets go of that instance.** The write handle, the aggregate identity map and the aggregate write
+  cache stop holding it, and a tracked document is ejected from the identity map and from the session's tracking
+  (as `session.Eject()` would, so a `Store()` of that document still pending in the session is dropped too). The
+  next read starts from the database again, so calling `ProjectLatest` twice, or again after a failed
+  `SaveChangesAsync()`, applies the pending events once, and `SaveChangesAsync()` doesn't apply them twice either:
+  the inline projection at commit reads the stored document, never the session's copy.
+- **Don't keep using the instance as committed state.** If you need the aggregate as it was before the pending
+  events, read it again with `FetchLatest` or `AggregateStreamAsync`, or copy it before calling `ProjectLatest`.
+
+Before 6.6, `ProjectLatest` always folded onto a fresh copy read from the database, so `stream.Aggregate` and the
+documents a session tracked never showed pending events (see the
+[migration guide](/migration-guide#upgrading-to-6-6-projectlatest-folds-in-place)).
+
+### FetchLatest before the commit <Badge type="tip" text="6.6" /> {#fetch-latest-before-the-commit}
+
+`FetchLatest` doesn't promise to show events that haven't been saved, but in the session that fetched the stream
+for writing and appended to it, what it answers before `SaveChangesAsync()` depends on the aggregate's lifecycle,
+as in Marten:
+
+- **`Inline`**: the projected document as it is stored, without the pending events.
+- **`Live` and `Async`**: the first `FetchLatest` folds the write handle's pending events onto the write handle's
+  aggregate and lets go of it, so it shows them, once. Every read after that finds nothing held and answers the
+  committed state.
+
+After `SaveChangesAsync()` every lifecycle answers the committed state, the session's appended events included.
 
 ### When No Pending Events Exist
 
