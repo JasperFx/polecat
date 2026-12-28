@@ -55,3 +55,13 @@ public class archived_partitioning_event_data_masking_compliance
     : EventDataMaskingCompliance<PolecatArchivedPartitioningComplianceFixture, IDocumentSession, IQuerySession>;
 
 #endregion
+
+#region Projection rollouts (jasperfx#1504, the marten#6477 mirror)
+
+// Enrolled behind SupportsProjectionRollouts, which stays false on PolecatComplianceFixture because Polecat doesn't store
+// rollouts (polecat#1285 closed with the KeepPriorVersion chain; the plan is jasperfx#1559), so every fact skips. If
+// rollouts come back, turning the flag on is all this enrolment needs.
+public class projection_rollout_compliance
+    : ProjectionRolloutCompliance<PolecatComplianceFixture, IDocumentSession, IQuerySession>;
+
+#endregion
