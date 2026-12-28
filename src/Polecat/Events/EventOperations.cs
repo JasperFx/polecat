@@ -436,16 +436,7 @@ internal partial class EventOperations : QueryEventStore, IEventOperations, IEve
             return await FetchLatest<T>(id, cancellation).ConfigureAwait(false);
         }
 
-        // #916: never onto what FetchLatest finds in a session's cache, see FetchUncachedForFolding
-        var snapshot = await FetchUncachedForFolding<T>(id, cancellation).ConfigureAwait(false);
-        var aggregator = _sessionBase.Options.Projections.AggregatorFor<T>();
-        var aggregate = await aggregator.BuildAsync(stream.Events, _sessionBase, snapshot, cancellation)
-            .ConfigureAwait(false);
-
-        // #1145: a new stream's aggregate has no stored snapshot to carry its identity, so it's set here, as
-        // AggregateStreamAsync sets it
-        if (aggregate != null) TrySetIdentity(aggregate, id);
-        return aggregate;
+        return await projectLatestAsync<T>(id, stream, cancellation).ConfigureAwait(false);
     }
 
     public async ValueTask<T?> ProjectLatestForCommit<T>(Guid id, CancellationToken cancellation = default)
@@ -514,15 +505,144 @@ internal partial class EventOperations : QueryEventStore, IEventOperations, IEve
             return await FetchLatest<T>(key, cancellation).ConfigureAwait(false);
         }
 
-        // #916: never onto what FetchLatest finds in a session's cache, see FetchUncachedForFolding
-        var snapshot = await FetchUncachedForFolding<T>(key, cancellation).ConfigureAwait(false);
+        return await projectLatestAsync<T>(key, stream, cancellation).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    ///     marten#6507: fold the stream's pending events onto the instance the session already holds, as Marten
+    ///     does, and let go of it.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         A performance optimization: the session has the committed state in hand, so reading it again would
+    ///         cost a round trip or a replay. The instance is, in order, the document an identity session tracks
+    ///         for an Inline aggregate, then the aggregate the write handle from <c>FetchForWriting</c> holds. Only
+    ///         with neither is there a read, of storage alone (<see cref="QueryEventStore.FetchUncachedForFolding{T}(Guid, CancellationToken)" />).
+    ///         An aggregate with void <c>Apply</c> methods is changed in place, so the caller's
+    ///         <c>stream.Aggregate</c>, or the document it loaded, shows the pending events.
+    ///     </para>
+    ///     <para>
+    ///         This partly reverses #916 and #1135, which folded onto a fresh instance every time. What they
+    ///         protected still holds, because the instance folded onto is let go of before the fold: the write
+    ///         handle, the aggregate identity map's entry, the aggregate write cache's registration for the commit
+    ///         (#1135, marten#6147) and, for a tracked document, the identity map and the session's tracking. So a
+    ///         second read starts from storage again and does not find its own fold, and nothing the commit
+    ///         publishes or projects is folded twice. The commit's inline projection reads storage, never the
+    ///         session's identity map.
+    ///     </para>
+    /// </remarks>
+    private async ValueTask<T?> projectLatestAsync<T>(object streamId, StreamAction stream,
+        CancellationToken cancellation) where T : class
+    {
+        T? snapshot;
+        if (tryFindTrackedInlineDocument<T>(streamId, out var tracked))
+        {
+            snapshot = tracked;
+            _sessionBase.Eject(tracked);
+            letGoOfTheWriteHandle<T>(streamId);
+        }
+        else if (tryFindHeldWriteHandle<T>(streamId, stream, out var held))
+        {
+            snapshot = held;
+            letGoOfTheWriteHandle<T>(streamId);
+        }
+        else
+        {
+            snapshot = streamId is Guid id
+                ? await FetchUncachedForFolding<T>(id, cancellation).ConfigureAwait(false)
+                : await FetchUncachedForFolding<T>((string)streamId, cancellation).ConfigureAwait(false);
+        }
+
         var aggregator = _sessionBase.Options.Projections.AggregatorFor<T>();
         var aggregate = await aggregator.BuildAsync(stream.Events, _sessionBase, snapshot, cancellation)
             .ConfigureAwait(false);
 
-        // #1145: as in the Guid form
-        if (aggregate != null) TrySetIdentity(aggregate, key);
+        // #1145: a new stream's aggregate has no stored snapshot to carry its identity, so it's set here, as
+        // AggregateStreamAsync sets it
+        if (aggregate != null) TrySetIdentity(aggregate, streamId);
         return aggregate;
+    }
+
+    /// <summary>
+    ///     marten#6507: a Live or Async <c>FetchLatest</c> before the commit, in the session that fetched the stream
+    ///     for writing and appended to it, folds the write handle's pending events onto its aggregate once and lets
+    ///     go of it, as Marten does. Every read after that answers the committed state. An Inline aggregate answers
+    ///     its document as loaded.
+    /// </summary>
+    protected override async ValueTask<(bool Found, T? Aggregate)> tryFoldTheWriteHandleAsync<T>(object streamId,
+        CancellationToken cancellation) where T : class
+    {
+        if (_sessionBase.Options.Projections.TryFindAggregate(typeof(T), out var projection)
+            && projection.Lifecycle == JasperFx.Events.Projections.ProjectionLifecycle.Inline)
+        {
+            return default;
+        }
+
+        if (!findPendingStream(streamId, out var stream) || !tryFindHeldWriteHandle<T>(streamId, stream, out var held))
+        {
+            return default;
+        }
+
+        letGoOfTheWriteHandle<T>(streamId);
+
+        var aggregator = _sessionBase.Options.Projections.AggregatorFor<T>();
+        var aggregate = await aggregator.BuildAsync(stream.Events, _sessionBase, held, cancellation)
+            .ConfigureAwait(false);
+        if (aggregate != null) TrySetIdentity(aggregate, streamId);
+        return (true, aggregate);
+    }
+
+    private bool findPendingStream(object streamId, [NotNullWhen(true)] out StreamAction? stream)
+    {
+        var scope = _events.StreamIdScope(_tenantId);
+        var found = streamId is Guid id
+            ? _workTracker.TryFindStream(id, scope, out stream)
+            : _workTracker.TryFindStream((string)streamId, scope, out stream);
+
+        return found && stream!.Events.Count > 0;
+    }
+
+    // marten#6507: the write handle's aggregate, while the stream it appends to is still this session's pending work
+    private bool tryFindHeldWriteHandle<T>(object streamId, StreamAction stream, [NotNullWhen(true)] out T? aggregate)
+        where T : class
+    {
+        aggregate = null;
+        if (!_sessionBase.TryFindHeldWriteHandle(typeof(T), _tenantId, streamId, out var held)
+            || !ReferenceEquals(held.Stream, stream))
+        {
+            return false;
+        }
+
+        aggregate = held.Aggregate as T;
+        return aggregate != null;
+    }
+
+    // marten#6507: an identity session's tracked document for an Inline aggregate, in the session's own tenant
+    private bool tryFindTrackedInlineDocument<T>(object streamId, [NotNullWhen(true)] out T? document)
+        where T : class
+    {
+        document = null;
+        return UsesAggregateIdentityMap
+               && CanReadInlineDocument<T>(streamId.GetType())
+               && _sessionBase.TryGetTrackedDocument(streamId, out document);
+    }
+
+    /// <summary>
+    ///     marten#6507: everything that holds the instance about to be folded onto lets go of it first: the write
+    ///     handle, the aggregate identity map, and the aggregate write cache's registration, which would otherwise
+    ///     publish the folded instance labelled with the version it was fetched at (#1135, marten#6147).
+    /// </summary>
+    private void letGoOfTheWriteHandle<T>(object streamId) where T : class
+    {
+        _sessionBase.ReleaseWriteHandle(typeof(T), _tenantId, streamId);
+
+        if (UsesAggregateIdentityMap) _sessionBase.EvictAggregateFromIdentityMap(typeof(T), streamId);
+
+        if (!ReferenceEquals(_events.AggregateWriteCaching.ResolveCache(typeof(T)), NulloAggregateWriteCache.Instance))
+        {
+            _sessionBase.AggregateWriteCache.Discard(
+                new AggregateCacheKey(typeof(T), databaseIdentifier(), _tenantId, streamId));
+        }
     }
 
     private async Task<long> ReadVersionFromExistingStream(object streamId, bool forUpdate, CancellationToken token)
@@ -920,6 +1040,9 @@ internal partial class EventOperations : QueryEventStore, IEventOperations, IEve
 
         action.ExpectedVersionOnServer = streamExists ? version : 0;
         action.AggregateType = typeof(T);
+
+        // marten#6507: kept for the session's next read, whatever UseIdentityMapForAggregates says
+        _sessionBase.HoldWriteHandle(typeof(T), _tenantId, streamId, aggregate, action);
 
         return streamId is Guid gId
             ? new EventStream<T>(_sessionBase, _events, gId, aggregate, cancellation, action)

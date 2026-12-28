@@ -433,9 +433,9 @@ public class retrying_a_failed_save_side_effect_tests
     }
 
     /// <summary>
-    ///     The two caches a fold really can start from: the aggregate identity map, and for an Inline
-    ///     aggregate the document identity map. With neither, <c>ProjectLatest</c> has a new instance
-    ///     every time.
+    ///     marten#6507: <c>ProjectLatest</c> folds onto the instance the session holds (the write handle's aggregate, or
+    ///     for an Inline aggregate the tracked document) and lets go of it. Kept beside the shared
+    ///     <c>FetchLatestComplianceBase</c> facts for the failed save in between, which none of them has.
     /// </summary>
     [Theory]
     [InlineData(Lightweight, false)]
@@ -465,33 +465,6 @@ public class retrying_a_failed_save_side_effect_tests
         await session.SaveChangesAsync(Ct);
 
         (await StoredCountAsync(store, id)).ShouldBe(2);
-    }
-
-    [Theory]
-    [InlineData(Lightweight, false)]
-    [InlineData(Lightweight, true)]
-    [InlineData(IdentityMap, false)]
-    [InlineData(IdentityMap, true)]
-    public async Task project_latest_leaves_what_the_session_holds_as_it_found_it(string kind, bool aggregateMap)
-    {
-        var (store, _) = await CreateStoreAsync($"latest_holds_{kind}_{aggregateMap}".ToLowerInvariant(),
-            opts => opts.Projections.UseIdentityMapForAggregates = aggregateMap);
-        using var disposing = store;
-
-        var id = await SeedTallyAsync(store);
-
-        await using var session = Open(store, kind);
-
-        var loaded = await session.LoadAsync<RetriedTally>(id, Ct);
-        var stream = await session.Events.FetchForWriting<RetriedTally>(id, Ct);
-        stream.AppendOne(new RetriedTallied(id));
-
-        (await session.Events.ProjectLatest<RetriedTally>(id, Ct))!.Count.ShouldBe(2);
-        (await session.Events.ProjectLatest<RetriedTally>(id, Ct))!.Count.ShouldBe(2);
-
-        loaded!.Count.ShouldBe(1);
-        stream.Aggregate!.Count.ShouldBe(1);
-        (await session.LoadAsync<RetriedTally>(id, Ct))!.Count.ShouldBe(1);
     }
 
     /// <summary>

@@ -99,6 +99,52 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
             => session.EvictAggregateFromIdentityMap(key.DocumentType, key.Id);
     }
 
+    // marten#6507: the write handles FetchForWriting returned, kept for the session's next read whatever
+    // UseIdentityMapForAggregates says, as Marten keeps them. ProjectLatest folds the pending events onto the
+    // aggregate a handle holds, and a Live or Async FetchLatest before the commit does too, and both then let
+    // go of it. Null until a fetch for writing, and emptied by every commit.
+    private Dictionary<HeldWriteHandleKey, HeldWriteHandle>? _heldWriteHandles;
+
+    internal readonly record struct HeldWriteHandleKey(Type AggregateType, string TenantId, object StreamId);
+
+    /// <summary>
+    ///     A write handle's aggregate and the stream action its events go to.
+    /// </summary>
+    internal sealed record HeldWriteHandle(object Aggregate, StreamAction Stream);
+
+    internal void HoldWriteHandle(Type aggregateType, string tenantId, object streamId, object? aggregate,
+        StreamAction stream)
+    {
+        var key = new HeldWriteHandleKey(aggregateType, tenantId, streamId);
+        if (aggregate == null)
+        {
+            _heldWriteHandles?.Remove(key);
+            return;
+        }
+
+        (_heldWriteHandles ??= new())[key] = new HeldWriteHandle(aggregate, stream);
+    }
+
+    internal bool TryFindHeldWriteHandle(Type aggregateType, string tenantId, object streamId,
+        [NotNullWhen(true)] out HeldWriteHandle? held)
+    {
+        held = null;
+        return _heldWriteHandles != null
+               && _heldWriteHandles.TryGetValue(new HeldWriteHandleKey(aggregateType, tenantId, streamId), out held);
+    }
+
+    internal void ReleaseWriteHandle(Type aggregateType, string tenantId, object streamId)
+        => _heldWriteHandles?.Remove(new HeldWriteHandleKey(aggregateType, tenantId, streamId));
+
+    /// <summary>
+    ///     marten#6507: the document this session tracks for an id, which only an identity-map session has.
+    /// </summary>
+    internal virtual bool TryGetTrackedDocument<T>(object id, [NotNullWhen(true)] out T? document) where T : class
+    {
+        document = null;
+        return false;
+    }
+
     Polecat.Events.IQueryEventStore IQuerySession.Events => EventOps;
     public new Polecat.Events.IEventOperations Events => EventOps;
 
@@ -1188,6 +1234,9 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
             // read, without the events this commit just appended. Left there, every FetchLatest after the
             // commit answered with it. Dropped, the next read goes to the database.
             evictCommittedStreamsFromAggregateIdentityMap();
+
+            // marten#6507: and the write handles. After the commit the next read goes to the database, as above.
+            _heldWriteHandles?.Clear();
 
             // marten#6004: where this commit's events are, before the tracker is reset and before any
             // listener, so an AfterCommitAsync listener can carry the position on
@@ -2366,6 +2415,9 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
     {
         _workTracker.Reset();
         _versionsPinnedForCommit.Clear();
+
+        // marten#6507: a handle whose events are gone has nothing left to fold
+        _heldWriteHandles?.Clear();
     }
 
     /// <summary>

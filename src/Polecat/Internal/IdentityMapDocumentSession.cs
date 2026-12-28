@@ -99,6 +99,20 @@ internal class IdentityMapDocumentSession : DocumentSessionBase
         return results;
     }
 
+    internal override bool TryGetTrackedDocument<T>(object id, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out T? document)
+        where T : class
+    {
+        if (_identityMap.TryGetValue(typeof(T), out var typeMap) && typeMap.TryGetValue(id, out var tracked)
+            && tracked is T typed)
+        {
+            document = typed;
+            return true;
+        }
+
+        document = null;
+        return false;
+    }
+
     protected override void OnDocumentEjected(Type documentType, object id)
     {
         if (_identityMap.TryGetValue(documentType, out var typeMap))

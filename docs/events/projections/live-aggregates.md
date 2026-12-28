@@ -48,6 +48,11 @@ opts.Projections.UseIdentityMapForAggregates = true;
 
 This is particularly valuable in CQRS command handlers that fetch an aggregate for writing, append events, and then need to return the updated aggregate state — avoiding a redundant database round trip.
 
+<Badge type="tip" text="6.6" /> Whether this option is on or not, the session keeps the write handle `FetchForWriting()`
+returned for its next read: `ProjectLatest`, and a `Live` or `Async` `FetchLatest` before the commit, fold the pending
+events onto the write handle's aggregate and then let go of it. A mutable aggregate therefore shows the pending events
+afterwards. See [ProjectLatest folds onto the instance the session holds](/events/projections/project-latest#folds-in-place).
+
 ::: warning
 Only use this optimization if you are NOT mutating the aggregate outside of Polecat internals. This is safe with immutable event application patterns (Apply methods that set properties from event data).
 :::

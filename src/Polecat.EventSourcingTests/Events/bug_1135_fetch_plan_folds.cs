@@ -73,10 +73,11 @@ public class Bug1135KeyedTypedCounter
 ///         </item>
 ///     </list>
 ///     None of the four fold shapes failed here: #916 had already moved <c>ProjectLatest</c> onto an uncached read
-///     (<c>FetchUncachedForFolding</c>), so it never folds onto an instance the write cache, the aggregate identity
-///     map or the document identity map holds. Putting <c>FetchLatest</c> back in its place fails the identity-map
-///     facts with a count of 3. What did fail was the aggregate itself: Marten's declares a NULLABLE strong-typed id,
-///     and Polecat refused to register one, see <c>DocumentMapping.AggregateIdType</c>.
+///     (<c>FetchUncachedForFolding</c>). What did fail was the aggregate itself: Marten's declares a NULLABLE
+///     strong-typed id, and Polecat refused to register one, see <c>DocumentMapping.AggregateIdType</c>. Since
+///     marten#6507 <c>ProjectLatest</c> folds onto the instance the session holds, as Marten does, and these facts
+///     are what pin that it lets go of it first: the write cache's registration, the aggregate identity map and the
+///     tracked document.
 /// </summary>
 /// <remarks>
 ///     #1283 (jasperfx#1525): the Guid-keyed fold shapes are shared facts now (<c>AggregateWriteCacheCompliance</c>,

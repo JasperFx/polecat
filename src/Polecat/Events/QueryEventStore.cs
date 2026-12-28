@@ -722,6 +722,10 @@ internal partial class QueryEventStore : IQueryEventStore, IReadOnlyEventStore
     public async ValueTask<T?> FetchLatest<T>(Guid id, CancellationToken cancellation = default)
         where T : class
     {
+        // marten#6507: a write handle with pending events, see tryFoldTheWriteHandleAsync
+        var (folded, aggregateFromTheHandle) = await tryFoldTheWriteHandleAsync<T>(id, cancellation).ConfigureAwait(false);
+        if (folded) return aggregateFromTheHandle;
+
         if (UsesAggregateIdentityMap && _session.TryGetAggregateFromIdentityMap<T, Guid>(id, out var cached))
         {
             return cached;
@@ -742,6 +746,10 @@ internal partial class QueryEventStore : IQueryEventStore, IReadOnlyEventStore
     public async ValueTask<T?> FetchLatest<T>(string key, CancellationToken cancellation = default)
         where T : class
     {
+        // marten#6507: a write handle with pending events, see tryFoldTheWriteHandleAsync
+        var (folded, aggregateFromTheHandle) = await tryFoldTheWriteHandleAsync<T>(key, cancellation).ConfigureAwait(false);
+        if (folded) return aggregateFromTheHandle;
+
         if (UsesAggregateIdentityMap && _session.TryGetAggregateFromIdentityMap<T, string>(key, out var cached))
         {
             return cached;
@@ -780,15 +788,28 @@ internal partial class QueryEventStore : IQueryEventStore, IReadOnlyEventStore
     }
 
     /// <summary>
+    ///     marten#6507: the aggregate a <c>FetchLatest</c> answers by folding a write handle's pending events onto
+    ///     it. Only a document session holds write handles.
+    /// </summary>
+    protected virtual ValueTask<(bool Found, T? Aggregate)> tryFoldTheWriteHandleAsync<T>(object streamId,
+        CancellationToken cancellation) where T : class
+        => default;
+
+    /// <summary>
     ///     #916: what <c>FetchLatest</c> reads when it has nothing cached, for a caller about to fold
     ///     events onto it.
     /// </summary>
     /// <remarks>
-    ///     An aggregate with void <c>Apply</c> methods is folded in place, so folding onto an instance a
-    ///     session holds changes that instance. <c>ProjectLatest</c> did, with the one from the aggregate
-    ///     identity map or, for an Inline aggregate, the document identity map: the next call found its
-    ///     own work and applied the pending events again, a failed save's retry included, and
-    ///     <c>LoadAsync</c> and <c>stream.Aggregate</c> answered with events nothing had committed.
+    ///     <para>
+    ///         marten#6507: <c>ProjectLatest</c> reads this only when the session holds no instance to fold
+    ///         onto. When it holds one (the write handle's aggregate, or an identity session's tracked document
+    ///         for an Inline aggregate) it folds onto that, as Marten does, and lets go of it first.
+    ///     </para>
+    ///     <para>
+    ///         #916 folded onto this fresh read every time, because folding onto an instance still held made
+    ///         the next call find its own work and apply the pending events again, a failed save's retry
+    ///         included. Letting go of the instance is what prevents that now.
+    ///     </para>
     /// </remarks>
     protected async ValueTask<T?> FetchUncachedForFolding<T>(Guid id, CancellationToken cancellation)
         where T : class
