@@ -84,6 +84,14 @@ public partial class DocumentStore : IEventStore<IDocumentSession, IQuerySession
             .ToList();
 
     /// <summary>
+    ///     jasperfx#1575: the definition of every registered projection, inline and async, for
+    ///     <c>projections fingerprint</c>. The interface default reads the async shards alone, so it leaves the inline
+    ///     projections out. This reads types and assembly attributes only and never opens the database.
+    /// </summary>
+    IReadOnlyList<JasperFx.Events.Projections.Definitions.ProjectionDefinition> IEventStore.ProjectionDefinitions() =>
+        Options.Projections.ProjectionDefinitions();
+
+    /// <summary>
     ///     jasperfx#914 — true when this store has an event store: any registered event type, or any
     ///     projection or subscription (Marten's <c>EventGraph.IsActive</c>, which Polecat had no twin of).
     ///     Computed on every read, never cached: an event type registered lazily on first append makes a

@@ -104,3 +104,10 @@ var store = DocumentStore.For(opts =>
     opts.Projections.Add<AuditLogProjection>(ProjectionLifecycle.Inline);
 });
 ```
+
+## Catching a changed projection in CI
+
+`dotnet run -- projections fingerprint --write projections.lock.json` records the definition of every inline and
+async projection, and `--check projections.lock.json` fails a CI build when a projection changed and the file did
+not. It needs no database. See [Projection Definitions and the CI Check](https://shared-libs.jasperfx.net/events/projection-definitions)
+in the JasperFx documentation. Polecat doesn't record definitions in the database, so `--accept` isn't supported.
