@@ -2382,6 +2382,22 @@ internal abstract partial class DocumentSessionBase : QuerySession, IDocumentSes
         var provider = _providers.GetProvider<T>();
         var id = provider.Mapping.GetId(document);
         _workTracker.EjectDocument(typeof(T), id);
+        forgetTrackedDocument(provider, document, id);
+    }
+
+    /// <summary>
+    ///     marten#6513: let go of a tracked document in the identity map and the session's tracking only, leaving any
+    ///     operation queued for it in the unit of work alone, as Marten's <c>storage.Eject</c> does. <c>ProjectLatest</c>
+    ///     uses it on the tracked Inline document it folds onto, so a pending <c>Store()</c> of that document stays queued.
+    /// </summary>
+    internal void ForgetTrackedDocument<T>(T document) where T : notnull
+    {
+        var provider = _providers.GetProvider<T>();
+        forgetTrackedDocument(provider, document, provider.Mapping.GetId(document));
+    }
+
+    private void forgetTrackedDocument<T>(DocumentProvider provider, T document, object id) where T : notnull
+    {
         OnDocumentEjected(typeof(T), id);
         // #273 E2b: the closed-shape load path caches in the shared ItemMap / version tracker.
         if (provider.Mapping.DocumentType == typeof(T))

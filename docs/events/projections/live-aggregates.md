@@ -54,7 +54,7 @@ events onto the write handle's aggregate and then let go of it. A mutable aggreg
 afterwards. See [ProjectLatest folds onto the instance the session holds](/events/projections/project-latest#folds-in-place).
 
 ::: warning
-Only use this optimization if you are NOT mutating the aggregate outside of Polecat internals. This is safe with immutable event application patterns (Apply methods that set properties from event data).
+Only use this optimization if you are NOT mutating the aggregate outside of Polecat internals. This is safe with an immutable aggregate, whose `Apply` methods return a new instance, and with a mutable aggregate, whose `Apply` methods set properties from event data, as long as nothing but those `Apply` methods changes it.
 :::
 
 ::: tip

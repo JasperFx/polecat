@@ -14,7 +14,8 @@ identity session the document the session tracks. The session then lets go of th
   #1135). If your code reads `stream.Aggregate` after `ProjectLatest` and expects the committed state, read it again
   with `FetchLatest` or copy it first. Immutable aggregates are unaffected.
 - **A tracked document is ejected.** The document `ProjectLatest` folded onto leaves the identity map and the session's
-  tracking, so a `Store()` of it still pending in the session is dropped, and the next `LoadAsync` reads the database.
+  tracking, and the next `LoadAsync` reads the database. A `Store()` of it still pending in the session stays queued,
+  but the inline projection's write at `SaveChangesAsync()` lands after it, so the `Store()`'s changes are not committed.
 - **The write handle is kept whatever `UseIdentityMapForAggregates` says**, for the session's next read only, and every
   commit lets go of it.
 - **`FetchLatest` before the commit**, on a `Live` or `Async` aggregate in the session that fetched it for writing and

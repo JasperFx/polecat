@@ -538,7 +538,11 @@ internal partial class EventOperations : QueryEventStore, IEventOperations, IEve
         if (tryFindTrackedInlineDocument<T>(streamId, out var tracked))
         {
             snapshot = tracked;
-            _sessionBase.Eject(tracked);
+
+            // marten#6513: the identity map and the session's tracking only, as Marten's EjectFoldedInstance does. A
+            // Store() of the document still pending stays queued; the inline projection's write at the commit lands
+            // after it, so its changes are not committed.
+            _sessionBase.ForgetTrackedDocument(tracked);
             letGoOfTheWriteHandle<T>(streamId);
         }
         else if (tryFindHeldWriteHandle<T>(streamId, stream, out var held))
