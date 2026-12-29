@@ -61,8 +61,9 @@ What that means for your code:
   `ProjectLatest` returned, pending events applied. An immutable aggregate (one whose `Apply` methods return a new
   instance) can't be changed, so `stream.Aggregate` still shows what was committed.
 - **The session lets go of that instance.** The write handle, the aggregate identity map and the aggregate write
-  cache stop holding it, and a tracked document is ejected from the identity map and from the session's tracking
-  (as `session.Eject()` would, so a `Store()` of that document still pending in the session is dropped too). The
+  cache stop holding it, and a tracked document is let go of in the identity map and the session's tracking only. A
+  `Store()` of that document still pending in the session stays queued, but the inline projection's write at
+  `SaveChangesAsync()` lands after it, so the `Store()`'s changes are not committed. The
   next read starts from the database again, so calling `ProjectLatest` twice, or again after a failed
   `SaveChangesAsync()`, applies the pending events once, and `SaveChangesAsync()` doesn't apply them twice either:
   the inline projection at commit reads the stored document, never the session's copy.
