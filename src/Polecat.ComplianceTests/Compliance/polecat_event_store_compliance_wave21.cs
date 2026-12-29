@@ -38,7 +38,9 @@ public class polecat_compliance_suite_inventory
             [typeof(BackfillCompliance<,,>)] =
                 "Projection backfills wait on the table naming for version-bumped projections (polecat#1055, marten#5632)",
             [typeof(RebuildByIdentityCompliance<,,>)] =
-                "Rebuilding a projection by identity is not ported to Polecat for now (new in JasperFx 3.44.0, jasperfx#1321, JasperFx/jasperfx#1569). SupportsRebuildByIdentity stays false until it is"
+                "Rebuilding a projection by identity is not ported to Polecat for now (new in JasperFx 3.44.0, jasperfx#1321, JasperFx/jasperfx#1569). SupportsRebuildByIdentity stays false until it is",
+            [typeof(RebuildByIdentityFromTagCompliance<,,>)] =
+                "Rebuilding a projection by identity is not ported to Polecat for now, from tag values either (new in JasperFx 3.44.0, jasperfx#1570, JasperFx/jasperfx#1569). SupportsRebuildByIdentityFromTags stays false until it is"
         });
     }
 
